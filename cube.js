@@ -308,23 +308,24 @@ function startCube(gl, canvas, frameStats) {
   };
 
   canvas.setAttribute("role", "button");
+  const {SYSTEM_EVENT, EVENT_KEYBOARD, EVENT_MOUSE} = llcEvent;
   canvas.setAttribute("aria-label", "Explode the rotating 3D cube");
   canvas.tabIndex = 0;
   canvas.addEventListener("pointermove", event => {
     canvas.style.cursor = hitCube(event.clientX, event.clientY) ? "pointer" : "default";
   });
   canvas.addEventListener("click", event => {
-    if(hitCube(event.clientX, event.clientY)) galaxyGame.galaxyGameExplode(game);
+    if(hitCube(event.clientX, event.clientY)) game.Events.EnqueueChild(SYSTEM_EVENT.Mouse, EVENT_MOUSE.Up, 0);
   });
   canvas.addEventListener("keydown", event => {
     if(event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    galaxyGame.galaxyGameExplode(game);
+    game.Events.EnqueueChild(SYSTEM_EVENT.Keyboard, EVENT_KEYBOARD.Down, event.key);
   });
 
   const drawEntity = entity => {
     const nodeId = engine.GetRenderNode(entity);
-    if(scene.RenderNodes.Flags[nodeId].NoDraw) return;
+    if(nodeId === gpkEngine.EID_INVALID || scene.RenderNodes.Flags[nodeId].NoDraw) return;
     const renderNode = scene.RenderNodes.RenderNodes[nodeId];
     const renderMesh = graphics.Meshes.Elements[renderNode.Mesh];
     const renderSkin = graphics.Skins.Elements[renderNode.Skin];

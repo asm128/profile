@@ -158,17 +158,8 @@ document.addEventListener("DOMContentLoaded", () => {
   cubeCanvas.width = 240;
   cubeCanvas.height = 240;
   cubeCanvas.setAttribute("role", "img");
-  cubeCanvas.setAttribute("aria-label", "Rotating WebGL cube with an animated circuit texture");
-  const cubeStats = element("figcaption", "cube-stats");
-  const cubeFps = element("span", "", "FPS —");
-  cubeFps.id = "cube-fps";
-  const cubeFrameTime = element("span", "", "Frame — ms");
-  cubeFrameTime.id = "cube-frame-time";
-  const cubeTooltip = element("span", "cube-tooltip", "FPS — · Frame — ms");
-  cubeTooltip.id = "cube-tooltip";
-  cubeTooltip.setAttribute("aria-hidden", "true");
-  cubeStats.append(cubeFps, cubeFrameTime);
-  cubeFigure.append(cubeCanvas, cubeStats, cubeTooltip);
+  cubeCanvas.setAttribute("aria-label", "Animated solar system");
+  cubeFigure.append(cubeCanvas);
   hero.append(cubeFigure);
   main.append(hero);
 
@@ -287,5 +278,5 @@ document.addEventListener("DOMContentLoaded", () => {
     metricDescriptions.source_size.textContent = `${source.count} ${source.live ? "same-origin" : "published"} source files, uncompressed`;
     comparisonMetric.textContent = `${percentage}% ${difference >= 0 ? "smaller" : "larger"}`;
   }, {once: true});
-  initLogo();
+  solarSystem.start(document.getElementById("webgl-canvas"));
 });

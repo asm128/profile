@@ -3,12 +3,15 @@
 // Galaxy Hell behavior arranged like ssiege: the game owns state and SEngine,
 // while the browser presenter only reads the engine scene and forwards input.
 const galaxyGame = (() => {
+  const {SYSTEM_EVENT, EVENT_KEYBOARD, EVENT_MOUSE, SEventQueue} = llcEvent;
+
   class SGalaxyGame {
     constructor(random = Math.random) {
       this.Engine = new gpkEngine.SEngine();
       this.Cube = gpkEngine.EID_INVALID;
       this.Explosions = [];
       this.Random = random;
+      this.Events = new SEventQueue();
     }
   }
 
@@ -28,6 +31,17 @@ const galaxyGame = (() => {
   }
 
   function galaxyGameUpdate(world, secondsElapsed, orientation) {
+    for(const event of world.Events.Take()) {
+      if(event.Type === SYSTEM_EVENT.Mouse) {
+        const child = event.ExtractChild();
+        if(child.Type === EVENT_MOUSE.Up && child.Data === 0) galaxyGameExplode(world);
+      }
+      else if(event.Type === SYSTEM_EVENT.Keyboard) {
+        const child = event.ExtractChild();
+        if(child.Type === EVENT_KEYBOARD.Down && (child.Data === "Enter" || child.Data === " "))
+          galaxyGameExplode(world);
+      }
+    }
     if(orientation)
       world.Engine.SetOrientation(world.Cube, orientation);
     world.Engine.Update(secondsElapsed);

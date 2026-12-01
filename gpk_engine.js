@@ -46,7 +46,11 @@ const gpkEngine = (() => {
     }
     SetParent(id, idParent) {
       if(idParent !== EID_INVALID && !this.Entities[idParent]) throw new RangeError("Invalid parent entity");
+      if(!this.Entities[id]) throw new RangeError("Invalid child entity");
       const oldParent = this.Entities[id].Parent;
+      if(oldParent === idParent) return;
+      for(let ancestor = idParent; ancestor !== EID_INVALID; ancestor = this.Entities[ancestor].Parent)
+        if(ancestor === id) throw new RangeError("Entity hierarchy cannot contain a cycle");
       if(oldParent !== EID_INVALID) {
         const siblings = this.Children[oldParent];
         const index = siblings.indexOf(id);
@@ -294,6 +298,7 @@ const gpkEngine = (() => {
     }
     Integrate(duration) {
       const {quat, n3} = llcMath;
+      const durationHalfSquared = duration * duration * .5;
       for(let id = 0; id < this.Flags.length; ++id) {
         const flags = this.Flags[id];
         if(!flags.Active) continue;
@@ -311,7 +316,7 @@ const gpkEngine = (() => {
         n3.set(frame.AccumulatedForce, 0, 0, 0);
         n3.set(frame.AccumulatedTorque, 0, 0, 0);
         n3.scaleAndAdd(center.Position, center.Position, forces.Velocity, duration);
-        n3.scaleAndAdd(center.Position, center.Position, forces.Velocity, duration * duration * .5);
+        n3.scaleAndAdd(center.Position, center.Position, forces.Velocity, durationHalfSquared);
         const deltaRotation = quat.fromValues(forces.Rotation[0] * duration, forces.Rotation[1] * duration, forces.Rotation[2] * duration, 0);
         quat.multiply(deltaRotation, deltaRotation, center.Orientation);
         for(let axis = 0; axis < 4; ++axis) center.Orientation[axis] += deltaRotation[axis] * .5;
@@ -334,12 +339,17 @@ const gpkEngine = (() => {
       this.Integrator = new SRigidBodyIntegrator();
       this.ParamsBox = [];
     }
+    CreateEntity(name = "") {
+      const id = this.Entities.Create(name);
+      this.Entities.Entities[id].RigidBody = this.Integrator.Create();
+      return id;
+    }
+
     GetRenderNode(idEntity) { return this.Entities.Entities[idEntity].RenderNode; }
     GetRigidBody(idEntity) { return this.Entities.Entities[idEntity].RigidBody; }
     CreateEntityFromGeometry(name, halfSizes, createSkin, params, cache, builder) {
-      const idEntity = this.Entities.Create(name);
+      const idEntity = this.CreateEntity(name);
       const entity = this.Entities.Entities[idEntity];
-      entity.RigidBody = this.Integrator.Create();
       this.Integrator.SetHalfSizes(entity.RigidBody, halfSizes);
       const cached = cache.find(entry => entry.Params.Origin.every((value, i) => value === params.Origin[i])
         && entry.Params.HalfSizes.every((value, i) => value === params.HalfSizes[i]));
@@ -395,30 +405,26 @@ const gpkEngine = (() => {
     }
     UpdateTransforms() {
       const {m4} = llcMath;
-      const update = idEntity => {
-        const entity = this.Entities.Entities[idEntity];
-        const parent = entity.Parent === EID_INVALID ? null : this.Entities.Entities[entity.Parent];
-        const parentModel = !parent ? null : parent.RenderNode !== EID_INVALID
-          ? this.Scene.RenderNodes.Transforms[parent.RenderNode].Model
-          : parent.RigidBody !== EID_INVALID ? this.Integrator.TransformsLocal[parent.RigidBody] : null;
-        const local = m4.create();
-        if(entity.RigidBody !== EID_INVALID)
-          m4.copy(local, this.Integrator.GetTransform(entity.RigidBody));
-        const model = m4.create();
-        if(parentModel) m4.multiply(model, parentModel, local);
-        else m4.copy(model, local);
-        if(entity.RenderNode !== EID_INVALID) {
-          const transforms = this.Scene.RenderNodes.Transforms[entity.RenderNode];
-          m4.copy(transforms.Model, model);
-          m4.invert(transforms.ModelInverse, model);
+      const nodes = this.Scene.RenderNodes;
+      const identity = m4.create();
+      const update = (id, parentModel) => {
+        const entity = this.Entities.Entities[id];
+        const transforms = entity.RenderNode === EID_INVALID ? null : nodes.Transforms[entity.RenderNode];
+        const local = entity.RigidBody === EID_INVALID ? null : this.Integrator.GetTransform(entity.RigidBody);
+        let world = local || parentModel;
+        if(parentModel && local)
+          world = m4.multiply(transforms ? transforms.Model : m4.create(), parentModel, local);
+        if(transforms) {
+          if(world !== transforms.Model) m4.copy(transforms.Model, world || identity);
+          if(!m4.invert(transforms.ModelInverse, transforms.Model))
+            m4.copy(transforms.ModelInverse, identity);
           m4.transpose(transforms.ModelInverseTranspose, transforms.ModelInverse);
+          world = transforms.Model;
         }
-        else if(entity.RigidBody !== EID_INVALID)
-          m4.copy(this.Integrator.TransformsLocal[entity.RigidBody], model);
-        for(const child of this.Entities.Children[idEntity]) update(child);
+        for(const child of this.Entities.Children[id]) update(child, world);
       };
       for(let id = 0; id < this.Entities.size(); ++id)
-        if(this.Entities.Entities[id].Parent === EID_INVALID) update(id);
+        if(this.Entities.Entities[id].Parent === EID_INVALID) update(id, null);
     }
   }
 
