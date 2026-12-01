@@ -152,15 +152,6 @@ document.addEventListener("DOMContentLoaded", () => {
   heroCopy.append(actions);
   hero.append(heroCopy);
 
-  const cubeFigure = element("figure", "hero-cube");
-  const cubeCanvas = element("canvas");
-  cubeCanvas.id = "webgl-canvas";
-  cubeCanvas.width = 240;
-  cubeCanvas.height = 240;
-  cubeCanvas.setAttribute("role", "img");
-  cubeCanvas.setAttribute("aria-label", "Animated solar system");
-  cubeFigure.append(cubeCanvas);
-  hero.append(cubeFigure);
   main.append(hero);
 
   const site = element("section", "site-diagnostics");

@@ -5,6 +5,21 @@ const solarSystem = (() => {
   const {SEngine, EID_INVALID} = gpkEngine;
   const turn = 2 * Math.PI;
   const radians = Math.PI / 180;
+  const diffuse = new Map([
+    ["Sun",      [1, .66, .18, 1]],
+    ["Mercury",  [.64, .60, .55, 1]],
+    ["Venus",    [.94, .76, .48, 1]],
+    ["Earth",    [.30, .61, 1, 1]],
+    ["Moon",     [.74, .76, .80, 1]],
+    ["Mars",     [.98, .46, .24, 1]],
+    ["Jupiter",  [.88, .65, .48, 1]],
+    ["Saturn",   [.91, .78, .55, 1]],
+    ["Uranus",   [.42, .84, .85, 1]],
+    ["Neptune",  [.35, .48, .96, 1]],
+    ["Pluto",    [.77, .65, .58, 1]],
+    ["Io",       [.96, .78, .32, 1]],
+    ["Ganymede", [.65, .61, .57, 1]],
+  ]);
 
   function parse(source) {
     // LLC's input permits line comments. Preserve quoted strings when stripping them.
@@ -100,7 +115,7 @@ const solarSystem = (() => {
       if(distance)
         attach(orbit, orbitNode, name + " orbit", distance, [.23, .31, .41, 1]);
       const image = body.image_color || (name === "Io" || name === "Ganymede" ? null : name.toLowerCase() + "_color.png");
-      attach(entity, sphereNode, name, radius, star ? [1, .66, .18, 1] : [.72, .77, .83, 1], image);
+      attach(entity, sphereNode, name, radius, diffuse.get(name) || [.72, .77, .83, 1], image);
       bodies.set(name, {Orbit: orbit, Center: center, Body: entity});
     }
     for(const [name, body] of entries) {
@@ -145,7 +160,7 @@ const solarSystem = (() => {
       varying vec2 uv;
       void main() {
         float shade = 0.65 + 0.35 * max(0.0, dot(normalize(surfaceNormal), vec3(0.3, 0.7, -0.6)));
-        gl_FragColor = textured ? vec4(texture2D(albedo, uv).rgb * shade, 1.0) : color;
+        gl_FragColor = textured ? vec4(texture2D(albedo, uv).rgb * mix(vec3(1.0), color.rgb, 0.25) * shade, 1.0) : color;
       }
     `));
     gl.linkProgram(program);
@@ -185,18 +200,26 @@ const solarSystem = (() => {
     });
 
     const projection = m4.create(), view = m4.create(), model = m4.create(), mvp = m4.create();
-    const orientation = quat.setAxisAngle(quat.create(), [1, 0, 0], .95);
-    m4.fromRotationTranslation(view, orientation, [0, 0, -27]);
-    m4.perspective(projection, Math.PI / 3, canvas.width / canvas.height, .1, 100);
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    const orientation = quat.setAxisAngle(quat.create(), [1, 0, 0], .36);
+    m4.fromRotationTranslation(view, orientation, [0, 0, -20]);
     gl.clearColor(.008, .012, .032, 1);
     gl.enable(gl.DEPTH_TEST);
     for(const location of locations) gl.enableVertexAttribArray(location);
     let previous;
     function frame(now) {
+      const width = Math.max(1, canvas.clientWidth);
+      const height = Math.max(1, canvas.clientHeight);
+      if(canvas.width !== width || canvas.height !== height || previous === undefined) {
+        canvas.width = width;
+        canvas.height = height;
+        const aspect = width / height;
+        const fieldOfView = 2 * Math.atan(Math.tan(Math.PI / 6) / Math.min(1, aspect));
+        m4.perspective(projection, fieldOfView, aspect, .1, 100);
+        gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+      }
       const duration = previous === undefined ? 0 : Math.min((now - previous) * .001, .05);
       previous = now;
-      engine.Update(duration);
+      engine.Update(duration * .5);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       for(const {RenderNode: id} of engine.Entities.Entities) {
         if(id === EID_INVALID || nodes.Flags[id].NoDraw) continue;
@@ -234,9 +257,7 @@ const solarSystem = (() => {
     }
     catch(error) {
       console.error(error);
-      const message = document.createElement("p");
-      message.textContent = "Solar system preview unavailable.";
-      canvas.replaceWith(message);
+      canvas.remove();
     }
   }
 
