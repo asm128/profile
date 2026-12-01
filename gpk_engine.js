@@ -63,10 +63,10 @@ const gpkEngine = (() => {
   function nodeConstants() {
     return {
       Material: {Color: {Diffuse: [1, 0, 0, 1], Ambient: [0, 1, 0, 1], Specular: [.75, .75, .75, 1]}, Emission: [0, 0, 0], SpecularPower: 0},
-      MVP: glMatrix.mat4.create(),
-      Model: glMatrix.mat4.create(),
-      ModelInverse: glMatrix.mat4.create(),
-      ModelInverseTranspose: glMatrix.mat4.create(),
+      MVP: llcMath.m4.create(),
+      Model: llcMath.m4.create(),
+      ModelInverse: llcMath.m4.create(),
+      ModelInverseTranspose: llcMath.m4.create(),
       NodeSize: [0, 0, 0],
       PaddingC: 0,
     };
@@ -178,12 +178,12 @@ const gpkEngine = (() => {
 
   function geometryBuildBox(params) {
     const geometry = {Positions: [], Normals: [], TextureCoords: [], PositionIndices: []};
-    const transformed = glMatrix.vec3.create();
+    const transformed = llcMath.n3.create();
     for(let face = 0; face < faceVertices.length; ++face) {
       for(let vertex = 0; vertex < 4; ++vertex) {
         const corner = faceVertices[face][vertex];
         const position = corner.map((value, axis) => value * params.HalfSizes[axis] * 2 - params.Origin[axis]);
-        glMatrix.vec3.transformQuat(transformed, position, params.Orientation);
+        llcMath.n3.transformQuat(transformed, position, params.Orientation);
         geometry.Positions.push(...transformed);
         geometry.Normals.push(...faceNormals[face]);
         geometry.TextureCoords.push(vertex & 1, vertex >> 1);
@@ -207,19 +207,19 @@ const gpkEngine = (() => {
       this.TransformsLocal = [];
     }
     Create() {
-      const {mat3, mat4, quat, vec3} = glMatrix;
+      const {m3a3, m4, quat, n3} = llcMath;
       this.Frames.push({
-        InverseInertiaTensorWorld: mat3.create(),
-        LastFrameAcceleration: vec3.create(),
-        AccumulatedForce: vec3.create(),
-        AccumulatedTorque: vec3.create(),
+        InverseInertiaTensorWorld: m3a3.create(),
+        LastFrameAcceleration: n3.create(),
+        AccumulatedForce: n3.create(),
+        AccumulatedTorque: n3.create(),
       });
       this.Flags.push({BVType: 0, Collides: false, Active: false, Falling: false, UpdatedTransform: false, UpdatedTensorWorld: false});
-      this.Masses.push({LinearDamping: 1, AngularDamping: 1, InverseMass: 0, InverseAngularMassTensor: mat3.create()});
-      this.Forces.push({Velocity: vec3.create(), Acceleration: vec3.create(), Rotation: vec3.create()});
-      this.Centers.push({Position: vec3.create(), Orientation: quat.create()});
+      this.Masses.push({LinearDamping: 1, AngularDamping: 1, InverseMass: 0, InverseAngularMassTensor: m3a3.create()});
+      this.Forces.push({Velocity: n3.create(), Acceleration: n3.create(), Rotation: n3.create()});
+      this.Centers.push({Position: n3.create(), Orientation: quat.create()});
       this.BoundingVolumes.push({HalfSizes: [.5, .5, .5]});
-      return this.TransformsLocal.push(mat4.create()) - 1;
+      return this.TransformsLocal.push(m4.create()) - 1;
     }
     Clone(id) {
       this.Frames.push(copy(this.Frames[id]));
@@ -231,21 +231,21 @@ const gpkEngine = (() => {
       return this.TransformsLocal.push(copy(this.TransformsLocal[id])) - 1;
     }
     GetTransform(id) {
-      const {mat3, mat4, quat} = glMatrix;
+      const {m3a3, m4, quat} = llcMath;
       const flags = this.Flags[id];
       const transform = this.TransformsLocal[id];
       if(!flags.UpdatedTransform) {
         const center = this.Centers[id];
         quat.normalize(center.Orientation, center.Orientation);
-        mat4.fromRotationTranslation(transform, center.Orientation, center.Position);
+        m4.fromRotationTranslation(transform, center.Orientation, center.Position);
         flags.UpdatedTransform = true;
         flags.UpdatedTensorWorld = false;
       }
       if(!flags.UpdatedTensorWorld) {
-        const rotation = mat3.fromMat4(mat3.create(), transform);
-        const inverseRotation = mat3.transpose(mat3.create(), rotation);
-        const tensor = mat3.multiply(mat3.create(), rotation, this.Masses[id].InverseAngularMassTensor);
-        mat3.multiply(this.Frames[id].InverseInertiaTensorWorld, tensor, inverseRotation);
+        const rotation = m3a3.fromMat4(m3a3.create(), transform);
+        const inverseRotation = m3a3.transpose(m3a3.create(), rotation);
+        const tensor = m3a3.multiply(m3a3.create(), rotation, this.Masses[id].InverseAngularMassTensor);
+        m3a3.multiply(this.Frames[id].InverseInertiaTensorWorld, tensor, inverseRotation);
         flags.UpdatedTensorWorld = true;
       }
       return transform;
@@ -253,47 +253,47 @@ const gpkEngine = (() => {
     SetPosition(id, position) {
       const center = this.Centers[id];
       if(position.every((value, axis) => Object.is(Math.fround(value), center.Position[axis]))) return;
-      glMatrix.vec3.copy(center.Position, position);
+      llcMath.n3.copy(center.Position, position);
       this.Flags[id].UpdatedTransform = this.Flags[id].UpdatedTensorWorld = false;
     }
     SetOrientation(id, orientation) {
       const center = this.Centers[id];
       if(orientation.every((value, axis) => Object.is(Math.fround(value), center.Orientation[axis]))) return;
-      glMatrix.quat.copy(center.Orientation, orientation);
+      llcMath.quat.copy(center.Orientation, orientation);
       this.Flags[id].UpdatedTransform = this.Flags[id].UpdatedTensorWorld = false;
     }
     SetVelocity(id, velocity) {
       if(velocity.every((value, axis) => Object.is(Math.fround(value), this.Forces[id].Velocity[axis]))) return;
-      glMatrix.vec3.copy(this.Forces[id].Velocity, velocity);
+      llcMath.n3.copy(this.Forces[id].Velocity, velocity);
       this.Flags[id].Active = true;
       if(velocity[1]) this.Flags[id].Falling = true;
     }
     SetAcceleration(id, acceleration) {
       if(acceleration.every((value, axis) => Object.is(Math.fround(value), this.Forces[id].Acceleration[axis]))) return;
-      glMatrix.vec3.copy(this.Forces[id].Acceleration, acceleration);
+      llcMath.n3.copy(this.Forces[id].Acceleration, acceleration);
       this.Flags[id].Active = true;
     }
     SetRotation(id, rotation) {
       if(rotation.every((value, axis) => Object.is(Math.fround(value), this.Forces[id].Rotation[axis]))) return;
-      glMatrix.vec3.copy(this.Forces[id].Rotation, rotation);
+      llcMath.n3.copy(this.Forces[id].Rotation, rotation);
       this.Flags[id].Active = true;
       if(rotation[0] || rotation[2]) this.Flags[id].Falling = true;
     }
     SetMass(id, mass) { this.Masses[id].InverseMass = 1 / mass; }
     SetMassInverse(id, inverseMass) { this.Masses[id].InverseMass = inverseMass; }
     SetHalfSizes(id, halfSizes) { this.BoundingVolumes[id].HalfSizes = copy(halfSizes); }
-    AddForce(id, force) { glMatrix.vec3.add(this.Frames[id].AccumulatedForce, this.Frames[id].AccumulatedForce, force); }
+    AddForce(id, force) { llcMath.n3.add(this.Frames[id].AccumulatedForce, this.Frames[id].AccumulatedForce, force); }
     AddForceAtPoint(id, force, point) {
-      const {vec3} = glMatrix;
+      const {n3} = llcMath;
       const frame = this.Frames[id];
-      const offset = vec3.subtract(vec3.create(), point, this.Centers[id].Position);
-      const torque = vec3.cross(vec3.create(), offset, force);
-      vec3.add(frame.AccumulatedTorque, frame.AccumulatedTorque, torque);
-      vec3.add(frame.AccumulatedForce, frame.AccumulatedForce, force);
+      const offset = n3.subtract(n3.create(), point, this.Centers[id].Position);
+      const torque = n3.cross(n3.create(), offset, force);
+      n3.add(frame.AccumulatedTorque, frame.AccumulatedTorque, torque);
+      n3.add(frame.AccumulatedForce, frame.AccumulatedForce, force);
       this.Flags[id].Active = true;
     }
     Integrate(duration) {
-      const {quat, vec3} = glMatrix;
+      const {quat, n3} = llcMath;
       for(let id = 0; id < this.Flags.length; ++id) {
         const flags = this.Flags[id];
         if(!flags.Active) continue;
@@ -302,26 +302,26 @@ const gpkEngine = (() => {
         const forces = this.Forces[id];
         const mass = this.Masses[id];
         const center = this.Centers[id];
-        vec3.scaleAndAdd(frame.LastFrameAcceleration, forces.Acceleration, frame.AccumulatedForce, mass.InverseMass);
-        vec3.scaleAndAdd(forces.Velocity, forces.Velocity, frame.LastFrameAcceleration, duration);
-        const angularAcceleration = vec3.transformMat3(vec3.create(), frame.AccumulatedTorque, frame.InverseInertiaTensorWorld);
-        vec3.scaleAndAdd(forces.Rotation, forces.Rotation, angularAcceleration, duration);
-        vec3.scale(forces.Velocity, forces.Velocity, Math.pow(mass.LinearDamping, duration));
-        vec3.scale(forces.Rotation, forces.Rotation, Math.pow(mass.AngularDamping, duration));
-        vec3.set(frame.AccumulatedForce, 0, 0, 0);
-        vec3.set(frame.AccumulatedTorque, 0, 0, 0);
-        vec3.scaleAndAdd(center.Position, center.Position, forces.Velocity, duration);
-        vec3.scaleAndAdd(center.Position, center.Position, forces.Velocity, duration * duration * .5);
+        n3.scaleAndAdd(frame.LastFrameAcceleration, forces.Acceleration, frame.AccumulatedForce, mass.InverseMass);
+        n3.scaleAndAdd(forces.Velocity, forces.Velocity, frame.LastFrameAcceleration, duration);
+        const angularAcceleration = n3.transformMat3(n3.create(), frame.AccumulatedTorque, frame.InverseInertiaTensorWorld);
+        n3.scaleAndAdd(forces.Rotation, forces.Rotation, angularAcceleration, duration);
+        n3.scale(forces.Velocity, forces.Velocity, Math.pow(mass.LinearDamping, duration));
+        n3.scale(forces.Rotation, forces.Rotation, Math.pow(mass.AngularDamping, duration));
+        n3.set(frame.AccumulatedForce, 0, 0, 0);
+        n3.set(frame.AccumulatedTorque, 0, 0, 0);
+        n3.scaleAndAdd(center.Position, center.Position, forces.Velocity, duration);
+        n3.scaleAndAdd(center.Position, center.Position, forces.Velocity, duration * duration * .5);
         const deltaRotation = quat.fromValues(forces.Rotation[0] * duration, forces.Rotation[1] * duration, forces.Rotation[2] * duration, 0);
         quat.multiply(deltaRotation, deltaRotation, center.Orientation);
         for(let axis = 0; axis < 4; ++axis) center.Orientation[axis] += deltaRotation[axis] * .5;
         quat.normalize(center.Orientation, center.Orientation);
         flags.UpdatedTransform = flags.UpdatedTensorWorld = false;
-        if(vec3.squaredLength(forces.Acceleration) < .001 && vec3.squaredLength(forces.Velocity) < .001 && vec3.squaredLength(forces.Rotation) < .00000001) {
+        if(n3.squaredLength(forces.Acceleration) < .001 && n3.squaredLength(forces.Velocity) < .001 && n3.squaredLength(forces.Rotation) < .00000001) {
           flags.Active = false;
-          vec3.set(forces.Velocity, 0, 0, 0);
-          vec3.set(forces.Acceleration, 0, 0, 0);
-          vec3.set(forces.Rotation, 0, 0, 0);
+          n3.set(forces.Velocity, 0, 0, 0);
+          n3.set(forces.Acceleration, 0, 0, 0);
+          n3.set(forces.Rotation, 0, 0, 0);
         }
       }
     }
@@ -394,27 +394,27 @@ const gpkEngine = (() => {
       this.UpdateTransforms();
     }
     UpdateTransforms() {
-      const {mat4} = glMatrix;
+      const {m4} = llcMath;
       const update = idEntity => {
         const entity = this.Entities.Entities[idEntity];
         const parent = entity.Parent === EID_INVALID ? null : this.Entities.Entities[entity.Parent];
         const parentModel = !parent ? null : parent.RenderNode !== EID_INVALID
           ? this.Scene.RenderNodes.Transforms[parent.RenderNode].Model
           : parent.RigidBody !== EID_INVALID ? this.Integrator.TransformsLocal[parent.RigidBody] : null;
-        const local = mat4.create();
+        const local = m4.create();
         if(entity.RigidBody !== EID_INVALID)
-          mat4.copy(local, this.Integrator.GetTransform(entity.RigidBody));
-        const model = mat4.create();
-        if(parentModel) mat4.multiply(model, parentModel, local);
-        else mat4.copy(model, local);
+          m4.copy(local, this.Integrator.GetTransform(entity.RigidBody));
+        const model = m4.create();
+        if(parentModel) m4.multiply(model, parentModel, local);
+        else m4.copy(model, local);
         if(entity.RenderNode !== EID_INVALID) {
           const transforms = this.Scene.RenderNodes.Transforms[entity.RenderNode];
-          mat4.copy(transforms.Model, model);
-          mat4.invert(transforms.ModelInverse, model);
-          mat4.transpose(transforms.ModelInverseTranspose, transforms.ModelInverse);
+          m4.copy(transforms.Model, model);
+          m4.invert(transforms.ModelInverse, model);
+          m4.transpose(transforms.ModelInverseTranspose, transforms.ModelInverse);
         }
         else if(entity.RigidBody !== EID_INVALID)
-          mat4.copy(this.Integrator.TransformsLocal[entity.RigidBody], model);
+          m4.copy(this.Integrator.TransformsLocal[entity.RigidBody], model);
         for(const child of this.Entities.Children[idEntity]) update(child);
       };
       for(let id = 0; id < this.Entities.size(); ++id)

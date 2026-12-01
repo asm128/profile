@@ -3,16 +3,16 @@
 // Galaxy Hell explosion behavior represented entirely by gpk_engine resources.
 // The ssiege-style game owner creates and updates this entity/node/skin/body state.
 const galaxyExplosion = (() => {
-  const {mat4, vec3} = glMatrix;
+  const {m4, n3} = llcMath;
   function randomDirection(random, rotateZ = false) {
     const angleX = random() * Math.PI * 2;
     const angleY = random() * Math.PI * 2;
     const x = -Math.cos(angleX) * Math.sin(angleY);
     const y = Math.sin(angleX);
     const z = Math.cos(angleX) * Math.cos(angleY);
-    if(!rotateZ) return vec3.fromValues(x, y, z);
+    if(!rotateZ) return n3.fromValues(x, y, z);
     const angleZ = random() * Math.PI * 2;
-    return vec3.fromValues(x * Math.cos(angleZ) - y * Math.sin(angleZ), x * Math.sin(angleZ) + y * Math.cos(angleZ), z);
+    return n3.fromValues(x * Math.cos(angleZ) - y * Math.sin(angleZ), x * Math.sin(angleZ) + y * Math.cos(angleZ), z);
   }
 
   class SExplosion {
@@ -22,14 +22,14 @@ const galaxyExplosion = (() => {
       this.Slices = [];
       this.Parts = [];
       this.PartDirections = [];
-      this.VelocityScratch = vec3.create();
+      this.VelocityScratch = n3.create();
       this.Debris = [];
       this.DebrisDirections = [];
       this.DebrisSpeed = [];
       this.DebrisBrightness = [];
       this.Active = false;
-      this.Center = vec3.create();
-      this.SparkPosition = vec3.create();
+      this.Center = n3.create();
+      this.SparkPosition = n3.create();
 
       const scene = engine.Scene;
       const graphics = scene.Graphics;
@@ -59,7 +59,7 @@ const galaxyExplosion = (() => {
         const nodeId = engine.GetRenderNode(spark);
         scene.RenderNodes.RenderNodes[nodeId].Skin = sparkSkin;
         scene.RenderNodes.Flags[nodeId].NoDraw = true;
-        mat4.fromScaling(scene.RenderNodes.BaseTransforms[nodeId].Model, [.035, .035, .035]);
+        m4.fromScaling(scene.RenderNodes.BaseTransforms[nodeId].Model, [.035, .035, .035]);
         this.Debris.push(spark);
       }
     }
@@ -67,11 +67,11 @@ const galaxyExplosion = (() => {
       const integrator = engine.Integrator;
       const body = engine.GetRigidBody(entity);
       const frame = integrator.Frames[body];
-      vec3.set(frame.AccumulatedForce, 0, 0, 0);
-      vec3.set(frame.AccumulatedTorque, 0, 0, 0);
+      n3.set(frame.AccumulatedForce, 0, 0, 0);
+      n3.set(frame.AccumulatedTorque, 0, 0, 0);
       integrator.SetPosition(body, position);
       integrator.SetOrientation(body, orientation);
-      integrator.SetVelocity(body, vec3.scale(vec3.create(), direction, speed));
+      integrator.SetVelocity(body, n3.scale(n3.create(), direction, speed));
       integrator.SetRotation(body, spin);
       integrator.SetAcceleration(body, [0, 0, 0]);
       integrator.SetMass(body, 1);
@@ -84,14 +84,14 @@ const galaxyExplosion = (() => {
       const sourceNode = engine.GetRenderNode(this.Source);
       const sourceModel = engine.Scene.RenderNodes.Transforms[sourceNode].Model;
       const orientation = engine.Integrator.Centers[engine.GetRigidBody(this.Source)].Orientation;
-      const center = vec3.fromValues(sourceModel[12], sourceModel[13], sourceModel[14]);
-      vec3.copy(this.Center, center);
+      const center = n3.fromValues(sourceModel[12], sourceModel[13], sourceModel[14]);
+      n3.copy(this.Center, center);
       engine.Scene.RenderNodes.Flags[sourceNode].NoDraw = true;
       this.Active = true;
 
       for(let slice = 0; slice < this.Slices.length; ++slice) {
         const direction = randomDirection(this.Random, true);
-        const spin = vec3.fromValues(0, 0, 0);
+        const spin = n3.fromValues(0, 0, 0);
         if(slice % 2) spin[2] = 2;
         else if(slice % 3) spin[0] = 2;
         else if(slice % 5) spin[1] = 2;
@@ -114,10 +114,10 @@ const galaxyExplosion = (() => {
       if(duration > 0) {
         for(let index = 0; index < this.Parts.length; ++index) {
           const body = engine.GetRigidBody(this.Parts[index]);
-          const speed = vec3.length(integrator.Forces[body].Velocity);
+          const speed = n3.length(integrator.Forces[body].Velocity);
           if(speed <= 4) continue;
           const nextSpeed = Math.max(4, speed - duration * Math.floor(this.Random() * 16));
-          vec3.scale(this.VelocityScratch, this.PartDirections[index], nextSpeed);
+          n3.scale(this.VelocityScratch, this.PartDirections[index], nextSpeed);
           integrator.SetVelocity(body, this.VelocityScratch);
         }
       }
@@ -128,16 +128,16 @@ const galaxyExplosion = (() => {
         const body = engine.GetRigidBody(spark);
         const direction = this.DebrisDirections[index];
         const speed = this.DebrisSpeed[index];
-        vec3.scaleAndAdd(this.SparkPosition, integrator.Centers[body].Position, direction, speed * duration);
+        n3.scaleAndAdd(this.SparkPosition, integrator.Centers[body].Position, direction, speed * duration);
         this.DebrisBrightness[index] -= duration;
-        if(this.DebrisBrightness[index] < 0 || vec3.dot(vec3.subtract(this.VelocityScratch, this.SparkPosition, this.Center), direction) < 0) {
+        if(this.DebrisBrightness[index] < 0 || n3.dot(n3.subtract(this.VelocityScratch, this.SparkPosition, this.Center), direction) < 0) {
           flags.NoDraw = true;
           integrator.Flags[body].Active = false;
           continue;
         }
         integrator.SetPosition(body, this.SparkPosition);
         this.DebrisSpeed[index] = speed - duration * Math.floor(this.Random() * 16) * (speed < 0 ? 5 : 1);
-        vec3.scale(this.VelocityScratch, direction, this.DebrisSpeed[index]);
+        n3.scale(this.VelocityScratch, direction, this.DebrisSpeed[index]);
         integrator.SetVelocity(body, this.VelocityScratch);
         integrator.Flags[body].Active = false;
       }

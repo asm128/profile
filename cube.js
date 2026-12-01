@@ -264,12 +264,12 @@ function startCube(gl, canvas, frameStats) {
   bindSurface(sourceSurface);
   gl.uniform1i(samplerLocation, 0);
 
-  const {mat4, quat, vec3} = glMatrix;
-  const projection = mat4.create();
-  const modelView = mat4.create();
+  const {m4, quat, n3} = llcMath;
+  const projection = m4.create();
+  const modelView = m4.create();
   const orientation = quat.create();
-  const rotationAxis = vec3.normalize(vec3.create(), [1, 1, 1]);
-  mat4.perspective(projection, Math.PI / 4, canvas.width / canvas.height, .1, 100);
+  const rotationAxis = n3.normalize(n3.create(), [1, 1, 1]);
+  m4.perspective(projection, Math.PI / 4, canvas.width / canvas.height, .1, 100);
 
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.enable(gl.DEPTH_TEST);
@@ -278,20 +278,20 @@ function startCube(gl, canvas, frameStats) {
 
   const sourceNode = engine.GetRenderNode(cube);
   const projected = new Float32Array(positions.length / 3 * 2);
-  const hitModel = mat4.create();
-  const hitTransform = mat4.create();
-  const hitVertex = vec3.create();
+  const hitModel = m4.create();
+  const hitTransform = m4.create();
+  const hitVertex = n3.create();
   const hitCube = (clientX, clientY) => {
     if(explosion.Active || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
     const bounds = canvas.getBoundingClientRect();
     if(!bounds.width || !bounds.height) return false;
     const x = (clientX - bounds.left) / bounds.width * 2 - 1;
     const y = 1 - (clientY - bounds.top) / bounds.height * 2;
-    mat4.multiply(hitModel, scene.RenderNodes.Transforms[sourceNode].Model, scene.RenderNodes.BaseTransforms[sourceNode].Model);
-    mat4.multiply(hitTransform, projection, hitModel);
+    m4.multiply(hitModel, scene.RenderNodes.Transforms[sourceNode].Model, scene.RenderNodes.BaseTransforms[sourceNode].Model);
+    m4.multiply(hitTransform, projection, hitModel);
     for(let index = 0; index < positions.length / 3; ++index) {
-      vec3.set(hitVertex, positions[index * 3], positions[index * 3 + 1], positions[index * 3 + 2]);
-      vec3.transformMat4(hitVertex, hitVertex, hitTransform);
+      n3.set(hitVertex, positions[index * 3], positions[index * 3 + 1], positions[index * 3 + 2]);
+      n3.transformMat4(hitVertex, hitVertex, hitTransform);
       projected[index * 2] = hitVertex[0];
       projected[index * 2 + 1] = hitVertex[1];
     }
@@ -329,7 +329,7 @@ function startCube(gl, canvas, frameStats) {
     const renderMesh = graphics.Meshes.Elements[renderNode.Mesh];
     const renderSkin = graphics.Skins.Elements[renderNode.Skin];
     bindSurface(renderSkin.Textures[0]);
-    mat4.multiply(modelView, scene.RenderNodes.Transforms[nodeId].Model, scene.RenderNodes.BaseTransforms[nodeId].Model);
+    m4.multiply(modelView, scene.RenderNodes.Transforms[nodeId].Model, scene.RenderNodes.BaseTransforms[nodeId].Model);
     gl.uniformMatrix4fv(modelViewLocation, false, modelView);
     const slice = renderMesh.GeometrySlices[renderNode.Slice].Slice;
     gl.drawElements(gl.TRIANGLES, slice[1], indexType, slice[0] * indices.BYTES_PER_ELEMENT);
