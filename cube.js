@@ -365,7 +365,7 @@ function startCube(gl, canvas, frameStats) {
 }
 
 function initLogo() {
-  const canvas = document.getElementById("webgl-canvas");
+  const canvas = document.getElementById("hero-cube-canvas");
   const gl = canvas.getContext("webgl");
   const frameStats = createFrameStats();
   return gl ? startCube(gl, canvas, frameStats) : startCanvasFallback(canvas, frameStats);

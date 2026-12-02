@@ -152,6 +152,22 @@ document.addEventListener("DOMContentLoaded", () => {
   heroCopy.append(actions);
   hero.append(heroCopy);
 
+  const cubeFigure = element("figure", "hero-cube");
+  const cubeCanvas = element("canvas");
+  cubeCanvas.id = "hero-cube-canvas";
+  cubeCanvas.width = cubeCanvas.height = 240;
+  const cubeStats = element("figcaption", "cube-stats");
+  const cubeFps = element("span", "", "FPS -");
+  cubeFps.id = "cube-fps";
+  const cubeFrameTime = element("span", "", "Frame - ms");
+  cubeFrameTime.id = "cube-frame-time";
+  const cubeTooltip = element("span", "cube-tooltip");
+  cubeTooltip.id = "cube-tooltip";
+  cubeTooltip.setAttribute("aria-hidden", "true");
+  cubeStats.append(cubeFps, cubeFrameTime);
+  cubeFigure.append(cubeCanvas, cubeStats, cubeTooltip);
+  hero.append(cubeFigure);
+
   main.append(hero);
 
   const site = element("section", "site-diagnostics");
@@ -270,4 +286,5 @@ document.addEventListener("DOMContentLoaded", () => {
     comparisonMetric.textContent = `${percentage}% ${difference >= 0 ? "smaller" : "larger"}`;
   }, {once: true});
   solarSystem.start(document.getElementById("webgl-canvas"));
+  initLogo();
 });

@@ -190,7 +190,6 @@ footer { padding: 16px 0 24px; color: var(--muted); }
   background: rgba(9, 20, 18, .65);
   border: 1px solid rgba(97, 208, 149, .2);
 }
-.profile-home .hero { display: block; }
 .profile-home .card,
 .profile-home .metric,
 .profile-home .repository { background: rgba(14, 29, 25, .66); }
