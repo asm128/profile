@@ -65,6 +65,8 @@ const solarSystem = (() => {
     const engine = new SEngine(), scene = engine.Scene, graphics = scene.Graphics;
     const entries = Object.entries(definition);
     const furthest = Math.max(...entries.map(([, body]) => body.distance_from_sun || 0));
+    const distanceScale = 10 / furthest;
+    const moonScale = 25;
     const bodies = new Map();
     const sphereNode = scene.CreateRenderNode(sphere(), "Sphere", true);
     const orbitNode = scene.CreateRenderNode(orbitLine(), "Orbit", true);
@@ -92,10 +94,9 @@ const solarSystem = (() => {
       engine.SetParent(entity, center);
       const moon = body.type === "moon";
       const star = body.type === "star";
-      const radius = star ? .76 : Math.max(moon ? .07 : .15, Math.sqrt(body.diameter / 142984) * .53);
-      const distance = !body.parent ? 0 : moon
-        ? .58 + Math.sqrt(body.distance_from_sun) * .55
-        : 1.6 + 8.4 * Math.sqrt(body.distance_from_sun / furthest);
+      // Match LLC's mesh scales on this unit-radius sphere.
+      const radius = star ? .00625 * .5 : body.diameter * distanceScale * .0001 * (moon ? moonScale * .05 : 1) * .5;
+      const distance = body.parent ? body.distance_from_sun * distanceScale * (moon ? moonScale : 1) : 0;
       const inclination = (body.orbital_inclination || 0) * radians;
       const tilt = (body.obliquity_to_orbit || 0) * radians;
       const inclinationQuat = quat.setAxisAngle(quat.create(), [1, 0, 0], inclination);
@@ -109,7 +110,7 @@ const solarSystem = (() => {
       engine.SetPosition(center, [distance, 0, 0]);
       engine.SetOrientation(entity, tiltQuat);
       if(body.orbital_period)
-        engine.SetRotation(orbit, n3.scale(orbitAxis, orbitAxis, 18 / Math.sqrt(body.orbital_period)));
+        engine.SetRotation(orbit, n3.scale(orbitAxis, orbitAxis, -18 / Math.sqrt(body.orbital_period)));
       if(body.rotation_period)
         engine.SetRotation(entity, n3.scale(spinAxis, spinAxis, 3 / Math.cbrt(body.rotation_period)));
       if(distance)
