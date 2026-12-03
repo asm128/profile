@@ -231,11 +231,11 @@ const solarSystem = (() => {
       const clearance = gasGiant || moon ? planetRadius * 1.05 + 3.5 * scale : 0;
       return Array.from({length: groupCount}, (_, index) => ({
         IncludesNode: id => chaseByNode[id] < 0 || chaseLocations[chaseByNode[id]] === index,
-        Node: node, Scale: scale, Radius: fleetExtent * scale,
+        Node: node, Scale: scale,
         ShipSpan: standardModuleSpan * scale * 4,
         HeightOffset: index % 2 === 0 ? clearance : -clearance,
         SideOffset: gasGiant ? (index < 2 ? -9 : 9) * scale : 0,
-        HostRange: planetRadius * (detailFarRadii - (detailFarRadii - detailNearRadii) * index / groupCount),
+        DrawRange: planetRadius * (detailFarRadii - (detailFarRadii - detailNearRadii) * index / groupCount),
         Center: [0, 0, 0],
         Rotation: quat.setAxisAngle(quat.create(), [0, 1, 0], phase + index * turn / groupCount),
         Model: new Float64Array(16),
@@ -269,9 +269,11 @@ const solarSystem = (() => {
     const timeRate = document.createElement("button");
     timeRate.type = "button";
     timeRate.textContent = " Time 1×";
-    timeRate.title = "Click to reset to 1x. Hold + or - to change speed.";
+    timeRate.title = "Hold - to slow to a stop. Hold + to speed up. Click to reset to 1x.";
     panel.append(timeRate);
     let timeScale = 1;
+    const secondsToStop = 3;
+    const speedupPerSecond = 1.0625;
     canvas.after(panel);
 
     const overviewFront = n3.normalize(n3.create(), [.45, -.05, .125]);
@@ -423,8 +425,15 @@ const solarSystem = (() => {
       if(duration > 0 && heldTimeKeys.size) {
         const directions = [...heldTimeKeys.values()];
         const direction = Number(directions.includes(1)) - Number(directions.includes(-1));
-        const next = timeScale * Math.pow(1.0625, direction * duration);
-        if(next > 0 && Number.isFinite(next * duration)) timeScale = next;
+        if(direction) {
+          // Below 1x the control is linear so it can reach and leave zero.
+          const secondsFromNormal = timeScale <= 1 ? (timeScale - 1) * secondsToStop
+            : Math.log(timeScale) / Math.log(speedupPerSecond);
+          const seconds = secondsFromNormal + direction * duration;
+          const next = seconds <= 0 ? 1 + seconds / secondsToStop : speedupPerSecond ** seconds;
+          // Land on exact zero even when frame durations leave a tiny rounding remainder.
+          if(Number.isFinite(next * duration)) timeScale = next < 1e-12 ? 0 : next;
+        }
         timeRate.textContent = " Time " + Number(timeScale.toPrecision(3)) + "x";
       }
       return timeScale;
@@ -902,12 +911,14 @@ const solarSystem = (() => {
     const texturedLocation = gl.getUniformLocation(program, "textured");
     const exhaustByModule = new Map();
     const fleetMeshRadii = new Map();
+    const fleetNodeRadii = new Float64Array(nodes.size());
     for(const {RenderNode: id, Parent} of engine.Entities.Entities) {
       if(!world.FleetNodes.has(id)) continue;
       const index = nodes.RenderNodes[id].Mesh;
       const mesh = graphics.Meshes.Elements[index];
       if(mesh.Desc.Type === "Point") {
         exhaustByModule.set(engine.GetRenderNode(Parent), id);
+        fleetMeshRadii.set(index, Math.abs(nozzleY) + 2);
         continue;
       }
       if(fleetMeshRadii.has(index)) continue;
@@ -1162,7 +1173,8 @@ const solarSystem = (() => {
           const vx = moduleView[12] + nozzleY * dx, vy = moduleView[13] + nozzleY * dy, vz = moduleView[14] + nozzleY * dz;
           const scale = Math.abs(size) * location.Scale, extent = 2 * scale;
           const depth = -vz;
-          if(depth + extent < near || depth - extent > 220
+          if(vx * vx + vy * vy + vz * vz > (location.DrawRange + extent) ** 2
+            || depth + extent < near || depth - extent > 220
             || Math.abs(vx) * projection[0] > depth + extent * (1 + projection[0])
             || Math.abs(vy) * projection[5] > depth + extent * (1 + projection[5])
             || scale * pixelsPerUnit < .45 * depth) continue;
@@ -1366,8 +1378,9 @@ const solarSystem = (() => {
       const realSeconds = firstFrame ? 0 : (now - previous) * .001;
       const duration = Math.min(realSeconds, .05);
       previous = now;
-      elapsed += duration;
-      const simulationDelta = realSeconds * camera.updateTimeScale(realSeconds);
+      const timeScale = camera.updateTimeScale(realSeconds);
+      elapsed += duration * Math.min(1, timeScale);
+      const simulationDelta = realSeconds * timeScale;
       const nextSimulationSeconds = simulationSeconds + simulationDelta;
       const elapsedSimulationSeconds = nextSimulationSeconds - simulationSeconds;
       if(firstFrame || nextSimulationSeconds !== simulationSeconds) {
@@ -1397,30 +1410,6 @@ const solarSystem = (() => {
       drawSky(elapsed);
       const emissive = [], orbits = [];
       const fleetOpaque = [], fleetEmissive = [];
-      const visibleFleets = world.FleetLocations.filter(location => {
-        const planetModel = nodes.Transforms[location.Node].Model;
-        const center = location.Center;
-        const hostX = planetModel[12], hostY = planetModel[13], hostZ = planetModel[14];
-        const vx = view[0] * hostX + view[4] * hostY + view[8] * hostZ + view[12];
-        const vy = view[1] * hostX + view[5] * hostY + view[9] * hostZ + view[13];
-        const vz = view[2] * hostX + view[6] * hostY + view[10] * hostZ + view[14];
-        if(Math.hypot(vx, vy, vz) >= location.HostRange) return false;
-        center[0] = hostX + location.SideOffset;
-        center[1] = planetModel[13] + location.HeightOffset;
-        center[2] = planetModel[14];
-        const [x, y, z] = center;
-        const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
-        const radius = location.Radius;
-        const viewX = view[0] * x + view[4] * y + view[8] * z + view[12];
-        const viewY = view[1] * x + view[5] * y + view[9] * z + view[13];
-        if(depth < -radius || location.ShipSpan * projection[5] * height < Math.max(0, depth - radius)
-          || Math.abs(viewX) * projection[0] > depth + radius * (1 + projection[0])
-          || Math.abs(viewY) * projection[5] > depth + radius * (1 + projection[5])) return false;
-        m4.fromRotationTranslation(location.Model, location.Rotation, center);
-        for(let i = 0; i < 12; ++i) location.Model[i] *= location.Scale;
-        location.ShotLights = activeShotLights.filter(light => location.IncludesNode(light.Node));
-        return true;
-      });
       function drawNode(id, fleetLocation) {
         if(nodes.Flags[id].NoDraw || (fleetLocation && !fleetLocation.IncludesNode(id))) return;
         const node = nodes.RenderNodes[id];
@@ -1432,15 +1421,13 @@ const solarSystem = (() => {
         } else m4.multiply(mvp, view, model);
         const guidedShot = mesh.Desc.Type === "GuidedShot";
         if(fleetLocation) {
-          const radius = fleetMeshRadii.get(node.Mesh) * Math.max(
-            Math.hypot(mvp[0], mvp[1], mvp[2]),
-            Math.hypot(mvp[4], mvp[5], mvp[6]),
-            Math.hypot(mvp[8], mvp[9], mvp[10]));
+          const radius = fleetNodeRadii[id] * fleetLocation.Scale;
           const x = mvp[12], y = mvp[13], depth = -mvp[14];
           // Civilian hulls consist of several smaller meshes. Cull detail at ship scale.
           const detailRadius = world.ChaseByNode[id] < 0 && mesh.TangentBuffer !== undefined
             ? Math.max(radius, fleetLocation.ShipSpan * .5) : radius;
-          if(depth + radius < near || depth - radius > 220
+          if(x * x + y * y + depth * depth > (fleetLocation.DrawRange + radius) ** 2
+            || depth + radius < near || depth - radius > 220
             || Math.abs(x) * projection[0] > depth + radius * Math.hypot(projection[0], 1)
             || Math.abs(y) * projection[5] > depth + radius * Math.hypot(projection[5], 1)
             || (!guidedShot && detailRadius * projection[5] * height < Math.max(0, depth - radius) * 2)) return;
@@ -1494,19 +1481,41 @@ const solarSystem = (() => {
         const [offset, count] = mesh.GeometrySlices[node.Slice].Slice;
         gl.drawElements(sparks ? gl.POINTS : mesh.Desc.Type === "Line" ? gl.LINE_LOOP : gl.TRIANGLES, count, indexType, offset * indices.BYTES_PER_ELEMENT);
       }
+      let localFleetRadius = 0;
       for(const {RenderNode: id} of engine.Entities.Entities) {
         if(id === EID_INVALID || id === cloudNode) continue;
-        const type = graphics.Meshes.Elements[nodes.RenderNodes[id].Mesh].Desc.Type;
+        const mesh = nodes.RenderNodes[id].Mesh;
+        const type = graphics.Meshes.Elements[mesh].Desc.Type;
         const transparent = type === "Point" || type === "ShotTrail" || type === "Cannonball" || type === "GuidedShot";
         if(world.FleetNodes.has(id)) {
-          // Planet-local exhaust is submitted by drawFleetExhaust.
-          if(!visibleFleets.length || type === "Point" || nodes.Flags[id].NoDraw) continue;
-          (transparent ? fleetEmissive : fleetOpaque).push(id);
+          if(nodes.Flags[id].NoDraw) continue;
+          const base = nodes.BaseTransforms[id].Model, transform = nodes.Transforms[id].Model;
+          // Fleet poses are rigid. Mesh size and trail length live in the base scale.
+          const radius = fleetMeshRadii.get(mesh) * Math.max(Math.abs(base[0]), Math.abs(base[5]), Math.abs(base[10]));
+          fleetNodeRadii[id] = radius;
+          localFleetRadius = Math.max(localFleetRadius, Math.hypot(transform[12], transform[13], transform[14]) + radius);
+          if(type !== "Point") (transparent ? fleetEmissive : fleetOpaque).push(id);
         }
         else if(transparent) emissive.push(id);
         else if(type === "Orbit") orbits.push(id);
         else drawNode(id);
       }
+      const visibleFleets = world.FleetLocations.filter(location => {
+        const planet = nodes.Transforms[location.Node].Model, center = location.Center;
+        center[0] = planet[12] + location.SideOffset;
+        center[1] = planet[13] + location.HeightOffset;
+        center[2] = planet[14];
+        const [x, y, z] = center;
+        const vx = view[0] * x + view[4] * y + view[8] * z + view[12];
+        const vy = view[1] * x + view[5] * y + view[9] * z + view[13];
+        const vz = view[2] * x + view[6] * y + view[10] * z + view[14];
+        // Skip the instance only when every active hull, shot, trail and jet is out of range.
+        if(vx * vx + vy * vy + vz * vz > (location.DrawRange + localFleetRadius * location.Scale) ** 2) return false;
+        m4.fromRotationTranslation(location.Model, location.Rotation, center);
+        for(let i = 0; i < 12; ++i) location.Model[i] *= location.Scale;
+        location.ShotLights = activeShotLights.filter(light => location.IncludesNode(light.Node));
+        return true;
+      });
       for(const location of visibleFleets)
         for(const id of fleetOpaque) drawNode(id, location);
       gl.enable(gl.BLEND);
