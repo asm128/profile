@@ -49,16 +49,21 @@ const solarSystem = (() => {
     return geometry;
   }
 
-  function orbitLine() {
-    const geometry = {Positions: [], Normals: [], TextureCoords: [], PositionIndices: []};
-    for(let i = 0; i < 96; ++i) {
-      const angle = i * turn / 96;
-      geometry.Positions.push(Math.cos(angle), 0, Math.sin(angle));
-      geometry.Normals.push(0, 1, 0);
-      geometry.TextureCoords.push(0, 0);
-      geometry.PositionIndices.push(i);
+  function orbitRing() {
+    const ring = {Positions: [], Normals: [], TextureCoords: [], PositionIndices: []};
+    const slices = 32, stride = slices + 1;
+    for(let edge = 0; edge < 2; ++edge) {
+      const radius = edge === 0 ? .5 : .45;
+      for(let i = 0; i <= slices; ++i) {
+        const u = i / slices, angle = u * turn;
+        ring.Positions.push(-radius * Math.sin(angle), 0, radius * Math.cos(angle));
+        ring.Normals.push(0, 1, 0);
+        ring.TextureCoords.push(u, edge);
+      }
     }
-    return geometry;
+    for(let i = 0; i < slices; ++i)
+      ring.PositionIndices.push(i, i + 1, i + stride, i + 1, i + stride + 1, i + stride);
+    return ring;
   }
 
   function setup(definition) {
@@ -69,10 +74,9 @@ const solarSystem = (() => {
     const moonScale = 25;
     const bodies = new Map();
     const sphereNode = scene.CreateRenderNode(sphere(), "Sphere", true);
-    const orbitNode = scene.CreateRenderNode(orbitLine(), "Orbit", true);
+    const orbitNode = scene.CreateRenderNode(orbitRing(), "Orbit", true);
     const orbitMesh = graphics.Meshes.Elements[scene.RenderNodes.RenderNodes[orbitNode].Mesh];
-    orbitMesh.Desc.Mode = "Loop";
-    orbitMesh.Desc.Type = "Line";
+    orbitMesh.Desc.Type = "Orbit";
 
     function textureSource(image) {
       return location.protocol === "file:" ? solarTextureData[image] : "./solar_system/" + image;
@@ -121,7 +125,7 @@ const solarSystem = (() => {
       if(body.rotation_period)
         engine.SetRotation(entity, n3.transformQuat(n3.create(), [0, -turn * 23.9 / body.rotation_period, 0], axialOrientation));
       if(distance)
-        attach(orbit, orbitNode, name + " orbit", distance, [.23, .31, .41, 1]);
+        attach(orbit, orbitNode, name + " orbit", distance * 2.002, [...(diffuse.get(name) || [.72, .77, .83, 1]).slice(0, 3), .125]);
       const image = body.image_color || (name === "Io" || name === "Ganymede" ? null : name.toLowerCase() + "_color.png");
       attach(entity, sphereNode, name, radius, diffuse.get(name) || [.72, .77, .83, 1], image);
       if(body.image_light) attachSecondaryTexture(entity, body.image_light);
@@ -203,6 +207,24 @@ const solarSystem = (() => {
       minimum = Math.max(.001, radius * 2.2);
       distance = distances.get(name) ?? (target === null ? 20 : Math.max(.01, radius * 6));
       if(target === null) n3.copy(front, overviewFront);
+      else if(planets.includes(name)) {
+        const sun = targets.get("Sun");
+        const sunCenter = sun === undefined ? origin : nodes.Transforms[sun].Model.subarray(12, 15);
+        const sunward = n3.subtract(n3.create(), sunCenter, targetCenter());
+        const sunDistance = n3.length(sunward);
+        if(sunDistance > 1e-6) {
+          n3.scale(sunward, sunward, 1 / sunDistance);
+          const lateral = n3.normalize(n3.create(), n3.cross(n3.create(), worldUp, sunward));
+          const elevated = n3.cross(n3.create(), sunward, lateral);
+          const offset = n3.normalize(lateral, n3.scaleAndAdd(lateral, lateral, elevated, .45));
+          // Keep the Sun's center clear of the planet's limb at saved close zooms.
+          const limbAngle = Math.asin(Math.min(1, radius / distance))
+            + Math.asin(Math.min(1, radius / sunDistance));
+          const angle = Math.max(20 * radians, limbAngle + 2 * radians);
+          n3.scale(front, sunward, Math.cos(angle));
+          n3.scaleAndAdd(front, front, offset, -Math.sin(angle));
+        }
+      }
       n3.scaleAndAdd(position, targetCenter(), front, -distance);
     }
 
@@ -297,6 +319,7 @@ const solarSystem = (() => {
       attribute vec3 position, normal;
       attribute vec2 texCoord;
       uniform mat4 modelView;
+      uniform mat4 orbitModel;
       uniform mediump int effect;
       uniform mediump float time;
       varying mediump vec3 viewNormal;
@@ -304,6 +327,7 @@ const solarSystem = (() => {
       varying mediump float life;
       uniform mat4 mvp;
       varying vec3 surfaceNormal;
+      varying mediump vec3 orbitPosition;
       varying vec2 uv;
       void main() {
         vec3 vertex = position;
@@ -317,6 +341,7 @@ const solarSystem = (() => {
         viewNormal = normalize(mat3(modelView) * normal);
         hullOffset = mat3(modelView) * vertex;
         surfaceNormal = normal;
+        orbitPosition = effect == 7 ? (orbitModel * vec4(vertex, 1.0)).xyz : vec3(0.0);
         uv = texCoord;
       }
     `));
@@ -331,12 +356,14 @@ const solarSystem = (() => {
       uniform vec4 shotPosition[${lightCapacity}];
       uniform vec3 shotColor[${lightCapacity}];
       uniform vec3 pilotGlow;
+      uniform float orbitDiameter;
       uniform mediump float time;
       uniform mediump int effect;
       varying mediump vec3 viewNormal;
       varying mediump vec3 hullOffset;
       varying mediump float life;
       varying vec3 surfaceNormal;
+      varying mediump vec3 orbitPosition;
       varying vec2 uv;
       vec3 shadeHull(vec3 texel, vec3 normal) {
         vec3 illumination = vec3(0.0);
@@ -375,17 +402,33 @@ const solarSystem = (() => {
         return vec4(color, fade * (0.18 + 0.55 * core + 0.34 * arc));
       }
 
-      vec4 laserBloom() {
+      vec4 shadeOrbit() {
+        float markDistance = abs(fract(uv.x * 4.0 + 0.5) - 0.5);
+        bool mark = markDistance < 0.001;
+        float wave = max(0.0, sin(length(orbitPosition) * 1200.0 + time * 10.0));
+        vec2 scaledUV = uv * orbitDiameter;
+        float phase = distance(scaledUV, vec2(orbitDiameter * 0.5)) - time * (0.005 / orbitDiameter);
+        float grain = max(0.0, sin(phase * 314.159));
+        vec3 rgb = color.rgb * 2.0;
+        float alpha = color.a * wave * (1.0 - abs(uv.y - 0.5) * 2.0);
+        if(mark) {
+          rgb += color.brg * wave * 2.0 + color.gbr * grain;
+          alpha = max(color.a * wave * 4.0, 0.25);
+        }
+        return vec4(clamp(clamp(rgb, 0.0, 1.0) * (1.0 + grain), 0.0, 1.0), min(1.0, alpha));
+      }
+
+      vec4 shadeShotTrail() {
         float across = abs(uv.x * 2.0 - 1.0);
         float core = 1.0 - smoothstep(0.06, 0.24, across);
         float halo = pow(max(0.0, 1.0 - across), 2.2);
         float ends = smoothstep(0.0, 0.05, uv.y) * (1.0 - smoothstep(0.94, 1.0, uv.y));
-        return vec4(mix(color.rgb, vec3(0.9, 1.0, 1.0), core), ends * max(core, halo * 0.65));
+        return vec4(color.rgb, ends * max(core, halo * 0.45));
       }
 
       void main() {
         if(effect == 3) {
-          gl_FragColor = laserBloom();
+          gl_FragColor = shadeShotTrail();
           return;
         }
         if(effect == 2) {
@@ -394,6 +437,10 @@ const solarSystem = (() => {
         }
         if(effect == 1) {
           gl_FragColor = vec4(shadeHull(texture2D(albedo, uv).rgb, normalize(viewNormal)), 1.0);
+          return;
+        }
+        if(effect == 7) {
+          gl_FragColor = shadeOrbit();
           return;
         }
         if(effect >= 4) {
@@ -437,14 +484,14 @@ const solarSystem = (() => {
       ...world.Fleet.Ships.map((entity, i) => ({Entity: entity, Color: i === 0 ? [1, .533, 1] : [.533, .533, 1]})),
       ...world.Fleet.Traffic.map(ship => ({Entity: ship.Entity, Color: [.533, .533, 1]})),
       ...world.Fleet.PursuerShots.flatMap(shot => [
-        {Node: shot.Laser.Node, Color: [1, .1, 0]},
-        {Node: shot.Bullet.Node, Color: [.5, .5, .5]},
+        ...shot.Rays.map(ray => ({Node: ray.Node, Position: ray.Position, Color: [1, .1, 0]})),
+        ...shot.Bullets.map(bullet => ({Node: bullet.Node, Position: bullet.Position, Color: [.5, .5, .5]})),
       ]),
-      ...world.Fleet.EscapeShots.flatMap(shot => [
-        {Node: shot.Rocket.Node, Color: [1, 1, 1]},
-        {Node: shot.Missile.Node, Color: [1, 1, 1]},
-      ]),
+      ...world.Fleet.EscapeShots.flatMap(weapon =>
+        weapon.Shots.map(shot => ({Node: shot.Node, Color: [1, 1, 1]}))),
     ];
+    const orbitModelLocation = gl.getUniformLocation(program, "orbitModel");
+    const orbitDiameterLocation = gl.getUniformLocation(program, "orbitDiameter");
     const modelViewLocation = gl.getUniformLocation(program, "modelView");
     const effectLocation = gl.getUniformLocation(program, "effect");
     const timeLocation = gl.getUniformLocation(program, "time");
@@ -638,6 +685,97 @@ const solarSystem = (() => {
     }
 
     const projection = m4.create(), view = m4.create(), model = m4.create(), mvp = m4.create();
+    const haloProgram = gl.createProgram();
+    gl.attachShader(haloProgram, shader(gl.VERTEX_SHADER, `
+      attribute vec2 corner;
+      uniform mat4 projection;
+      uniform vec3 center;
+      uniform vec2 radii;
+      varying mediump vec2 offset;
+      void main() {
+        offset = corner * radii.y;
+        gl_Position = projection * vec4(center + vec3(offset * radii.x, 0.0), 1.0);
+      }
+    `));
+    gl.attachShader(haloProgram, shader(gl.FRAGMENT_SHADER, `
+      precision mediump float;
+      uniform vec3 tint, lightDirection;
+      uniform float solar;
+      varying mediump vec2 offset;
+      void main() {
+        float radius = length(offset);
+        float alpha;
+        if(solar > 0.5) {
+          alpha = 0.47 * exp(-2.1 * max(0.0, radius - 1.0)) * (1.0 - smoothstep(1.4, 3.5, radius));
+        } else {
+          float rim = smoothstep(0.96, 1.015, radius) * (1.0 - smoothstep(1.015, 1.16, radius));
+          float shellDepth = sqrt(max(0.0, 1.16 * 1.16 - radius * radius));
+          float surfaceDepth = sqrt(max(0.0, 1.0 - radius * radius));
+          float frontDepth = radius < 1.0 ? surfaceDepth : -shellDepth;
+          float light = 0.0;
+          for(int i = 0; i < 5; ++i) {
+            float depth = mix(frontDepth, shellDepth, (float(i) + 0.5) / 5.0);
+            vec3 samplePosition = vec3(offset, depth);
+            float towardSun = dot(samplePosition, lightDirection);
+            float closestSquared = dot(samplePosition, samplePosition) - min(0.0, towardSun) * min(0.0, towardSun);
+            float sunlight = towardSun >= 0.0 ? 1.0 : smoothstep(1.0, 1.035, closestSquared);
+            float density = exp(-24.0 * max(0.0, length(samplePosition) - 1.0));
+            light += sunlight * density;
+          }
+          alpha = rim * light * (shellDepth - frontDepth) * 0.10;
+        }
+        gl_FragColor = vec4(tint, alpha);
+      }
+    `));
+    const haloAttribute = locations[0];
+    gl.bindAttribLocation(haloProgram, haloAttribute, "corner");
+    gl.linkProgram(haloProgram);
+    if(!gl.getProgramParameter(haloProgram, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(haloProgram));
+    const haloUniforms = Object.fromEntries(["projection", "center", "radii", "tint", "lightDirection", "solar"]
+      .map(name => [name, gl.getUniformLocation(haloProgram, name)]));
+    const haloBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, haloBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const haloBodies = [
+      ["Sun", [1, .65, .24]], ["Venus", [.93, .72, .39]], ["Earth", [.28, .57, 1]],
+      ["Mars", [.75, .38, .24]], ["Jupiter", [.76, .61, .44]], ["Saturn", [.81, .69, .45]],
+      ["Uranus", [.31, .73, .78]], ["Neptune", [.27, .45, 1]],
+    ].filter(([name]) => world.Bodies.has(name)).map(([name, tint]) => ({
+      id: engine.GetRenderNode(world.Bodies.get(name).Body), tint,
+    }));
+
+    function drawHalos() {
+      gl.useProgram(haloProgram);
+      gl.uniformMatrix4fv(haloUniforms.projection, false, projection);
+      gl.bindBuffer(gl.ARRAY_BUFFER, haloBuffer);
+      gl.vertexAttribPointer(haloAttribute, 2, gl.FLOAT, false, 0, 0);
+      const sun = nodes.Transforms[sunNode].Model;
+      for(const {id, tint} of haloBodies) {
+        if(nodes.Flags[id].NoDraw) continue;
+        const matrix = nodes.Transforms[id].Model;
+        const x = matrix[12], y = matrix[13], z = matrix[14];
+        const vx = view[0] * x + view[4] * y + view[8] * z + view[12];
+        const vy = view[1] * x + view[5] * y + view[9] * z + view[13];
+        const vz = view[2] * x + view[6] * y + view[10] * z + view[14];
+        const radius = nodes.BaseTransforms[id].NodeSize[0];
+        if(-vz <= radius) continue;
+        const solar = id === sunNode;
+        const dx = sun[12] - x, dy = sun[13] - y, dz = sun[14] - z;
+        const length = Math.hypot(dx, dy, dz) || 1;
+        const distance = Math.hypot(vx, vy, vz);
+        const limbRadius = radius / Math.sqrt(1 - (radius / distance) ** 2);
+        gl.uniform3f(haloUniforms.center, vx, vy, vz);
+        gl.uniform2f(haloUniforms.radii, limbRadius, solar ? 3.5 : 1.16);
+        gl.uniform3fv(haloUniforms.tint, tint);
+        gl.uniform1f(haloUniforms.solar, solar ? 1 : 0);
+        gl.uniform3f(haloUniforms.lightDirection, (view[0] * dx + view[4] * dy + view[8] * dz) / length,
+          (view[1] * dx + view[5] * dy + view[9] * dz) / length,
+          (view[2] * dx + view[6] * dy + view[10] * dz) / length);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      gl.useProgram(program);
+    }
+
     const updateView = createCameraControls(canvas, world, view);
     let fieldOfView, aspect, nearPlane;
     let elapsed = 0;
@@ -655,7 +793,9 @@ const solarSystem = (() => {
         const transform = light.Node === undefined
           ? engine.Integrator.GetTransform(engine.GetRigidBody(light.Entity))
           : nodes.Transforms[light.Node].Model;
-        const x = transform[12] - model[12], y = transform[13] - model[13], z = transform[14] - model[14];
+        const x = (light.Position?.[0] ?? transform[12]) - model[12];
+        const y = (light.Position?.[1] ?? transform[13]) - model[13];
+        const z = (light.Position?.[2] ?? transform[14]) - model[14];
         if(x * x + y * y + z * z >= rangeSquared) continue;
         nearbyPositions.set([
           view[0] * x + view[4] * y + view[8] * z,
@@ -684,7 +824,7 @@ const solarSystem = (() => {
       const duration = previous === undefined ? 0 : Math.min((now - previous) * .001, .05);
       previous = now;
       elapsed += duration;
-      galaxyShip.updateFleet(engine, world.Fleet, elapsed);
+      galaxyShip.updateFleet(engine, world.Fleet, elapsed, duration);
       engine.Update(duration / 60);
       const near = updateView(duration);
       if(near !== nearPlane) {
@@ -694,7 +834,7 @@ const solarSystem = (() => {
       gl.uniform1f(timeLocation, elapsed);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       drawSky(elapsed);
-      const emissive = [];
+      const emissive = [], orbits = [];
       function drawNode(id) {
         if(nodes.Flags[id].NoDraw) return;
         const node = nodes.RenderNodes[id];
@@ -733,7 +873,11 @@ const solarSystem = (() => {
         });
         const metal = mesh.TangentBuffer !== undefined;
         const sparks = mesh.Desc.Type === "Point";
-        gl.uniform1i(effectLocation, metal ? 1 : sparks ? 2 : mesh.Desc.Type === "Beam" ? 3 : id === cloudNode ? 5 : id === sunNode ? 6 : bodyNodes.has(id) ? 4 : 0);
+        gl.uniform1i(effectLocation, mesh.Desc.Type === "Orbit" ? 7 : metal ? 1 : sparks ? 2 : mesh.Desc.Type === "ShotTrail" ? 3 : id === cloudNode ? 5 : id === sunNode ? 6 : bodyNodes.has(id) ? 4 : 0);
+        if(mesh.Desc.Type === "Orbit") {
+          gl.uniformMatrix4fv(orbitModelLocation, false, model);
+          gl.uniform1f(orbitDiameterLocation, nodes.BaseTransforms[id].NodeSize[0]);
+        }
         if(metal) {
           gl.uniform3f(sunDirectionLocation, -view[4], -view[5], -view[6]);
           uploadShotLights(model);
@@ -747,10 +891,14 @@ const solarSystem = (() => {
       for(const {RenderNode: id} of engine.Entities.Entities) {
         if(id === EID_INVALID || id === cloudNode) continue;
         const type = graphics.Meshes.Elements[nodes.RenderNodes[id].Mesh].Desc.Type;
-        if(type === "Point" || type === "Beam") emissive.push(id);
+        if(type === "Point" || type === "ShotTrail") emissive.push(id);
+        else if(type === "Orbit") orbits.push(id);
         else drawNode(id);
       }
       gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      for(const id of orbits) drawNode(id);
       if(cloudNode !== EID_INVALID) {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.depthMask(false);
@@ -758,6 +906,7 @@ const solarSystem = (() => {
       }
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       gl.depthMask(false);
+      drawHalos();
       for(const id of emissive) drawNode(id);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
