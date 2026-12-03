@@ -290,15 +290,16 @@ const solarSystem = (() => {
       if(!gl.getShaderParameter(handle, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(handle));
       return handle;
     }
+    const lightCapacity = Math.min(48, Math.floor((gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) - 10) / 2));
+    const lightRange = 10 * galaxyShip.moduleScale;
     const program = gl.createProgram();
     gl.attachShader(program, shader(gl.VERTEX_SHADER, `
       attribute vec3 position, normal;
       attribute vec2 texCoord;
-      attribute vec3 tangent;
       uniform mat4 modelView;
       uniform mediump int effect;
       uniform mediump float time;
-      varying mediump vec3 viewNormal, viewTangent, viewPosition;
+      varying mediump vec3 viewNormal;
       varying mediump vec3 hullOffset;
       varying mediump float life;
       uniform mat4 mvp;
@@ -313,10 +314,8 @@ const solarSystem = (() => {
         }
         gl_Position = mvp * vec4(vertex, 1.0);
         gl_PointSize = clamp((22.0 - 10.0 * life) / max(1.0, gl_Position.w), 1.4, 5.4);
-        viewNormal = effect >= 4 ? normalize(mat3(modelView) * normal) : mat3(modelView) * normal;
-        viewTangent = mat3(modelView) * tangent;
+        viewNormal = normalize(mat3(modelView) * normal);
         hullOffset = mat3(modelView) * vertex;
-        viewPosition = (modelView * vec4(vertex, 1.0)).xyz;
         surfaceNormal = normal;
         uv = texCoord;
       }
@@ -329,38 +328,32 @@ const solarSystem = (() => {
       uniform bool secondaryReady;
       uniform vec3 sunDirection;
       uniform bool textured;
-      uniform vec4 shotPosition[4];
-      uniform vec3 shotColor[4];
+      uniform vec4 shotPosition[${lightCapacity}];
+      uniform vec3 shotColor[${lightCapacity}];
       uniform vec3 pilotGlow;
       uniform mediump float time;
       uniform mediump int effect;
-      varying mediump vec3 viewNormal, viewTangent, viewPosition;
+      varying mediump vec3 viewNormal;
       varying mediump vec3 hullOffset;
       varying mediump float life;
       varying vec3 surfaceNormal;
       varying vec2 uv;
-      vec3 bumpSurface(vec3 normal, vec3 tangent, vec2 coord) {
-        vec2 slope = cos(coord * vec2(75.398, 37.699));
-        return normalize(normal + 0.18 * (slope.x * tangent + slope.y * cross(normal, tangent)));
-      }
-
-      float metallicSpecular(vec3 normal, vec3 light) {
-        vec3 halfVector = normalize(light - normalize(viewPosition));
-        return pow(max(0.0, dot(normal, halfVector)), 32.0);
-      }
-
-      vec3 shadeShotLights(vec3 normal, vec3 metal) {
+      vec3 shadeHull(vec3 texel, vec3 normal) {
         vec3 illumination = vec3(0.0);
-        for(int i = 0; i < 4; ++i) {
+        float count = 0.0, inRange = 0.0;
+        for(int i = 0; i < ${lightCapacity}; ++i) {
+          float inverseRangeSquared = shotPosition[i].w;
+          if(inverseRangeSquared == 0.0) break;
+          count += 1.0;
           vec3 delta = shotPosition[i].xyz - hullOffset;
-          float distance = length(delta);
-          vec3 direction = delta / max(distance, 0.001);
-          float falloff = max(0.0, 1.0 - distance * shotPosition[i].w);
-          float diffuse = max(0.0, dot(normal, direction));
-          float shine = metallicSpecular(normal, direction);
-          illumination += shotColor[i] * falloff * falloff * (metal * diffuse + 0.65 * shine);
+          float attenuation = 1.0 - dot(delta, delta) * inverseRangeSquared;
+          if(attenuation < 0.0) continue;
+          inRange += 1.0;
+          if(dot(delta, normal) > 0.0) illumination += texel * shotColor[i] * attenuation;
         }
-        return illumination;
+        illumination += texel * (0.1 * inRange / max(1.0, count));
+        vec3 light = sunDirection;
+        return clamp(texel * (0.2 + max(0.0, dot(normal, light))) + clamp(illumination, 0.0, 1.0), 0.0, 1.0);
       }
 
       float lightningFilament(vec2 point, float phase) {
@@ -400,11 +393,7 @@ const solarSystem = (() => {
           return;
         }
         if(effect == 1) {
-          vec3 normal = bumpSurface(normalize(viewNormal), normalize(viewTangent), uv);
-          vec3 light = normalize(vec3(0.4, 0.7, 1.0));
-          float diffuse = 0.46 + 0.54 * max(0.0, dot(normal, light));
-          vec3 metal = texture2D(albedo, uv).rgb * diffuse;
-          gl_FragColor = vec4(metal + shadeShotLights(normal, texture2D(albedo, uv).rgb) + metallicSpecular(normal, light) * vec3(0.68, 0.83, 1.0) + pilotGlow + vec3(0.12, 0.35, 0.55) * 0.22 * max(0.0, -viewNormal.y), 1.0);
+          gl_FragColor = vec4(shadeHull(texture2D(albedo, uv).rgb, normalize(viewNormal)), 1.0);
           return;
         }
         if(effect >= 4) {
@@ -443,22 +432,22 @@ const solarSystem = (() => {
     const cloudNode = world.Clouds === EID_INVALID ? EID_INVALID : world.Engine.GetRenderNode(world.Clouds);
     const shotPositionLocation = gl.getUniformLocation(program, "shotPosition[0]");
     const shotColorLocation = gl.getUniformLocation(program, "shotColor[0]");
-    const nearbyPositions = new Float32Array(16), nearbyColors = new Float32Array(12);
-    const nearbyStrength = new Float32Array(4);
+    const nearbyPositions = new Float32Array(lightCapacity * 4), nearbyColors = new Float32Array(lightCapacity * 3);
     const shotLights = [
+      ...world.Fleet.Ships.map((entity, i) => ({Entity: entity, Color: i === 0 ? [1, .533, 1] : [.533, .533, 1]})),
+      ...world.Fleet.Traffic.map(ship => ({Entity: ship.Entity, Color: [.533, .533, 1]})),
       ...world.Fleet.PursuerShots.flatMap(shot => [
-        {Node: shot.Laser.Node, Beam: true, Range: .55, Power: 2.8},
-        {Node: shot.Bullet.Node, Range: .38, Power: 2.4},
+        {Node: shot.Laser.Node, Color: [1, .1, 0]},
+        {Node: shot.Bullet.Node, Color: [.5, .5, .5]},
       ]),
       ...world.Fleet.EscapeShots.flatMap(shot => [
-        {Node: shot.Rocket.Node, Range: .52, Power: 3},
-        {Node: shot.Missile.Node, Range: .48, Power: 2.8},
+        {Node: shot.Rocket.Node, Color: [1, 1, 1]},
+        {Node: shot.Missile.Node, Color: [1, 1, 1]},
       ]),
     ];
     const modelViewLocation = gl.getUniformLocation(program, "modelView");
     const effectLocation = gl.getUniformLocation(program, "effect");
     const timeLocation = gl.getUniformLocation(program, "time");
-    const tangentLocation = gl.getAttribLocation(program, "tangent");
     const colorLocation = gl.getUniformLocation(program, "color");
     const texturedLocation = gl.getUniformLocation(program, "textured");
     const pilotGlowLocation = gl.getUniformLocation(program, "pilotGlow");
@@ -502,48 +491,180 @@ const solarSystem = (() => {
       return entry;
     });
 
+    const starProgram = gl.createProgram();
+    gl.attachShader(starProgram, shader(gl.VERTEX_SHADER, `
+      attribute vec4 star;
+      uniform mat4 skyView, skyProjection;
+      uniform float skyTime;
+      varying mediump vec4 skyColor;
+      varying mediump float cloudTile;
+
+      void main() {
+        gl_Position = skyProjection * vec4(mat3(skyView) * star.xyz, 1.0);
+        gl_Position.z = gl_Position.w;
+        bool cloud = star.w < 0.0;
+        float style = abs(star.w);
+        cloudTile = cloud ? floor(style) - 1.0 : -1.0;
+        float tint = cloud ? mod(cloudTile, 3.0) + 1.0 : mod(floor(style), 4.0);
+        float seed = fract(style);
+        vec3 hue = tint < 1.0 ? vec3(0.86, 0.92, 1.0)
+          : tint < 2.0 ? vec3(1.0, 0.61, 0.36)
+          : tint < 3.0 ? vec3(0.49, 0.71, 1.0)
+          : vec3(0.76, 0.79, 0.83);
+        float shine = seed < 0.72 ? 0.66 : 0.64 + 0.33 * sin(skyTime * (1.1 + seed) + seed * 67.0);
+        skyColor = vec4(hue, cloud ? mix(0.25, 0.40, seed) : shine);
+        gl_PointSize = cloud ? mix(145.0, 245.0, seed) : ((seed < 0.85 ? 1.0 : 2.0) + float(style >= 4.0));
+      }
+    `));
+    gl.attachShader(starProgram, shader(gl.FRAGMENT_SHADER, `
+      precision mediump float;
+      uniform sampler2D cloudMap;
+      varying mediump vec4 skyColor;
+      varying mediump float cloudTile;
+
+      void main() {
+        float opacity = skyColor.a;
+        if(cloudTile >= 0.0) {
+          vec2 tile = vec2(mod(cloudTile, 3.0), floor(cloudTile / 3.0));
+          vec2 uv = (tile + mix(vec2(0.5 / 24.0), vec2(23.5 / 24.0), gl_PointCoord)) / vec2(3.0, 2.0);
+          opacity *= texture2D(cloudMap, uv).a;
+        }
+        gl_FragColor = vec4(skyColor.rgb, opacity);
+      }
+    `));
+    const starAttribute = locations[0];
+    gl.bindAttribLocation(starProgram, starAttribute, "star");
+    gl.linkProgram(starProgram);
+    if(!gl.getProgramParameter(starProgram, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(starProgram));
+    const skyView = gl.getUniformLocation(starProgram, "skyView");
+    const skyProjection = gl.getUniformLocation(starProgram, "skyProjection");
+    const skyTime = gl.getUniformLocation(starProgram, "skyTime");
+    const cloudMap = gl.getUniformLocation(starProgram, "cloudMap");
+
+    let seed = (Math.random() * 4294967296) >>> 0;
+    function skyRandom() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+
+    const size = 24, atlasWidth = size * 3, atlasHeight = size * 2;
+    const cloudPixels = new Uint8Array(atlasWidth * atlasHeight);
+    let originalSkySeed;
+    for(let tile = 0; tile < 6; ++tile) {
+      if(tile === 4) originalSkySeed = seed;
+      const angle = skyRandom() * turn;
+      const centerCount = 3 + Math.floor(skyRandom() * 4);
+      const centers = Array.from({length: centerCount}, (_, i) => {
+        const along = (i / (centerCount - 1) - .5) * (1.05 + .25 * skyRandom());
+        const across = (skyRandom() - .5) * .46;
+        return [along * Math.cos(angle) - across * Math.sin(angle),
+          along * Math.sin(angle) + across * Math.cos(angle), .22 + .42 * skyRandom(),
+          .42 + .58 * skyRandom()];
+      });
+      for(let y = 0; y < size; ++y) {
+        for(let x = 0; x < size; ++x) {
+          const u = x * 2 / (size - 1) - 1, v = y * 2 / (size - 1) - 1;
+          let density = 0;
+          for(const [cx, cy, radius, weight] of centers) {
+            const fade = Math.max(0, 1 - Math.hypot(u - cx, v - cy) / radius);
+            density += weight * fade * fade * (3 - 2 * fade);
+          }
+          const edge = Math.min(1, 5 * (1 - Math.max(Math.abs(u), Math.abs(v))));
+          const atlasX = (tile % 3) * size + x, atlasY = Math.floor(tile / 3) * size + y;
+          cloudPixels[atlasY * atlasWidth + atlasX] = 255 * edge * Math.min(1, density * (.68 + .32 * skyRandom()));
+        }
+      }
+    }
+    seed = originalSkySeed;
+    const cloudTexture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, cloudTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.ALPHA, atlasWidth, atlasHeight, 0, gl.ALPHA, gl.UNSIGNED_BYTE, cloudPixels);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    const sky = [];
+    const cloudDirections = [[1, .23, .64], [1, -.16, -.31], [-1, .2, .57], [-1, -.22, -.52]];
+    for(let i = 0; i < cloudDirections.length; ++i) {
+      const [x, baseY, baseZ] = cloudDirections[i];
+      const y = baseY + (skyRandom() - .5) * .34;
+      const z = baseZ + (skyRandom() - .5) * .5;
+      const length = Math.hypot(x, y, z);
+      sky.push(x / length, y / length, z / length, -(i + 1 + skyRandom() * .999));
+    }
+    for(let i = 0; i < 360; ++i) {
+      const height = skyRandom() * 2 - 1;
+      const azimuth = skyRandom() * turn;
+      const radius = Math.sqrt(1 - height * height);
+      const tint = i % 5 === 0 ? 1 + i % 3 : 0;
+      sky.push(radius * Math.cos(azimuth), height, radius * Math.sin(azimuth), tint + skyRandom() * .999);
+    }
+    const extraClouds = [[.1, .46, 1], [.19, -.42, -.92]];
+    for(let i = 0; i < extraClouds.length; ++i) {
+      const [baseX, baseY, z] = extraClouds[i];
+      const x = baseX + (skyRandom() - .5) * .36, y = baseY + (skyRandom() - .5) * .24;
+      const length = Math.hypot(x, y, z);
+      sky.push(x / length, y / length, z / length, -(5 + i + skyRandom() * .999));
+    }
+    for(let i = 0; i < 220; ++i) {
+      const height = skyRandom() * 2 - 1;
+      const azimuth = skyRandom() * turn;
+      const radius = Math.sqrt(1 - height * height);
+      const tint = i % 4 === 0 ? 1 + i % 3 : 0;
+      sky.push(radius * Math.cos(azimuth), height, radius * Math.sin(azimuth), 4 + tint + skyRandom() * .999);
+    }
+    const starBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(sky), gl.STATIC_DRAW);
+
+    function drawSky(seconds) {
+      gl.useProgram(starProgram);
+      gl.uniformMatrix4fv(skyView, false, view);
+      gl.uniformMatrix4fv(skyProjection, false, projection);
+      gl.uniform1f(skyTime, seconds % 1024);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, cloudTexture);
+      gl.uniform1i(cloudMap, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
+      gl.vertexAttribPointer(starAttribute, 4, gl.FLOAT, false, 0, 0);
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawArrays(gl.POINTS, 0, sky.length / 4);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.DEPTH_TEST);
+      gl.useProgram(program);
+    }
+
     const projection = m4.create(), view = m4.create(), model = m4.create(), mvp = m4.create();
     const updateView = createCameraControls(canvas, world, view);
     let fieldOfView, aspect, nearPlane;
     let elapsed = 0;
-    gl.clearColor(.008, .012, .032, 1);
+    gl.clearColor(0, 0, 0, 1);
     gl.enable(gl.DEPTH_TEST);
     for(const location of locations) gl.enableVertexAttribArray(location);
     let previous;
     function uploadShotLights(model) {
-      nearbyStrength.fill(0);
+      let count = 0;
       nearbyPositions.fill(0);
-      nearbyColors.fill(0);
+      const rangeSquared = lightRange * lightRange;
       for(const light of shotLights) {
-        if(nodes.Flags[light.Node].NoDraw) continue;
-        const transform = nodes.Transforms[light.Node].Model;
-        let x = transform[12] - model[12], y = transform[13] - model[13], z = transform[14] - model[14];
-        if(light.Beam) {
-          const length = nodes.BaseTransforms[light.Node].Model[5];
-          const bx = transform[4] * length, by = transform[5] * length, bz = transform[6] * length;
-          const lengthSquared = bx * bx + by * by + bz * bz;
-          const along = Math.max(0, Math.min(1, -(x * bx + y * by + z * bz) / Math.max(lengthSquared, .000001)));
-          x += bx * along;
-          y += by * along;
-          z += bz * along;
-        }
-        const falloff = 1 - Math.hypot(x, y, z) / light.Range;
-        if(falloff <= 0) continue;
-        const strength = light.Power * falloff * falloff;
-        let slot = 0;
-        for(let i = 1; i < nearbyStrength.length; ++i)
-          if(nearbyStrength[i] < nearbyStrength[slot]) slot = i;
-        if(strength <= nearbyStrength[slot]) continue;
-        nearbyStrength[slot] = strength;
+        if(count === lightCapacity) break;
+        if(light.Node !== undefined && nodes.Flags[light.Node].NoDraw) continue;
+        const transform = light.Node === undefined
+          ? engine.Integrator.GetTransform(engine.GetRigidBody(light.Entity))
+          : nodes.Transforms[light.Node].Model;
+        const x = transform[12] - model[12], y = transform[13] - model[13], z = transform[14] - model[14];
+        if(x * x + y * y + z * z >= rangeSquared) continue;
         nearbyPositions.set([
           view[0] * x + view[4] * y + view[8] * z,
           view[1] * x + view[5] * y + view[9] * z,
           view[2] * x + view[6] * y + view[10] * z,
-          1 / light.Range,
-        ], slot * 4);
-        const skin = graphics.Skins.Elements[nodes.RenderNodes[light.Node].Skin];
-        const color = skin.Material.Color.Diffuse;
-        nearbyColors.set([color[0] * light.Power, color[1] * light.Power, color[2] * light.Power], slot * 3);
+          1 / rangeSquared,
+        ], count * 4);
+        nearbyColors.set(light.Color, count * 3);
+        ++count;
       }
       gl.uniform4fv(shotPositionLocation, nearbyPositions);
       gl.uniform3fv(shotColorLocation, nearbyColors);
@@ -572,6 +693,7 @@ const solarSystem = (() => {
       }
       gl.uniform1f(timeLocation, elapsed);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      drawSky(elapsed);
       const emissive = [];
       function drawNode(id) {
         if(nodes.Flags[id].NoDraw) return;
@@ -613,12 +735,9 @@ const solarSystem = (() => {
         const sparks = mesh.Desc.Type === "Point";
         gl.uniform1i(effectLocation, metal ? 1 : sparks ? 2 : mesh.Desc.Type === "Beam" ? 3 : id === cloudNode ? 5 : id === sunNode ? 6 : bodyNodes.has(id) ? 4 : 0);
         if(metal) {
+          gl.uniform3f(sunDirectionLocation, -view[4], -view[5], -view[6]);
           uploadShotLights(model);
-          gl.enableVertexAttribArray(tangentLocation);
-          gl.bindBuffer(gl.ARRAY_BUFFER, buffers[mesh.TangentBuffer]);
-          gl.vertexAttribPointer(tangentLocation, 3, gl.FLOAT, false, 0, 0);
         }
-        else gl.disableVertexAttribArray(tangentLocation);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[index]);
         const indices = graphics.Buffers.Elements[index].Data;
         const indexType = indices instanceof Uint8Array ? gl.UNSIGNED_BYTE : gl.UNSIGNED_SHORT;

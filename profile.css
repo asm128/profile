@@ -182,7 +182,7 @@ footer { padding: 16px 0 24px; color: var(--muted); }
   opacity: .63;
 }
 
-.profile-home { isolation: isolate; }
+.profile-home { isolation: isolate; background: #000; }
 .profile-home #site-main {
   margin-top: 18px;
   padding: 0 clamp(16px, 2.2vw, 40px);

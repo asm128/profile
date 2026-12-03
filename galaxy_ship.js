@@ -446,5 +446,5 @@ const galaxyShip = (() => {
     }
   }
 
-  return {createFleet, updateFleet};
+  return {createFleet, updateFleet, moduleScale};
 })();
