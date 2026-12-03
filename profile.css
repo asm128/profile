@@ -180,19 +180,36 @@ footer { padding: 16px 0 24px; color: var(--muted); }
   height: 100%;
   pointer-events: none;
   opacity: .63;
-  filter: blur(2px);
 }
 
 .profile-home { isolation: isolate; }
 .profile-home #site-main {
   margin-top: 18px;
   padding: 0 clamp(16px, 2.2vw, 40px);
-  background: rgba(9, 20, 18, .65);
-  border: 1px solid rgba(97, 208, 149, .2);
+  border: 1px solid transparent;
 }
 .profile-home .card,
 .profile-home .metric,
 .profile-home .repository { background: rgba(14, 29, 25, .66); }
 .profile-home .metrics,
-.profile-home .repository-list { background: rgba(97, 208, 149, .15); }
+.profile-home .repository-list { background: transparent; }
 
+
+
+.solar-camera-controls {
+  position: fixed;
+  right: max(.75rem, env(safe-area-inset-right));
+  bottom: max(.75rem, env(safe-area-inset-bottom));
+  z-index: 2;
+  padding: .38rem .55rem;
+  background: rgba(9, 20, 18, .92);
+  border: 1px solid rgba(97, 208, 149, .35);
+  color: var(--text);
+  font: 12px/1.4 Consolas, monospace;
+}
+
+.solar-camera-controls select {
+  color: var(--text);
+  background: var(--panel);
+  font: inherit;
+}
