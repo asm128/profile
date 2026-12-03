@@ -179,7 +179,6 @@ footer { padding: 16px 0 24px; color: var(--muted); }
   width: 100%;
   height: 100%;
   pointer-events: none;
-  opacity: .63;
 }
 
 .profile-home { isolation: isolate; background: #000; }

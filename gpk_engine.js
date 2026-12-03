@@ -333,7 +333,8 @@ const gpkEngine = (() => {
   }
 
   class SEngine {
-    constructor() {
+    constructor(doubleWorldTransforms = false) {
+      this.DoubleWorldTransforms = doubleWorldTransforms;
       this.Scene = new SEngineScene();
       this.Entities = new SVirtualEntityManager();
       this.Integrator = new SRigidBodyIntegrator();
@@ -411,9 +412,11 @@ const gpkEngine = (() => {
         const entity = this.Entities.Entities[id];
         const transforms = entity.RenderNode === EID_INVALID ? null : nodes.Transforms[entity.RenderNode];
         const local = entity.RigidBody === EID_INVALID ? null : this.Integrator.GetTransform(entity.RigidBody);
+        if(this.DoubleWorldTransforms && transforms && !(transforms.Model instanceof Float64Array))
+          transforms.Model = new Float64Array(transforms.Model);
         let world = local || parentModel;
         if(parentModel && local)
-          world = m4.multiply(transforms ? transforms.Model : m4.create(), parentModel, local);
+          world = m4.multiply(transforms ? transforms.Model : this.DoubleWorldTransforms ? new Float64Array(16) : m4.create(), parentModel, local);
         if(transforms) {
           if(world !== transforms.Model) m4.copy(transforms.Model, world || identity);
           if(!m4.invert(transforms.ModelInverse, transforms.Model))

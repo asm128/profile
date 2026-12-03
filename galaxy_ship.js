@@ -9,69 +9,80 @@ const galaxyShip = (() => {
     ["Wafer Shotgun", 4, 5, 16], ["Cannon", 1, 1, 262144], ["Engine", 0, 0, 0],
   ];
 
+  // X spans the plume, Y rounds the caps, Z selects the tail or head.
+  const plumeCorners = [
+    [-1, -1, 0], [1, -1, 0], [-1, 0, 0], [1, 0, 0],
+    [-1, 0, 1], [1, 0, 1], [-1, 1, 1], [1, 1, 1],
+  ];
+
   function buildModuleGeometry(type) {
     const mesh = {Positions: [], Normals: [], TextureCoords: [], PositionIndices: []};
     const edge = n3.create(), side = n3.create(), normal = n3.create();
 
-    function surface(stacks, slices, vertex, uv, winding, sphereNormals = false) {
+    function surface(stacks, slices, vertex, uv, winding, radialNormals = false, seenFaces = null) {
       for(let row = 0; row < stacks; ++row)
         for(let column = 0; column < slices; ++column) {
           const corners = [[column, row], [column + 1, row], [column, row + 1], [column + 1, row + 1]];
           const quad = corners.map(([x, y]) => vertex(x, y));
-          if(sphereNormals)
-            n3.normalize(normal, quad.reduce((sum, point) => n3.add(sum, sum, point), n3.create()));
-          else {
-            const [a, b, , d, e] = winding;
-            n3.subtract(edge, quad[a], quad[b]);
-            n3.subtract(side, quad[d], quad[e]);
-            if(b === 2) n3.cross(normal, side, edge);
-            else n3.cross(normal, edge, side);
+          const quadNormal = n3.cross(n3.create(), n3.subtract(edge, quad[3], quad[0]),
+            n3.subtract(side, quad[winding[2]], quad[winding[1]]));
+          n3.normalize(quadNormal, quadNormal);
+          for(let first = 0; first < winding.length; first += 3) {
+            const a = winding[first], b = winding[first + 1], c = winding[first + 2];
+            n3.subtract(edge, quad[b], quad[a]);
+            n3.subtract(side, quad[c], quad[a]);
+            n3.cross(normal, edge, side);
+            if(n3.squaredLength(normal) < 1e-20) continue;
+            if(seenFaces) {
+              const key = [a, b, c].map(i => quad[i].map(value => Math.round(value * 1e7)).join(",")).sort().join(";");
+              if(seenFaces.has(key)) continue;
+              seenFaces.add(key);
+            }
             n3.normalize(normal, normal);
-          }
-          if(!n3.squaredLength(normal)) n3.set(normal, 0, 1, 0);
-          for(const i of winding) {
-            mesh.PositionIndices.push(mesh.Positions.length / 3);
-            mesh.Positions.push(...quad[i]);
-            mesh.Normals.push(...normal);
-            mesh.TextureCoords.push(...uv(...corners[i], i));
+            for(const i of [a, b, c]) {
+              mesh.PositionIndices.push(mesh.Positions.length / 3);
+              mesh.Positions.push(...quad[i]);
+              if(radialNormals) n3.normalize(normal, quad[i]);
+              mesh.Normals.push(...(radialNormals || n3.squaredLength(quadNormal) === 0 ? normal : quadNormal));
+              mesh.TextureCoords.push(...uv(...corners[i], i));
+            }
           }
         }
     }
 
     const vertical = [0, 1, 2, 1, 3, 2], horizontal = [0, 2, 1, 1, 2, 3];
-    function buildEngineHelix(mirror) {
-      surface(8, 8, (x, y) => {
+    function buildEngineHelix(mirror, seenFaces) {
+      surface(4, 8, (x, y) => {
         const profile = Math.sin(Math.PI * y / 8);
         return [.15 * mirror * profile * Math.sin(turn * x / 8),
           .15 * profile * Math.cos(Math.PI * x / 8) - 1.1,
           .15 * mirror * (Math.cos(turn * x / 8) - 1)];
-      }, (x, y) => [x / 8, y / 8], vertical);
+      }, (x, y) => [x / 8, y / 8], vertical, false, seenFaces);
     }
 
-    function buildCylinder(stacks, radiusMin, radiusMax, centerY, mirror, offsetZ = 0) {
+    function buildCylinder(stacks, radiusMin, radiusMax, centerY, offsetZ = 0) {
       surface(stacks, 8, (x, y) => {
         const radius = radiusMin + (radiusMax - radiusMin) * y / stacks;
-        return [mirror * radius * Math.cos(turn * x / 8), y - centerY, radius * Math.sin(turn * x / 8) - offsetZ];
+        return [radius * Math.cos(turn * x / 8), y - centerY, radius * Math.sin(turn * x / 8) - offsetZ];
       }, (x, y) => [x / 8, y / stacks], horizontal);
     }
 
     function buildEngine() {
-      for(const mirror of [1, -1]) {
-        buildEngineHelix(mirror);
-        buildCylinder(1, .35, .25, 1, mirror);
-      }
+      const helixFaces = new Set();
+      for(const mirror of [1, -1]) buildEngineHelix(mirror, helixFaces);
+      buildCylinder(1, .35, .25, 1);
     }
 
-    function buildSphere(radius) {
-      surface(8, 5, (x, y) => {
-        const latitude = Math.PI * x / 5, longitude = turn * y / 8;
+    function buildSphere(radius, latitudes = 5, longitudes = 8) {
+      surface(longitudes, latitudes, (x, y) => {
+        const latitude = Math.PI * x / latitudes, longitude = turn * y / longitudes;
         return [radius * Math.sin(latitude) * Math.cos(longitude), radius * Math.cos(latitude),
           radius * Math.sin(latitude) * Math.sin(longitude)];
-      }, (x, y) => [y / 8, x / 5], horizontal, true);
+      }, (x, y) => [y / longitudes, x / latitudes], horizontal, true);
     }
 
     function buildFigure() {
-      surface(2, 8, (x, y) => {
+      surface(1, 8, (x, y) => {
         const profile = Math.sin(Math.PI * y / 2);
         return [profile * Math.cos(turn * x / 8), profile * Math.sin(turn * x / 8), Math.cos(Math.PI * x / 8)];
       }, (x, y, i) => [i >> 1, i & 1], vertical);
@@ -89,22 +100,21 @@ const galaxyShip = (() => {
     }
 
     function buildWaferPanels() {
-      for(const sign of [1, -1])
-        surface(1, 1, (x, y) => [sign * (1.5 * y - .75), 0, 1.5 * x - .75],
-          (x, y) => [y, x], vertical);
+      surface(1, 1, (x, y) => [1.5 * y - .75, 0, 1.5 * x - .75],
+        (x, y) => [y, x], vertical);
     }
 
-    function buildGun() {
+  function buildGun() {
       buildSphere(.7);
       buildFigure();
-      for(const mirror of [1, -1]) buildCylinder(2, .125, .1, 0, mirror);
+      buildCylinder(2, .125, .1, 0);
     }
 
     function buildShotgun() {
       buildSphere(.35);
       buildFigure();
       for(const offset of [.25, -.25])
-        for(const mirror of [1, -1]) buildCylinder(2, .25, .125, 0, mirror, offset);
+        buildCylinder(2, .25, .125, 0, offset);
     }
 
     function buildWafer() {
@@ -120,17 +130,25 @@ const galaxyShip = (() => {
 
     function buildCannon() {
       buildSphere(.8);
-      for(const mirror of [1, -1])
-        surface(8, 8, (x, y) => {
-          const length = Math.hypot(.75, y);
-          return [mirror * .25 * .75 * Math.cos(turn * x / 8) / length, .5 + .8 * y / length,
-            .25 * .75 * Math.sin(turn * x / 8) / length];
-        }, (x, y) => [y / 8, x / 8], horizontal);
+      surface(8, 8, (x, y) => {
+        const length = Math.hypot(.75, y);
+        return [.25 * .75 * Math.cos(turn * x / 8) / length, .5 + .8 * y / length,
+          .25 * .75 * Math.sin(turn * x / 8) / length];
+      }, (x, y) => [y / 8, x / 8], horizontal);
     }
 
-    if(type === "Rocket" || type === "Missile" || type === "Bullet") {
-      buildCylinder(2, .125, .125, 0, 1);
-      buildCylinder(2, .125, type === "Bullet" ? .001 : .125, 0, -1);
+    if(type === "Rocket" || type === "Missile") {
+      for(const [side, cap, along] of plumeCorners) {
+        mesh.Positions.push(0, 2 * along, 0);
+        mesh.Normals.push(0, 0, 1);
+        mesh.TextureCoords.push(side, cap);
+      }
+      for(let i = 0; i < 6; i += 2)
+        mesh.PositionIndices.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
+      return mesh;
+    }
+    if(type === "Cannonball") {
+      buildSphere(.075, 16, 32);
       return mesh;
     }
 
@@ -141,7 +159,8 @@ const galaxyShip = (() => {
     return mesh;
   }
 
-  function buildBandTexture(part, weapon, load) {
+  let bandColors, bandSeed;
+  function buildBandTexture(image) {
     // MSVC's default rand sequence and LLC's noiseNormal1D feed modelsSetupOld's bands.
     let seed = 1;
     const random = () => {
@@ -153,12 +172,14 @@ const galaxyShip = (() => {
       const bits = (x * (x * x * 16381n + 715827883n) + 10657331232548839n) & 0x7fffffffffffffffn;
       return 1 - Number(bits) / 2 ** 63;
     };
-    const colors = Array.from({length: 4096}, () => [noiseNormal(random()), noiseNormal(random()), noiseNormal(random())]);
-    const image = (part * 23 * 9 + weapon * 23 + load) % 256;
+    if(!bandColors) {
+      bandColors = Array.from({length: 4096}, () => [noiseNormal(random()), noiseNormal(random()), noiseNormal(random())]);
+      bandSeed = seed;
+    } else seed = bandSeed;
     for(let i = 0; i < image * 5; ++i) random();
     const width = 32, height = 5, data = new Uint8Array(width * height * 4);
     for(let y = 0; y < height; ++y) {
-      const color = colors[(image + random() % 4) % (colors.length - 4)];
+      const color = bandColors[(image + random() % 4) % (bandColors.length - 4)];
       for(let x = 0; x < width; ++x) {
         const shade = y % 2 ? Math.max(.25, Math.sin(Math.PI * x / width)) : 1;
         data.set([...color.map(channel => channel * shade * 255), 255], (y * width + x) * 4);
@@ -219,7 +240,7 @@ const galaxyShip = (() => {
   function create(engine) {
     const core = engine.CreateEntity("Galaxy Hell ship");
     const scene = engine.Scene;
-    const scale = shipScale;
+    const scale = hullScale;
     for(let i = 0; i < modules.length; ++i) {
       const [name, part, weapon, load] = modules[i];
       const orbit = engine.CreateEntity("Ship orbiter " + (i + 1));
@@ -236,8 +257,8 @@ const galaxyShip = (() => {
       const mesh = scene.Graphics.Meshes.Elements[node.Mesh];
       mesh.TangentBuffer = scene.Graphics.Buffers.Create({Desc: {Usage: "Tangent"}, Data: buildTangents(geometry)});
       const skin = scene.Graphics.Skins.Elements[node.Skin];
-      skin.Textures[0] = scene.Graphics.Surfaces.Create(buildBandTexture(part, weapon, load), name + " bands");
-      skin.PilotColor = [0, 1, 0];
+      const image = (part * 23 * 9 + weapon * 23 + load) % 256;
+      skin.Textures[0] = scene.Graphics.Surfaces.Create(buildBandTexture(image), name + " bands");
       attachExhaust(engine, module, scale, i);
       engine.Entities.Entities[module].RenderNode = renderNode;
       m4.fromScaling(scene.RenderNodes.BaseTransforms[renderNode].Model, [scale, scale, scale]);
@@ -270,7 +291,9 @@ const galaxyShip = (() => {
     const renderNode = scene.RenderNodes.RenderNodes[node];
     scene.Graphics.Skins.Elements[renderNode.Skin].Material.Color.Diffuse = color;
     scene.RenderNodes.Flags[node].NoDraw = true;
-    if(name === "Laser" || name === "Bullet") scene.Graphics.Meshes.Elements[renderNode.Mesh].Desc.Type = "ShotTrail";
+    if(name.endsWith(" cannonball")) scene.Graphics.Meshes.Elements[renderNode.Mesh].Desc.Type = "Cannonball";
+    if(name === "Rocket" || name === "Missile") scene.Graphics.Meshes.Elements[renderNode.Mesh].Desc.Type = "GuidedShot";
+    if(name === "Laser" || name === "Bullet" || name.endsWith(" trail")) scene.Graphics.Meshes.Elements[renderNode.Mesh].Desc.Type = "ShotTrail";
     return {Entity: entity, Node: node};
   }
 
@@ -282,6 +305,48 @@ const galaxyShip = (() => {
   ];
   const moduleScale = .038;
   const shipScale = moduleScale * .125;
+  const modelSizeFactor = .5;
+  const hullScale = shipScale * .5 * modelSizeFactor;
+  // gpk_weapon.h and the procedural stageSetup table in galaxy_hell_setup.cpp.
+  const load = {None: 0, Arrow: 0x1, Bullet: 0x2, Grenade: 0x4, Rocket: 0x8, Ray: 0x10,
+    Dart: 0x20, Flame: 0x40, Fluid: 0x80, Shot: 0x100, Knife: 0x200, Rock: 0x400,
+    Shrapnel: 0x800, Boomerang: 0x1000, Lightning: 0x2000, Hook: 0x4000, Wave: 0x8000,
+    Missile: 0x10000, Blast: 0x20000, Cannonball: 0x40000, Flare: 0x80000, Singularity: 0x100000,
+    Temporized: 0x10000000, Detonable: 0x20000000};
+  const partType = {Cargo: 0, Cannon: 1, Wafer: 2, Gun: 3, ShotgunWafer: 4, Shotgun: 5,
+    Coil: 6, Shield: 7, Silo: 8, Tractor: 9};
+  const weaponType = {Gun: 0, Cannon: 1, Rocket: 2, Missile: 3, Torpedo: 4, Shotgun: 5,
+    Battery: 6, Mothership: 7, Shield: 8};
+  const damageType = {Pierce: 0, Impact: 1, Wave: 2, Burn: 4};
+  const loadCount = Object.keys(load).length, weaponTypeCount = Object.keys(weaponType).length;
+  const partTypeCount = Object.keys(partType).length;
+  function orbiter(Type, MaxHealth, Weapon, MaxDelay, Stability, Munition, Speed, Damage,
+    ParticleCount, Cooldown, OverheatPerShot, ShotLifetime, DamageType) {
+    return {Type, MaxHealth, Weapon, MaxDelay, Stability, Munition, Speed, Damage,
+      ParticleCount, Cooldown, OverheatPerShot, ShotLifetime, DamageType};
+  }
+  const weaponDefinitions = [
+    orbiter(partType.Gun, 128, weaponType.Gun, .08, 0.975, load.Bullet, 256, 20, 1, 0, 0, 1.5, damageType.Pierce),
+    orbiter(partType.Shotgun, 128, weaponType.Shotgun, .16, 0.925, load.Bullet, 160, 10, 6, 0, 0, 1.5, damageType.Impact),
+    orbiter(partType.Wafer, 128, weaponType.Gun, .24, 0.99, load.Ray, 480, 30, 1, 1, 0.5, 1, damageType.Pierce | damageType.Burn),
+    orbiter(partType.ShotgunWafer, 128, weaponType.Shotgun, .32, 0.98, load.Ray, 640, 15, 6, 1, 0.5, 0.6, damageType.Pierce | damageType.Burn),
+    orbiter(partType.Cannon, 160, weaponType.Cannon, 2, 1.00, load.Cannonball, 48, 156, 1, 0, 0, 10, damageType.Impact),
+    orbiter(partType.Cannon, 128, weaponType.Cannon, 2, 0.90, load.Rocket, 64, 80, 1, 0, 0, 5, damageType.Impact | damageType.Burn | damageType.Wave),
+    orbiter(partType.Cannon, 128, weaponType.Cannon, 2.5, 0.80, load.Missile, 72, 112, 1, 0, 0, 5, damageType.Burn | damageType.Wave),
+    orbiter(partType.Shotgun, 160, weaponType.Shotgun, 3, 0.95, load.Cannonball, 72, 112, 7, 0, 0, 5, damageType.Impact),
+    orbiter(partType.Shotgun, 128, weaponType.Shotgun, 3, 0.75, load.Rocket, 80, 80, 6, 0, 0, 5, damageType.Pierce | damageType.Burn | damageType.Wave),
+    orbiter(partType.Shotgun, 128, weaponType.Shotgun, 3.5, 0.50, load.Missile, 88, 128, 5, 0, 0, 7.5, damageType.Burn | damageType.Wave),
+    orbiter(partType.Gun, 128, weaponType.Gun, .12, 0.98, load.Cannonball, 160, 128, 1, 1, 0.25, 5, damageType.Impact),
+    orbiter(partType.Gun, 128, weaponType.Gun, .12, 0.75, load.Rocket, 160, 80, 1, 1, 0.25, 5, damageType.Pierce | damageType.Burn | damageType.Wave),
+    orbiter(partType.Gun, 128, weaponType.Gun, .12, 0.50, load.Missile, 160, 112, 1, 1, 0.25, 5, damageType.Burn | damageType.Wave),
+  ];
+  const projectileEffects = {
+    [load.Bullet]: {Name: "Bullet", Width: .0027, Length: 0, Steering: 0},
+    [load.Ray]: {Name: "Laser", Width: .004, Length: 0, Steering: 0},
+    [load.Cannonball]: {Name: "cannonball", Width: .035, Length: .035, Steering: 0},
+    [load.Rocket]: {Name: "Rocket", Width: .035, Length: .025, Steering: 2},
+    [load.Missile]: {Name: "Missile", Width: .03, Length: .031, Steering: 1},
+  };
 
   function setFormation(engine, ship, layout) {
     if(!layout) return;
@@ -290,7 +355,7 @@ const galaxyShip = (() => {
       const orbit = orbiters[index], module = engine.Entities.GetChildren(orbit)[0];
       engine.SetRotation(orbit, [0, 0, 0]);
       engine.SetOrientation(orbit, [0, 0, 0, 1]);
-      engine.SetPosition(module, layout[index].map(coordinate => coordinate * shipScale * 1.5));
+      engine.SetPosition(module, layout[index].map(coordinate => coordinate * hullScale * 1.5));
     }
   }
 
@@ -306,9 +371,9 @@ const galaxyShip = (() => {
     const orbiters = engine.Entities.GetChildren(ship);
     const parts = orbiters.map(orbit => engine.Entities.GetChildren(orbit)[0]);
     parts.push(engine.Clone(parts[5], false, false, false));
-    const sideSize = shipScale * 1.15;
+    const sideSize = hullScale * 1.15;
     setFormation(engine, ship, [[0, 0, 0], [-3.5, 0, 0], [3.5, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
-    scaleModule(engine, parts[0], shipScale * 2.35);
+    scaleModule(engine, parts[0], hullScale * 2.35);
     for(let side = 0; side < 2; ++side) {
       const parent = parts[side + 1];
       engine.SetRotation(parent, [0, 0, 0]);
@@ -354,40 +419,99 @@ const galaxyShip = (() => {
     }
   }
 
-  function createFleet(engine) {
+  function createFleet(engine, stage = 28) {
     const escape = create(engine);
-    const ships = Array.from({length: 6}, (_, index) => index === 0 ? escape : engine.Clone(escape, false, false, false));
+    const graphics = engine.Scene.Graphics, nodes = engine.Scene.RenderNodes.RenderNodes;
+    const partModels = new Map(engine.Entities.GetChildren(escape).map((orbit, i) => {
+      const entity = engine.Entities.GetChildren(orbit)[0];
+      return [modules[i][1], {...nodes[engine.GetRenderNode(entity)]}];
+    }));
+    const skins = new Map();
+    const ships = Array.from({length: pursuitOffsets.length + 1}, (_, index) => index === 0 ? escape : engine.Clone(escape, false, false, false));
     const traffic = createTraffic(engine, escape);
+    const originalTraffic = traffic.slice();
+    for(const ship of originalTraffic) {
+      traffic.push({...ship, Entity: engine.Clone(ship.Entity, false, false, false),
+        Radius: 2.1 + Math.random() * 6.7,
+        Speed: Math.sign(ship.Speed) * (Math.abs(ship.Speed) + .003),
+        Phase: ship.Phase + Math.PI / 2 + Math.random() * Math.PI});
+    }
     for(let index = 1; index < ships.length; ++index)
       setFormation(engine, ships[index], formations[(index - 1) % (formations.length + 1)]);
+    const cannonballGeometry = buildModuleGeometry("Cannonball");
     const prototypes = {
+      "Player cannonball": createChaseShot(engine, "Player cannonball", cannonballGeometry, [1, .25, .75, 1]),
+      "Enemy cannonball": createChaseShot(engine, "Enemy cannonball", cannonballGeometry, [1, .25, .75, 1]),
+      "Player cannonball trail": createChaseShot(engine, "Player cannonball trail", buildShotTrail(), [1, .25, .75, .6]),
+      "Enemy cannonball trail": createChaseShot(engine, "Enemy cannonball trail", buildShotTrail(), [1, .25, .75, .6]),
       Laser: createChaseShot(engine, "Laser", buildShotTrail(), [1, .1, 0, 1]),
       Bullet: createChaseShot(engine, "Bullet", buildShotTrail(), [.25, .25, .25, 1]),
-      Rocket: createChaseShot(engine, "Rocket", buildModuleGeometry("Rocket"), [1, .72, .36, 1]),
+      Rocket: createChaseShot(engine, "Rocket", buildModuleGeometry("Rocket"), [1, .76, .18, 1]),
       Missile: createChaseShot(engine, "Missile", buildModuleGeometry("Missile"), [0, 1, 1, 1]),
+      "Rocket trail": createChaseShot(engine, "Rocket trail", buildShotTrail(), [1, .76, .18, .6]),
+      "Missile trail": createChaseShot(engine, "Missile trail", buildShotTrail(), [0, 1, 1, .6]),
     };
     const cloneShot = name => {
       const entity = engine.Clone(prototypes[name].Entity, false, false, false);
       return {Entity: entity, Node: engine.GetRenderNode(entity)};
     };
     const createParticleShot = name => ({
-      ...cloneShot(name), Position: n3.create(), Previous: n3.create(), Direction: n3.create(),
-      Lifetime: 0, Age: 0, Sequence: -1, Speed: 0,
+      ...cloneShot(name), Trail: prototypes[name + " trail"] ? cloneShot(name + " trail") : null,
+      Position: n3.create(), Previous: n3.create(), Direction: n3.create(),
+      Lifetime: 0, Speed: 0,
+      FlashPosition: n3.create(), Flash: 0,
     });
-    const pursuerShots = ships.slice(1).map((_, index) => ({
-      Rays: Array.from({length: 5}, () => createParticleShot("Laser")), Bullets: Array.from({length: 19}, () => createParticleShot("Bullet")), Phase: index * .43,
-    }));
-    const escapeShots = [
-      {Kind: "Rocket", Interval: 3, Count: 6, Stability: .75, Speed: 80, Lifetime: 5, Steering: 2, Offset: 0, Width: .105, Length: .075},
-      {Kind: "Missile", Interval: 3.5, Count: 5, Stability: .50, Speed: 88, Lifetime: 7.5, Steering: 1, Offset: 1.4, Width: .09, Length: .092},
-    ];
-    for(const weapon of escapeShots) {
-      const volleys = Math.ceil(weapon.Lifetime / weapon.Interval);
-      weapon.Shots = Array.from({length: volleys * weapon.Count}, () => createParticleShot(weapon.Kind));
-      weapon.Sequence = -1;
+    // stageSetup uses one player at index zero and the generated level's default offset of zero.
+    function initializeShip(entity, shipIndex) {
+      const player = shipIndex === 0, orbits = engine.Entities.GetChildren(entity);
+      const parts = orbits.map((orbit, i) => {
+        let index = 4;
+        if(player) index = Math.min(Math.floor(stage / 4) + i, stage, weaponDefinitions.length - 1);
+        else if(shipIndex >= 4 && (shipIndex - 2) % 3 === 0 && i === 0)
+          index = Math.trunc((shipIndex - 5) / 3) % (weaponDefinitions.length >> 1);
+        const def = weaponDefinitions[index], effect = projectileEffects[def.Munition];
+        const module = engine.Entities.GetChildren(orbit)[0], node = nodes[engine.GetRenderNode(module)];
+        const model = partModels.get(def.Type);
+        node.Mesh = model.Mesh;
+        const image = (((shipIndex * partTypeCount + def.Type) * weaponTypeCount + def.Weapon) * loadCount + def.Munition) % 256;
+        if(!skins.has(image)) {
+          const skin = graphics.Skins.Clone(model.Skin);
+          graphics.Skins.Elements[skin].Textures[0] = graphics.Surfaces.Create(buildBandTexture(image), "Ship bands " + image);
+          skins.set(image, skin);
+        }
+        node.Skin = skins.get(image);
+        const interval = def.MaxDelay * (player ? 1 : 1 + 2 * i);
+        const name = def.Munition === load.Cannonball ? (player ? "Player" : "Enemy") + " cannonball" : effect.Name;
+        const count = Math.ceil(def.ShotLifetime / interval) * def.ParticleCount;
+        return {Entity: module, Orbit: orbit, Position: n3.create(), Definition: def, Effect: effect,
+          Node: engine.GetRenderNode(module), Exhaust: engine.GetRenderNode(engine.Entities.GetChildren(module)[0]),
+          Health: {Value: def.MaxHealth, Limit: def.MaxHealth}, Interval: interval, Delay: interval * i / orbits.length,
+          Heat: 0, CoolingDown: false, Sequence: 0,
+          Shots: Array.from({length: count}, () => createParticleShot(name))};
+      });
+      return {Entity: entity, Team: player ? 0 : 1, Position: n3.create(), Heading: n3.create(), Parts: parts,
+        Health: parts.reduce((sum, part) => sum + part.Health.Value, 0)};
     }
-    const hexShips = [escape, ships[ships.length - 1], ...traffic.filter(ship => ship.Hex).map(ship => ship.Entity)];
-    return {Ships: ships, Traffic: traffic, HexShips: hexShips, PursuerShots: pursuerShots, EscapeShots: escapeShots};
+    function makeChase(group, phase, starts) {
+      const combatants = group.map(initializeShip);
+      return {Ships: group, Combatants: combatants, Players: combatants.slice(0, 1), Enemies: combatants.slice(1),
+        StartSeconds: 0, Phase: phase, Starts: starts, InitialStarts: starts?.map(position => position.slice())};
+    }
+    const phase = Math.PI / 2 + Math.random() * Math.PI;
+    const firstChase = makeChase(ships, 0, null);
+    const group = ships.map(ship => engine.Clone(ship, false, false, false));
+    const starts = group.slice(1).map(() => {
+      const angle = Math.random() * 2 * Math.PI, radius = 2 + Math.random() * 6;
+      return n3.fromValues(radius * Math.cos(angle), (Math.random() - .5) * 2, radius * Math.sin(angle));
+    });
+    const chases = [firstChase, makeChase(group, phase, starts)];
+    for(const ship of traffic.slice()) {
+      traffic.push({...ship, Entity: engine.Clone(ship.Entity, false, false, false), Phase: ship.Phase + Math.PI});
+    }
+    const hexShips = [...chases.flatMap(chase => chase.Ships.filter((_, index) => index % (formations.length + 1) === 0)),
+      ...traffic.filter(ship => ship.Hex).map(ship => ship.Entity)];
+    return {Chases: chases, Ships: chases.flatMap(chase => chase.Ships), Traffic: traffic, HexShips: hexShips,
+      Shots: chases.flatMap(chase => chase.Combatants.flatMap(ship => ship.Parts.flatMap(part => part.Shots)))};
   }
 
   function chasePosition(index, seconds) {
@@ -399,120 +523,318 @@ const galaxyShip = (() => {
     return n3.fromValues(radius * Math.cos(angle), height, radius * Math.sin(angle));
   }
 
+  const pursuitDistanceScale = 4;
+  const shipsPerWing = 8;
+  const pursuitOffsets = [
+    [-.48, .30, .40], [.66, -.36, .63], [-.08, .06, .29, true],
+    [.22, .60, .92], [.58, .13, .28], [-.71, -.52, .71],
+    [.88, .42, .80], [-.58, .68, .55],
+    [.22, .08, .20, true], [-.20, -.13, .16, true], [.13, -.19, .23, true],
+    [-.15, .17, .21, true], [.05, .22, .32, true], [.26, -.05, .31, true],
+    [-.86, -.28, .95], [.74, .55, 1.05],
+  ];
+
+  function fleetPosition(index, seconds, phase) {
+    if(index === 0) return chasePosition(0, seconds);
+    // Vary progress along the chase path by up to 25% around cruise speed.
+    const frequency = .85 + .11 * (index % 5);
+    seconds += .25 / frequency * Math.sin(seconds * frequency + index * 2.399963 + phase);
+    const lead = chasePosition(0, seconds);
+    const ahead = n3.subtract(n3.create(), chasePosition(0, seconds + .015), lead);
+    ahead[1] = 0;
+    n3.normalize(ahead, ahead);
+    const right = [ahead[2], 0, -ahead[0]];
+    const [side, height, lag, close] = pursuitOffsets[index - 1];
+    const wingSlot = (index - 1) % shipsPerWing + 1;
+    const drift = seconds * (.48 + wingSlot * .17) + index * 1.91 + phase;
+    const trailing = close ? -lag + .035 * Math.sin(drift * .67)
+      : (-lag + .14 * Math.sin(drift * .67)) * pursuitDistanceScale;
+    const sweep = .50 * Math.sin(drift * .42);
+    const cosine = Math.cos(sweep), sine = Math.sin(sweep);
+    n3.scaleAndAdd(lead, lead, ahead, trailing * cosine - side * sine);
+    n3.scaleAndAdd(lead, lead, right, trailing * sine + side * cosine);
+    lead[1] += height + (close ? .045 : .19) * Math.cos(drift * .82);
+    return lead;
+  }
+
   function pointAlong(engine, entity, direction, rotation) {
     if(direction[1] < -.9999) quat.set(rotation, 1, 0, 0, 0);
     else quat.normalize(rotation, quat.set(rotation, direction[2], 0, -direction[0], 1 + direction[1]));
     engine.SetOrientation(entity, rotation);
   }
 
-  function spawnShot(shot, from, to, speed, lifetime, spread, sequence) {
+  function spawnShot(shot, from, to, speed, lifetime) {
     n3.copy(shot.Position, from);
     n3.copy(shot.Previous, from);
     n3.normalize(shot.Direction, n3.subtract(shot.Direction, to, from));
-    const lateral = [shot.Direction[2], 0, -shot.Direction[0]];
-    n3.normalize(shot.Direction, n3.scaleAndAdd(shot.Direction, shot.Direction, lateral, spread));
+    n3.scaleAndAdd(shot.FlashPosition, from, shot.Direction, 7 * hullScale);
+    shot.Flash = 1;
     shot.Speed = speed;
     shot.Lifetime = lifetime;
-    shot.Age = 0;
-    shot.Sequence = sequence;
   }
 
-  function integrateShot(engine, shot, duration, targets, steering, width, length, slot = 0) {
+  function noise1DBase32(value) {
+    const x = (value << 13) ^ value;
+    return (Math.imul(x, Math.imul(Math.imul(x, x), 16381) + 715827883) + 1500450271) >>> 0;
+  }
+
+  const seekerRangeSquared = (100 * shipScale) ** 2;
+  const inRangeTargets = [];
+  const shipTargetStarts = [];
+
+  function steerShot(shot, candidates, steering, step) {
+    if(shot.Lifetime < 2.5) return;
+    inRangeTargets.length = 0;
+    shipTargetStarts.length = 0;
+    const delta = n3.create();
+    let canSteer = steering !== 2;
+    for(const ship of candidates) {
+      if(ship.Health <= 0) continue;
+      n3.subtract(delta, ship.Position, shot.Position);
+      if(n3.squaredLength(delta) > (100 * shipScale + 8 * hullScale) ** 2) continue;
+      const start = inRangeTargets.length;
+      for(const part of ship.Parts) {
+        if(part.Health.Value <= 0) continue;
+        const candidate = part.Position;
+        n3.subtract(delta, candidate, shot.Position);
+        if(n3.squaredLength(delta) > seekerRangeSquared) continue;
+        inRangeTargets.push(candidate);
+        if(!canSteer && n3.dot(shot.Direction, delta) > 0) canSteer = true;
+      }
+      if(inRangeTargets.length > start) shipTargetStarts.push(start);
+    }
+    if(!canSteer || !shipTargetStarts.length) return;
+    // A volley visits each eligible ship once before doubling up on one.
+    const count = shipTargetStarts.length;
+    const ship = (Math.floor(shot.VolleyRoll * count) + shot.VolleySlot) % count;
+    const start = shipTargetStarts[ship], end = shipTargetStarts[ship + 1] ?? inRangeTargets.length;
+    const target = inRangeTargets[start + Math.floor(shot.ModuleRoll * (end - start))];
+    n3.subtract(delta, target, shot.Position);
+    n3.scale(delta, delta, 1 / shipScale);
+    const blend = Math.min(1, step * steering);
+    n3.scale(shot.Direction, shot.Direction, 1 - blend);
+    n3.normalize(shot.Direction, n3.scaleAndAdd(shot.Direction, shot.Direction, delta, blend));
+  }
+
+  function hitModule(engine, targets, damage, from, to) {
+    const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+    const lengthSquared = dx * dx + dy * dy + dz * dz;
+    if(lengthSquared === 0) return false;
+    const radius = 1.2 * hullScale, bound = 8 * hullScale + radius;
+    let first = Infinity, hit, owner;
+    for(const ship of targets) {
+      if(ship.Health <= 0) continue;
+      const [cx, cy, cz] = ship.Position;
+      if(cx < Math.min(from[0], to[0]) - bound || cx > Math.max(from[0], to[0]) + bound
+        || cy < Math.min(from[1], to[1]) - bound || cy > Math.max(from[1], to[1]) + bound
+        || cz < Math.min(from[2], to[2]) - bound || cz > Math.max(from[2], to[2]) + bound) continue;
+      for(const part of ship.Parts) {
+        if(part.Health.Value <= 0) continue;
+        const x = part.Position[0] - from[0], y = part.Position[1] - from[1], z = part.Position[2] - from[2];
+        const along = x * dx + y * dy + z * dz;
+        const c = x * x + y * y + z * z - radius * radius;
+        const discriminant = along * along - lengthSquared * c;
+        if(discriminant < 0 || (c > 0 && along < 0)) continue;
+        const t = Math.max(0, (along - Math.sqrt(discriminant)) / lengthSquared);
+        if(t <= 1 && t < first) { first = t; hit = part; owner = ship; }
+      }
+    }
+    if(!hit) return false;
+    const applied = Math.min(damage, hit.Health.Value);
+    hit.Health.Value -= applied;
+    owner.Health -= applied;
+    if(hit.Health.Value === 0) {
+      const flags = engine.Scene.RenderNodes.Flags;
+      flags[hit.Node].NoDraw = flags[hit.Exhaust].NoDraw = true;
+    }
+    return true;
+  }
+
+  function drawShot(engine, shot, part) {
+    const {Width: width, Length: length, Steering: steering} = part.Effect;
     const nodes = engine.Scene.RenderNodes;
     nodes.Flags[shot.Node].NoDraw = shot.Lifetime <= 0;
+    if(shot.Trail) nodes.Flags[shot.Trail.Node].NoDraw = true;
     if(shot.Lifetime <= 0) return;
-    n3.copy(shot.Previous, shot.Position);
-    n3.scaleAndAdd(shot.Position, shot.Position, shot.Direction, shot.Speed * duration);
-    shot.Lifetime -= duration;
-    shot.Age += duration;
-    if(steering && shot.Age >= .18 && shot.Lifetime >= 2.5) {
-      const target = targets[(shot.Sequence + slot) % targets.length];
-      // Convert the displacement back to Galaxy Hell's original model units before steering.
-      const delta = n3.subtract(n3.create(), target, shot.Position);
-      n3.scale(delta, delta, 1 / moduleScale);
-      const distanceSquared = n3.dot(delta, delta);
-      if(distanceSquared > 0 && distanceSquared <= 10000 && (steering === 1 || n3.dot(shot.Direction, delta) > 0)) {
-        const blend = Math.min(1, duration * steering);
-        n3.scale(shot.Direction, shot.Direction, 1 - blend);
-        n3.normalize(shot.Direction, n3.scaleAndAdd(shot.Direction, shot.Direction, delta, blend));
-      }
+    if(length !== 0) {
+      engine.SetPosition(shot.Entity, shot.Position);
+      if(steering)
+        pointAlong(engine, shot.Entity, n3.normalize(n3.create(), shot.Direction), quat.create());
+      const size = (steering ? shipScale : width) * modelSizeFactor;
+      m4.fromScaling(nodes.BaseTransforms[shot.Node].Model, [size, size, size]);
     }
-    nodes.Flags[shot.Node].NoDraw = shot.Lifetime <= 0;
-    if(length === 0) {
-      const displacement = n3.subtract(n3.create(), shot.Position, shot.Previous);
-      const distance = n3.length(displacement);
-      if(distance <= 1e-6) {
-        nodes.Flags[shot.Node].NoDraw = true;
-        return;
-      }
-      engine.SetPosition(shot.Entity, shot.Previous);
-      pointAlong(engine, shot.Entity, n3.scale(displacement, displacement, 1 / distance), quat.create());
-      m4.fromScaling(nodes.BaseTransforms[shot.Node].Model, [width, distance, width]);
-      return;
-    }
-    engine.SetPosition(shot.Entity, shot.Position);
-    pointAlong(engine, shot.Entity, n3.normalize(n3.create(), shot.Direction), quat.create());
-    m4.fromScaling(nodes.BaseTransforms[shot.Node].Model, [width, length, width]);
+    const trail = shot.Trail || shot;
+    const displacement = n3.subtract(n3.create(), shot.Position, shot.Previous);
+    const distance = n3.length(displacement);
+    nodes.Flags[trail.Node].NoDraw = distance <= 1e-6;
+    if(distance <= 1e-6) return;
+    // The visible streak ends at the projectile's current position.
+    engine.SetPosition(trail.Entity, n3.scaleAndAdd(n3.create(), shot.Position, displacement, -modelSizeFactor));
+    pointAlong(engine, trail.Entity, n3.scale(displacement, displacement, 1 / distance), quat.create());
+    const trailWidth = width * (shot.Trail ? .125 : 1) * modelSizeFactor;
+    m4.fromScaling(nodes.BaseTransforms[trail.Node].Model, [trailWidth, distance * modelSizeFactor, trailWidth]);
   }
 
   function updateHexFormation(engine, ship, seconds, phase) {
-    const radius = 2.5 * shipScale * (1 + .34 * Math.sin(seconds * 1.2 + phase));
+    const radius = 2.5 * hullScale * (1 + .34 * Math.sin(seconds * 1.2 + phase));
     for(const orbit of engine.Entities.GetChildren(ship))
       engine.SetPosition(engine.Entities.GetChildren(orbit)[0], [radius, 0, 0]);
   }
 
-  function updateFleet(engine, fleet, seconds, duration) {
-    const flightSeconds = seconds * .25;
-    fleet.HexShips.forEach((ship, index) => updateHexFormation(engine, ship, flightSeconds, index * 1.7));
-    updateTraffic(engine, fleet.Traffic, flightSeconds);
-    const positions = fleet.Ships.map((_, index) => chasePosition(index, flightSeconds));
-    const rotation = quat.create();
-    for(let index = 0; index < fleet.Ships.length; ++index) {
-      const entity = fleet.Ships[index];
-      engine.SetPosition(entity, positions[index]);
-      const ahead = chasePosition(index, flightSeconds + .015);
-      n3.normalize(ahead, n3.subtract(ahead, ahead, positions[index]));
-      pointAlong(engine, entity, ahead, rotation);
-    }
-
-    for(let index = 0; index < fleet.PursuerShots.length; ++index) {
-      const shot = fleet.PursuerShots[index];
-      const t = seconds + shot.Phase;
-      const from = positions[index + 1], to = positions[0];
-      const raySequence = Math.floor(t / .24);
-      const ray = shot.Rays[raySequence % shot.Rays.length];
-      if(ray.Sequence !== raySequence) spawnShot(ray, from, to, 480 * moduleScale, 1, 0, raySequence);
-      for(const particle of shot.Rays) integrateShot(engine, particle, duration, null, 0, .012, 0);
-      const bulletSequence = Math.floor(t / .08);
-      const bullet = shot.Bullets[bulletSequence % shot.Bullets.length];
-      if(bullet.Sequence !== bulletSequence) spawnShot(bullet, from, to, 256 * moduleScale, 1.5, 0, bulletSequence);
-      for(const particle of shot.Bullets) integrateShot(engine, particle, duration, null, 0, .008, 0);
-    }
-
-    const targets = positions.slice(1);
-    for(const weapon of fleet.EscapeShots) {
-      const sequence = Math.floor((seconds - weapon.Offset) / weapon.Interval);
-      if(sequence >= 0 && weapon.Sequence !== sequence) {
-        weapon.Sequence = sequence;
-        const first = (sequence * weapon.Count) % weapon.Shots.length;
-        const from = positions[0];
-        const aim = [from[0] * 2, from[1], from[2] * 2];
-        for(let i = 0; i < weapon.Count; ++i) {
-          const shot = weapon.Shots[first + i];
-          spawnShot(shot, positions[0], aim, weapon.Speed * moduleScale, weapon.Lifetime, 0, sequence);
-          const angleX = Math.random() * 2 * Math.PI, angleY = Math.random() * 2 * Math.PI;
-          const randomDirection = [Math.sin(angleX) * Math.sin(angleY), Math.cos(angleX),
-            Math.sin(angleX) * Math.cos(angleY)];
-          n3.scale(shot.Direction, shot.Direction, weapon.Stability);
-          n3.scaleAndAdd(shot.Direction, shot.Direction, randomDirection, 1 - weapon.Stability);
+  function resetChase(engine, chase, seconds) {
+    chase.StartSeconds = seconds;
+    chase.Starts = chase.InitialStarts?.map(position => position.slice());
+    const flags = engine.Scene.RenderNodes.Flags;
+    for(const ship of chase.Combatants) {
+      ship.Health = 0;
+      ship.Parts.forEach((part, i) => {
+        part.Health.Value = part.Health.Limit;
+        ship.Health += part.Health.Value;
+        flags[part.Node].NoDraw = flags[part.Exhaust].NoDraw = false;
+        part.Delay = part.Interval * i / ship.Parts.length;
+        part.Heat = part.Sequence = 0;
+        part.CoolingDown = false;
+        for(const shot of part.Shots) {
+          shot.Lifetime = shot.Flash = 0;
+          flags[shot.Node].NoDraw = true;
+          if(shot.Trail) flags[shot.Trail.Node].NoDraw = true;
         }
-      }
-      for(let i = 0; i < weapon.Shots.length; ++i) {
-        const shot = weapon.Shots[i];
-        integrateShot(engine, shot, duration, targets, weapon.Steering, weapon.Width, weapon.Length, i);
-      }
+      });
     }
   }
 
-  return {createFleet, updateFleet, moduleScale};
+  function updateFleet(engine, fleet, seconds, duration, realSeconds = duration) {
+    const flightSeconds = seconds * .42;
+    fleet.HexShips.forEach((ship, index) => updateHexFormation(engine, ship, flightSeconds, index * 1.7));
+    updateTraffic(engine, fleet.Traffic, flightSeconds);
+    for(const chase of fleet.Chases) {
+      if(!chase.Players[0].Health || !chase.Enemies.some(ship => ship.Health > 0))
+        resetChase(engine, chase, seconds);
+      updateChase(engine, chase, (seconds - chase.StartSeconds) * .42, duration, realSeconds);
+    }
+  }
+
+  function fireModule(part, ship, targets) {
+    const def = part.Definition, seed = noise1DBase32(ship.Entity + part.Entity) + part.Sequence;
+    let aim = n3.add(n3.create(), part.Position, ship.Heading);
+    if(def.Weapon === weaponType.Cannon) {
+      const eligible = [];
+      const delta = n3.create(), rangeSquared = (def.Speed * shipScale * def.ShotLifetime) ** 2;
+      for(const target of targets) {
+        if(target.Health <= 0) continue;
+        for(const enemyPart of target.Parts) {
+          if(enemyPart.Health.Value <= 0) continue;
+          const distance = n3.squaredLength(n3.subtract(delta, enemyPart.Position, part.Position));
+          if(distance > shipScale ** 2 && distance <= rangeSquared) eligible.push(enemyPart.Position);
+        }
+      }
+      if(!eligible.length) return;
+      aim = eligible[Math.floor(noise1DBase32(seed) / 2 ** 32 * eligible.length)];
+    }
+    const first = part.Sequence * def.ParticleCount % part.Shots.length;
+    const volleyRoll = noise1DBase32(seed) / 2 ** 32;
+    for(let i = 0; i < def.ParticleCount; ++i) {
+      const shot = part.Shots[first + i];
+      spawnShot(shot, part.Position, aim, def.Speed * shipScale, def.ShotLifetime);
+      shot.VolleyRoll = volleyRoll;
+      shot.VolleySlot = i;
+      shot.ModuleRoll = noise1DBase32(seed + i + 1) / 2 ** 32;
+      const x = Math.random() * turn, y = Math.random() * turn;
+      const random = [Math.sin(x) * Math.sin(y), Math.cos(x), Math.sin(x) * Math.cos(y)];
+      n3.scale(shot.Direction, shot.Direction, def.Stability);
+      n3.scaleAndAdd(shot.Direction, shot.Direction, random, 1 - def.Stability);
+    }
+    ++part.Sequence;
+    part.Delay = 0;
+    part.Heat += def.OverheatPerShot;
+    part.CoolingDown = part.Heat >= def.Cooldown;
+  }
+
+  function updateChase(engine, chase, flightSeconds, duration, realSeconds = duration) {
+    function positionAt(index, time) {
+      const leadTime = time * (chase.Starts ? 1.22 : 1);
+      const position = fleetPosition(index, leadTime, chase.Phase);
+      const x = position[0], z = position[2];
+      position[0] = x * Math.cos(chase.Phase) - z * Math.sin(chase.Phase);
+      position[2] = x * Math.sin(chase.Phase) + z * Math.cos(chase.Phase);
+      return position;
+    }
+    const positions = chase.Ships.map((_, index) => positionAt(index, flightSeconds));
+    const escapeHeading = n3.normalize(n3.create(), n3.subtract(n3.create(), positions[0], positionAt(0, flightSeconds + .015)));
+    const rotation = quat.create();
+    for(let index = 0; index < chase.Ships.length; ++index) {
+      const entity = chase.Ships[index];
+      const position = positions[index];
+      const spawn = chase.Starts?.[index - 1];
+      const direction = index === 0 ? n3.copy(n3.create(), escapeHeading)
+        : n3.subtract(n3.create(), positionAt(index, flightSeconds + .015), position);
+      if(spawn) {
+        n3.subtract(direction, position, spawn);
+        const remaining = n3.length(direction);
+        const wingSlot = (index - 1) % shipsPerWing + 1;
+        const step = duration * (.78 + wingSlot * .13);
+        if(remaining <= step) chase.Starts[index - 1] = null;
+        else {
+          const bend = (index % 2 ? 1 : -1) * (.56 + wingSlot * .055) * remaining / (remaining + .7);
+          const x = direction[0], z = direction[2];
+          direction[0] = x * Math.cos(bend) - z * Math.sin(bend);
+          direction[2] = x * Math.sin(bend) + z * Math.cos(bend);
+          n3.scaleAndAdd(spawn, spawn, direction, step / remaining);
+          n3.copy(position, spawn);
+        }
+      }
+      engine.SetPosition(entity, position);
+      if(n3.length(direction) > 1e-6) pointAlong(engine, entity, n3.normalize(direction, direction), rotation);
+    }
+
+    const integrator = engine.Integrator;
+    for(const ship of chase.Combatants) {
+      const model = integrator.GetTransform(engine.GetRigidBody(ship.Entity));
+      n3.set(ship.Position, model[12], model[13], model[14]);
+      n3.set(ship.Heading, model[4], model[5], model[6]);
+      for(const part of ship.Parts) {
+        const orbit = integrator.GetTransform(engine.GetRigidBody(part.Orbit));
+        const local = integrator.GetTransform(engine.GetRigidBody(part.Entity));
+        n3.transformMat4(part.Position, local.subarray(12, 15), orbit);
+        n3.transformMat4(part.Position, part.Position, model);
+      }
+    }
+    for(const ship of chase.Combatants)
+      for(const part of ship.Parts)
+        for(const shot of part.Shots)
+          if(shot.Lifetime > 0) n3.copy(shot.Previous, shot.Position);
+
+    // Galaxy Hell caps real-frame catch-up at 150 ms and applies time scale to each 12 ms update.
+    const rate = realSeconds > 0 ? duration / realSeconds : 0, start = n3.create();
+    for(let remaining = Math.min(.15, realSeconds); remaining > 0;) {
+      const tick = Math.min(.012, remaining), step = tick * rate;
+      remaining -= tick;
+      for(const ship of chase.Combatants) {
+        const targets = ship.Team === 0 ? chase.Enemies : chase.Players;
+        for(const part of ship.Parts) {
+          for(const shot of part.Shots) {
+            if(shot.Lifetime <= 0) continue;
+            const travel = Math.min(step, shot.Lifetime);
+            n3.copy(start, shot.Position);
+            n3.scaleAndAdd(shot.Position, start, shot.Direction, shot.Speed * travel);
+            shot.Lifetime -= travel;
+            if(hitModule(engine, targets, part.Definition.Damage, start, shot.Position)) shot.Lifetime = 0;
+            else if(part.Effect.Steering) steerShot(shot, targets, part.Effect.Steering, travel);
+          }
+          if(part.Health.Value <= 0) continue;
+          part.Delay += step;
+          if(part.CoolingDown && part.Heat <= 0) {
+            part.CoolingDown = false;
+            part.Heat = 0;
+          } else part.Heat -= step;
+          if(!part.CoolingDown && part.Delay >= part.Interval) fireModule(part, ship, targets);
+        }
+      }
+    }
+    for(const ship of chase.Combatants)
+      for(const part of ship.Parts)
+        for(const shot of part.Shots) drawShot(engine, shot, part);
+  }
+
+  return {createFleet, updateFleet, moduleScale, shipScale, hullScale, modelSizeFactor, plumeCorners};
 })();

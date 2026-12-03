@@ -49,9 +49,17 @@ const solarSystem = (() => {
     return geometry;
   }
 
+  // GPK planetarySystemSetup PLANET_COLORS, keyed by body name.
+  const orbitColors = new Map([
+    ["Mercury", [1, .647, 0]], ["Venus", [.25, 0, 0]], ["Earth", [0, 1, 0]],
+    ["Moon", [1, 1, 1]], ["Mars", [1, 0, 0]], ["Jupiter", [.5, .1, 1]],
+    ["Saturn", [0, 0, 1]], ["Uranus", [.20, .70, .75]], ["Neptune", [1, .647, 0]],
+    ["Pluto", [.52, .27, .14]], ["Io", [1, 0, 0]], ["Ganymede", [.5, .1, 1]],
+  ]);
+
   function orbitRing() {
     const ring = {Positions: [], Normals: [], TextureCoords: [], PositionIndices: []};
-    const slices = 32, stride = slices + 1;
+    const slices = 256, stride = slices + 1;
     for(let edge = 0; edge < 2; ++edge) {
       const radius = edge === 0 ? .5 : .45;
       for(let i = 0; i <= slices; ++i) {
@@ -63,15 +71,32 @@ const solarSystem = (() => {
     }
     for(let i = 0; i < slices; ++i)
       ring.PositionIndices.push(i, i + 1, i + stride, i + 1, i + stride + 1, i + stride);
+    const link = ring.Positions.length / 3;
+    for(const end of [0, 1]) {
+      for(const edge of [0, 1]) {
+        ring.Positions.push(end * .5, 0, 0);
+        ring.Normals.push(0, 1, 0);
+        ring.TextureCoords.push(end, 2 + edge);
+      }
+    }
+    ring.PositionIndices.push(link, link + 2, link + 1, link + 1, link + 2, link + 3);
     return ring;
   }
 
+  const detailNearRadii = 15, detailFarRadii = 30;
+
   function setup(definition) {
-    const engine = new SEngine(), scene = engine.Scene, graphics = scene.Graphics;
+    const engine = new SEngine(true), scene = engine.Scene, graphics = scene.Graphics;
     const entries = Object.entries(definition);
+    // This epoch separates the nine planet tracks by at least 28 degrees in orbital phase.
+    const startupDays = 38011;
     const furthest = Math.max(...entries.map(([, body]) => body.distance_from_sun || 0));
     const distanceScale = 10 / furthest;
-    const moonScale = 25;
+    // Orbit distances are stored in millions of kilometers; body sizes are in kilometers.
+    const kilometersToScene = distanceScale / 1_000_000;
+    const jupiter = definition.Jupiter;
+    const jupiterBodyToOrbit = bodyRadius(jupiter) / (jupiter.distance_from_sun * distanceScale);
+    const jupiterDialHalfWidth = .00001;
     const bodies = new Map();
     const sphereNode = scene.CreateRenderNode(sphere(), "Sphere", true);
     const orbitNode = scene.CreateRenderNode(orbitRing(), "Orbit", true);
@@ -100,6 +125,23 @@ const solarSystem = (() => {
       if(image) skin.Textures[0] = graphics.Surfaces.Create({Source: textureSource(image)}, name);
     }
 
+    function bodyRadius(body) {
+      return (body.volumetric_mean_radius ?? body.diameter * .5) * kilometersToScene;
+    }
+
+    const celestialRotations = [];
+    const localY = [0, 1, 0];
+    const rotation = quat.create();
+    function updateCelestial(seconds) {
+      const days = seconds / 86400;
+      for(const {entity, tilt, period, phaseDays} of celestialRotations) {
+        const phase = -turn * (((phaseDays + days) % period) / period);
+        quat.setAxisAngle(rotation, localY, phase);
+        quat.multiply(rotation, tilt, rotation);
+        engine.SetOrientation(entity, rotation);
+      }
+    }
+
     let clouds = EID_INVALID;
     for(const [name, body] of entries) {
       const orbit = engine.CreateEntity(name + " orbit");
@@ -107,11 +149,11 @@ const solarSystem = (() => {
       const entity = engine.CreateEntity(name);
       engine.SetParent(center, orbit);
       engine.SetParent(entity, center);
-      const moon = body.type === "moon";
+
       const star = body.type === "star";
-      // Match LLC's mesh scales on this unit-radius sphere.
-      const radius = star ? .00625 * .5 : body.diameter * distanceScale * .0001 * (moon ? moonScale * .05 : 1) * .5;
-      const distance = body.parent ? body.distance_from_sun * distanceScale * (moon ? moonScale : 1) : 0;
+      const bodyColor = diffuse.get(name) || [.72, .77, .83, 1];
+      const radius = bodyRadius(body);
+      const distance = body.parent ? body.distance_from_sun * distanceScale : 0;
       const inclination = (body.orbital_inclination || 0) * radians;
       const tilt = (body.obliquity_to_orbit || 0) * radians;
       const inclinationQuat = quat.setAxisAngle(quat.create(), [1, 0, 0], inclination);
@@ -121,13 +163,20 @@ const solarSystem = (() => {
       engine.SetPosition(center, [distance, 0, 0]);
       engine.SetOrientation(entity, axialOrientation);
       if(body.orbital_period)
-        engine.SetRotation(orbit, n3.transformQuat(n3.create(), [0, -turn / body.orbital_period, 0], inclinationQuat));
+        celestialRotations.push({entity: orbit, tilt: inclinationQuat, period: body.orbital_period, phaseDays: startupDays});
       if(body.rotation_period)
-        engine.SetRotation(entity, n3.transformQuat(n3.create(), [0, -turn * 23.9 / body.rotation_period, 0], axialOrientation));
-      if(distance)
-        attach(orbit, orbitNode, name + " orbit", distance * 2.002, [...(diffuse.get(name) || [.72, .77, .83, 1]).slice(0, 3), .125]);
+        celestialRotations.push({entity, tilt: axialOrientation, period: body.rotation_period / 24, phaseDays: 0});
+      if(distance) {
+        const opacity = Math.max(.27, Math.min(.62, .27 * Math.sqrt(bodyRadius(jupiter) / radius)));
+        const orbitColor = orbitColors.get(name) || bodyColor.slice(0, 3);
+        attach(orbit, orbitNode, name + " orbit", distance * 2, [...orbitColor, opacity]);
+        const base = scene.RenderNodes.BaseTransforms[engine.GetRenderNode(orbit)];
+        base.OrbitDialHalfWidth = jupiterDialHalfWidth * (radius / distance) / jupiterBodyToOrbit;
+        base.OrbitBodyRadius = radius / (distance * 2);
+        base.OrbitWaveFrequency = body.type === "moon" ? 1000 : 1;
+      }
       const image = body.image_color || (name === "Io" || name === "Ganymede" ? null : name.toLowerCase() + "_color.png");
-      attach(entity, sphereNode, name, radius, diffuse.get(name) || [.72, .77, .83, 1], image);
+      attach(entity, sphereNode, name, radius, bodyColor, image);
       if(body.image_light) attachSecondaryTexture(entity, body.image_light);
       if(body.image_cloud_color && body.image_cloud_alpha) {
         clouds = engine.CreateEntity(name + " clouds");
@@ -144,9 +193,57 @@ const solarSystem = (() => {
       if(!parent) throw new Error("Unknown parent: " + body.parent);
       engine.SetParent(bodies.get(name).Orbit, parent.Center);
     }
+    const firstFleetEntity = engine.Entities.Entities.length;
     const fleet = galaxyShip.createFleet(engine);
+    const fleetNodes = new Set(engine.Entities.Entities.slice(firstFleetEntity)
+      .map(entity => entity.RenderNode).filter(id => id !== EID_INVALID));
+    const chaseByNode = new Int8Array(scene.RenderNodes.size()).fill(-1);
+    fleet.Chases.forEach((chase, index) => {
+      for(const ship of chase.Combatants)
+        for(const part of ship.Parts) {
+          chaseByNode[part.Node] = chaseByNode[part.Exhaust] = index;
+          for(const shot of part.Shots) {
+            chaseByNode[shot.Node] = index;
+            if(shot.Trail) chaseByNode[shot.Trail.Node] = index;
+          }
+        }
+    });
+    const planets = entries.filter(([, body]) => body.type === "planet");
+    const fleetExtent = 18;
+    const earthDiameter = definition.Earth.diameter * kilometersToScene;
+    // The original shotgun span calibrates fleet paths and speeds in world space.
+    const originalModuleSpan = .01554;
+    const moduleScale = earthDiameter * .01 / originalModuleSpan;
+    const standardModuleSpan = originalModuleSpan * galaxyShip.hullScale / galaxyShip.shipScale;
+    const fleetHosts = entries.filter(([name, body]) => body.type === "planet" || name === "Io");
+    const fleetLocations = fleetHosts.flatMap(([name, body]) => {
+      const moon = body.type === "moon";
+      const nearestOrbit = (moon ? body.distance_from_sun : Math.min(...planets.filter(([other]) => other !== name)
+        .map(([, other]) => Math.abs(other.distance_from_sun - body.distance_from_sun)))) * distanceScale;
+      const scale = Math.min(moduleScale * (moon ? .25 : 1), nearestOrbit * .4 / fleetExtent);
+      const node = engine.GetRenderNode(bodies.get(name).Body);
+      const phase = Math.random() * turn;
+      const gasGiant = body.subtype === "gas_giant";
+      const groupCount = gasGiant ? 4 : moon ? 2 : 1;
+      const chaseLocations = gasGiant || body.subtype === "ice_giant" ? [0, groupCount - 1] : [0];
+      const planetRadius = scene.RenderNodes.BaseTransforms[node].NodeSize[0];
+      // Allow for the fleet's vertical flight paths and hulls above each pole.
+      const clearance = gasGiant || moon ? planetRadius * 1.05 + 3.5 * scale : 0;
+      return Array.from({length: groupCount}, (_, index) => ({
+        IncludesNode: id => chaseByNode[id] < 0 || chaseLocations[chaseByNode[id]] === index,
+        Node: node, Scale: scale, Radius: fleetExtent * scale,
+        ShipSpan: standardModuleSpan * scale * 4,
+        HeightOffset: index % 2 === 0 ? clearance : -clearance,
+        SideOffset: gasGiant ? (index < 2 ? -9 : 9) * scale : 0,
+        HostRange: planetRadius * (detailFarRadii - (detailFarRadii - detailNearRadii) * index / groupCount),
+        Center: [0, 0, 0],
+        Rotation: quat.setAxisAngle(quat.create(), [0, 1, 0], phase + index * turn / groupCount),
+        Model: new Float64Array(16),
+      }));
+    });
+    updateCelestial(0);
     engine.UpdateTransforms();
-    return {Engine: engine, Bodies: bodies, Fleet: fleet, Clouds: clouds};
+    return {Engine: engine, Bodies: bodies, Fleet: fleet, FleetNodes: fleetNodes, ChaseByNode: chaseByNode, FleetLocations: fleetLocations, PlanetFacts: planets, Clouds: clouds, UpdateCelestial: updateCelestial};
   }
 
   function createCameraControls(canvas, world, view) {
@@ -169,15 +266,28 @@ const solarSystem = (() => {
     const mode = document.createElement("button");
     mode.type = "button";
     panel.append(mode);
+    const timeRate = document.createElement("button");
+    timeRate.type = "button";
+    timeRate.textContent = " Time 1×";
+    timeRate.title = "Click to reset to 1x. Hold + or - to change speed.";
+    panel.append(timeRate);
+    let timeScale = 1;
     canvas.after(panel);
 
     const overviewFront = n3.normalize(n3.create(), [.45, -.05, .125]);
     const front = n3.copy(n3.create(), overviewFront), right = n3.create(), up = n3.create();
-    const position = n3.scale(n3.create(), front, -20), origin = n3.create(), toTarget = n3.create();
+    const position = n3.scale(new Float64Array(3), front, -20), origin = n3.create(), toTarget = n3.create();
     const worldUp = [0, 1, 0];
     const distances = new Map();
     const movementKeys = new Set(["KeyW", "KeyS", "KeyA", "KeyD", "Space", "KeyQ", "KeyC", "KeyZ"]);
     const held = new Set();
+    const heldTimeKeys = new Map();
+    timeRate.addEventListener("click", () => {
+      heldTimeKeys.clear();
+      timeScale = 1;
+      timeRate.textContent = " Time 1x";
+      timeRate.blur();
+    });
     let tracking = true, fast = false, selectedPlanet = planets[0];
     function updateMode() {
       mode.textContent = tracking ? "Orbit" : "Free";
@@ -204,8 +314,8 @@ const solarSystem = (() => {
       target = targets.get(name);
       if(planets.includes(name)) selectedPlanet = name;
       const radius = target === null ? 0 : nodes.BaseTransforms[target].NodeSize[0];
-      minimum = Math.max(.001, radius * 2.2);
-      distance = distances.get(name) ?? (target === null ? 20 : Math.max(.01, radius * 6));
+      minimum = target === null ? .01 : radius * 2.2;
+      distance = distances.get(name) ?? (target === null ? 20 : radius * 6);
       if(target === null) n3.copy(front, overviewFront);
       else if(planets.includes(name)) {
         const sun = targets.get("Sun");
@@ -251,6 +361,12 @@ const solarSystem = (() => {
         event.preventDefault();
         return;
       }
+      const faster = event.code === "NumpadAdd" || event.key === "+";
+      if(faster || event.code === "NumpadSubtract" || event.key === "-") {
+        event.preventDefault();
+        heldTimeKeys.set(event.code, faster ? 1 : -1);
+        return;
+      }
       if(event.repeat) return;
       if(event.code === "KeyT") {
         event.preventDefault();
@@ -272,20 +388,23 @@ const solarSystem = (() => {
     });
     window.addEventListener("keyup", event => {
       held.delete(event.code);
+      heldTimeKeys.delete(event.code);
       fast = event.shiftKey;
     });
     window.addEventListener("blur", () => {
       held.clear();
+      heldTimeKeys.clear();
       fast = false;
     });
 
-    return function updateView(duration) {
+    function updateView(duration) {
       const step = Math.max(minimum, distance * .25) * duration * (fast ? 10 : 1);
+      const planarStep = step * .5;
       const forward = Number(held.has("KeyW")) - Number(held.has("KeyS"));
       const sideways = Number(held.has("KeyD")) - Number(held.has("KeyA"));
       const vertical = Number(held.has("Space") || held.has("KeyQ")) - Number(held.has("KeyC") || held.has("KeyZ"));
-      n3.scaleAndAdd(position, position, front, step * forward);
-      n3.scaleAndAdd(position, position, right, step * sideways);
+      n3.scaleAndAdd(position, position, front, planarStep * forward);
+      n3.scaleAndAdd(position, position, right, planarStep * sideways);
       n3.scaleAndAdd(position, position, worldUp, step * vertical);
       n3.subtract(toTarget, targetCenter(), position);
       distance = n3.length(toTarget);
@@ -298,7 +417,154 @@ const solarSystem = (() => {
         right[2], up[2], -front[2], 0,
         -n3.dot(position, right), -n3.dot(position, up), n3.dot(position, front), 1,
       ]);
-      return Math.max(.0001, Math.min(.1, distance * .005));
+      return Math.max(1e-8, Math.min(.1, distance * .005));
+    }
+    function updateTimeScale(duration) {
+      if(duration > 0 && heldTimeKeys.size) {
+        const directions = [...heldTimeKeys.values()];
+        const direction = Number(directions.includes(1)) - Number(directions.includes(-1));
+        const next = timeScale * Math.pow(1.0625, direction * duration);
+        if(next > 0 && Number.isFinite(next * duration)) timeScale = next;
+        timeRate.textContent = " Time " + Number(timeScale.toPrecision(3)) + "x";
+      }
+      return timeScale;
+    }
+    return {updateView, updateTimeScale, get target() { return target; }};
+  }
+
+  function createPlanetReadouts(canvas, world, nodes) {
+    const overlay = document.createElement("canvas");
+    const context = overlay.getContext("2d");
+    if(!context) return () => {};
+    overlay.className = canvas.className;
+    overlay.style.opacity = "1";
+    overlay.setAttribute("aria-hidden", "true");
+    canvas.after(overlay);
+    let mouseX = -Infinity, mouseY = -Infinity;
+    window.addEventListener("pointermove", event => {
+      if(event.pointerType !== "mouse") return;
+      mouseX = event.clientX;
+      mouseY = event.clientY;
+    }, {passive: true});
+    document.documentElement.addEventListener("pointerleave", () => {
+      mouseX = mouseY = -Infinity;
+    });
+
+    const font = new Image();
+    const glyphWidth = 9, glyphHeight = 16;
+    const leftFields = [
+      ["Diameter", "diameter", " km"], ["Mass", "mass", " E24 kg"],
+      ["Density", "density", " kg/m3"], ["Gravity", "gravity", " m/s2"],
+      ["Escape", "escape_velocity", " km/s"], ["Rotation", "rotation_period", " h"],
+      ["Day", "length_of_day", " h"], ["Mean temp", "mean_temperature", " °C"],
+      ["Pressure", "surface_pressure", " bar"],
+    ];
+    const rightFields = [
+      ["Sun dist", "distance_from_sun", " Mkm"], ["Perihelion", "perihelion", " Mkm"],
+      ["Aphelion", "aphelion", " Mkm"], ["Year", "orbital_period", " d"],
+      ["Orbit speed", "orbital_velocity", " km/s"], ["Inclination", "orbital_inclination", "°"],
+      ["Eccentricity", "orbital_eccentricity", ""], ["Axial tilt", "obliquity_to_orbit", "°"],
+      ["Moons", "number_of_moons", ""], ["Rings", "ring_system", ""],
+      ["Mag field", "global_magnetic_field", ""],
+    ];
+    const makeRows = (body, fields) => fields.flatMap(([label, key, unit]) => {
+      const value = body[key];
+      if(value == null) return [];
+      const text = typeof value === "number" ? value + unit : typeof value === "boolean" ? (value ? "Yes" : "No") : value === "unknown" ? "Unknown" : String(value);
+      return [label + " " + text];
+    });
+    function makePanel(rows) {
+      const panel = document.createElement("canvas");
+      panel.width = Math.max(...rows.map(row => row.length)) * glyphWidth + 12;
+      panel.height = rows.length * glyphHeight + 8;
+      const pixels = panel.getContext("2d");
+      rows.forEach((row, y) => {
+        for(let x = 0; x < row.length; ++x) {
+          const code = row[x] === "°" ? 248 : row.charCodeAt(x);
+          pixels.drawImage(font, code % 32 * glyphWidth, (code >> 5) * glyphHeight,
+            glyphWidth, glyphHeight, 6 + x * glyphWidth, 4 + y * glyphHeight, glyphWidth, glyphHeight);
+        }
+      });
+      return panel;
+    }
+
+    const bodies = Array.from(world.Bodies.values(), body => {
+      const node = world.Engine.GetRenderNode(body.Body);
+      return {node, radius: nodes.BaseTransforms[node].NodeSize[0]};
+    });
+    const planets = [];
+    font.onload = () => {
+      for(const [name, body] of world.PlanetFacts) {
+        const node = world.Engine.GetRenderNode(world.Bodies.get(name).Body);
+        planets.push({node, radius: nodes.BaseTransforms[node].NodeSize[0],
+          title: makePanel([name]),
+          left: makePanel(makeRows(body, leftFields)),
+          right: makePanel(makeRows(body, rightFields))});
+      }
+    };
+    font.src = "data:image/png;base64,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";
+
+    return (view, projection, near, width, height, target) => {
+      if(overlay.width !== width || overlay.height !== height) {
+        overlay.width = width;
+        overlay.height = height;
+      }
+      context.clearRect(0, 0, width, height);
+      const cameraX = -(view[0] * view[12] + view[1] * view[13] + view[2] * view[14]);
+      const cameraY = -(view[4] * view[12] + view[5] * view[13] + view[6] * view[14]);
+      const cameraZ = -(view[8] * view[12] + view[9] * view[13] + view[10] * view[14]);
+      const projected = [];
+      for(const planet of planets) {
+        const model = nodes.Transforms[planet.node].Model;
+        const x = model[12], y = model[13], z = model[14];
+        const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
+        if(depth <= Math.max(near, planet.radius) || depth >= 220) continue;
+        const screenX = width * (.5 + .5 * projection[0] * (view[0] * x + view[4] * y + view[8] * z + view[12]) / depth);
+        const screenY = height * (.5 - .5 * projection[5] * (view[1] * x + view[5] * y + view[9] * z + view[13]) / depth);
+        const radius = height * .5 * projection[5] * planet.radius / Math.sqrt(depth * depth - planet.radius * planet.radius);
+        if(screenX < 0 || screenX >= width || screenY < 0 || screenY >= height) continue;
+        const dx = x - cameraX, dy = y - cameraY, dz = z - cameraZ;
+        const distance = Math.hypot(dx, dy, dz);
+        const rayX = dx / distance, rayY = dy / distance, rayZ = dz / distance;
+        const hidden = bodies.some(body => {
+          if(body.node === planet.node || body.radius <= planet.radius) return false;
+          const blocker = nodes.Transforms[body.node].Model;
+          const bx = blocker[12] - cameraX, by = blocker[13] - cameraY, bz = blocker[14] - cameraZ;
+          const along = bx * rayX + by * rayY + bz * rayZ;
+          if(along <= 0 || along >= distance - planet.radius) return false;
+          const clearance = body.radius - planet.radius;
+          return (bx - along * rayX) ** 2 + (by - along * rayY) ** 2 + (bz - along * rayZ) ** 2 < clearance ** 2;
+        });
+        if(!hidden) projected.push({planet, screenX, screenY, radius, distance});
+      }
+
+      function draw(panel, x, y) {
+        context.drawImage(panel, Math.round(x), Math.round(y));
+      }
+      let hovered = null;
+      for(const entry of projected) {
+        const hitRadius = Math.max(6, entry.radius);
+        if(Math.hypot(mouseX - entry.screenX, mouseY - entry.screenY) <= hitRadius
+          && (!hovered || entry.distance < hovered.distance)) hovered = entry;
+      }
+      const factsNode = hovered ? hovered.planet.node : target;
+      projected.sort((a, b) => a.radius - b.radius);
+      for(const {planet, screenX, screenY, radius, distance} of projected) {
+        const gap = Math.max(5, radius) + 8;
+        draw(planet.title, screenX - planet.title.width / 2, screenY - gap - planet.title.height);
+        if(planet.node !== factsNode) continue;
+        const left = screenX - gap - planet.left.width;
+        const right = screenX + gap;
+
+        // Fade both columns between 15 and 30 planet radii from the center.
+        const distanceFade = Math.max(0, Math.min(1, (detailFarRadii - distance / planet.radius) / (detailFarRadii - detailNearRadii)));
+        const opacity = hovered ? 1 : distanceFade * distanceFade * (3 - 2 * distanceFade);
+        if(opacity === 0) continue;
+        context.globalAlpha = opacity;
+        draw(planet.left, left, screenY - planet.left.height / 2);
+        draw(planet.right, right, screenY - planet.right.height / 2);
+        context.globalAlpha = 1;
+      }
     };
   }
 
@@ -313,36 +579,120 @@ const solarSystem = (() => {
       return handle;
     }
     const lightCapacity = Math.min(48, Math.floor((gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) - 10) / 2));
-    const lightRange = 10 * galaxyShip.moduleScale;
+    const lightRange = 10 * galaxyShip.shipScale;
+    const nozzleY = -1.1;
+    const orbitPrecision = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)?.precision ? "highp" : "mediump";
+    // Expand around the projected axis so the strip keeps a round tip even end-on.
+    const plumeVertex = `
+      vec4 expandPlume(vec4 tail, vec4 axis, inout vec2 corner, inout float along, float radius, vec2 viewport) {
+        vec4 head = tail + axis;
+        vec4 nearest = tail.w < head.w ? tail : head;
+        vec2 direction = (axis.xy * tail.w - tail.xy * axis.w) * viewport;
+        float span = length(direction);
+        direction = span > 0.0 ? direction / span : vec2(0.0, 1.0);
+        vec2 across = vec2(-direction.y, direction.x);
+        const float minPixelRadius = ${(2.2 * galaxyShip.modelSizeFactor).toFixed(2)};
+        float nearWidth = max(radius, minPixelRadius * abs(nearest.w));
+        float sideView = smoothstep(0.0, 1.0, span / max(1e-20, 4.0 * abs(nearest.w) * nearWidth));
+        vec4 center = mix(nearest, tail + along * axis, sideView);
+        float fullWidth = max(radius, minPixelRadius * abs(center.w));
+        along = mix(1.0, along, sideView);
+        corner *= mix(0.16, 1.0, along);
+        center.xy += (corner.x * across + corner.y * direction) * (2.0 * fullWidth) / viewport;
+        return center;
+      }
+    `;
+    const plumeFragment = `
+      vec4 shadePlume(vec3 tint, vec3 hot, vec2 corner, float along) {
+        float radius = length(corner) / mix(0.16, 1.0, along);
+        float core = 1.0 - smoothstep(0.12, 0.60, radius);
+        float halo = pow(max(0.0, 1.0 - radius), 1.25);
+        float heat = smoothstep(0.0, 1.0, along);
+        return vec4(mix(tint, hot, core * heat * heat),
+          mix(0.18, 1.0, smoothstep(0.0, 0.75, along)) * (core + (1.0 - core) * halo));
+      }
+    `;
     const program = gl.createProgram();
     gl.attachShader(program, shader(gl.VERTEX_SHADER, `
       attribute vec3 position, normal;
       attribute vec2 texCoord;
       uniform mat4 modelView;
+      uniform float hullScale;
+      uniform float exhaustScale;
       uniform mat4 orbitModel;
+      uniform highp float orbitDialHalfWidth;
+      uniform ${orbitPrecision} float orbitBodyRadius;
       uniform mediump int effect;
       uniform mediump float time;
       varying mediump vec3 viewNormal;
+      varying mediump vec3 hullToEye;
       varying mediump vec3 hullOffset;
+      varying mediump vec3 toExhaust;
       varying mediump float life;
       uniform mat4 mvp;
+      uniform vec2 linkViewport;
       varying vec3 surfaceNormal;
-      varying mediump vec3 orbitPosition;
+      varying ${orbitPrecision} vec3 orbitPosition;
+      varying ${orbitPrecision} vec2 orbitBodyOffset;
       varying vec2 uv;
+      varying mediump float plumeAlong;
+      ${plumeVertex}
       void main() {
         vec3 vertex = position;
+        uv = texCoord;
+        orbitBodyOffset = vec2(0.0);
+        if(effect == 7) {
+          if(texCoord.y >= 2.0) {
+            vertex.z = (texCoord.y - 2.5) * 1.57079633 * orbitDialHalfWidth;
+          } else {
+            // Keep the outer edge on the orbit and make the band one body diameter wide.
+            vertex.xz = normalize(vertex.xz) * (0.5 - texCoord.y * 2.0 * orbitBodyRadius);
+            orbitBodyOffset = vertex.xz - vec2(0.5, 0.0);
+          }
+        }
         life = fract(time * (0.7 + texCoord.y * 0.6) + texCoord.x);
         if(effect == 2) {
           vertex.xz *= 1.0 + life * 3.5;
           vertex.y -= life * (2.5 + texCoord.y);
         }
         gl_Position = mvp * vec4(vertex, 1.0);
+        plumeAlong = 0.0;
+        if(effect == 9) {
+          plumeAlong = 0.5 * position.y;
+          float radius = 0.22 * length(vec3(mvp[0].x, mvp[1].x, mvp[2].x)) * linkViewport.x * 0.5;
+          gl_Position = expandPlume(mvp[3], 2.0 * mvp[1], uv, plumeAlong, radius, linkViewport);
+        }
+        if(effect == 7 && texCoord.y >= 2.0) {
+          vec4 center = mvp * vec4(vertex.xy, 0.0, 1.0);
+          vec2 direction = (mvp[0].xy * center.w - center.xy * mvp[0].w) * linkViewport;
+          float directionLength = length(direction);
+          if(center.w > 0.0 && gl_Position.w > 0.0 && directionLength > 0.0) {
+            vec2 across = vec2(-direction.y, direction.x) / directionLength;
+            vec2 offsetPixels = (gl_Position.xy / gl_Position.w - center.xy / center.w) * linkViewport * 0.5;
+            float signedWidth = dot(offsetPixels, across);
+            // Keep the soft-edged link at least three pixels wide.
+            if(abs(signedWidth) < 1.5) {
+              float side = signedWidth == 0.0 ? sign(texCoord.y - 2.5) : sign(signedWidth);
+              gl_Position.xy = (center.xy / center.w + side * 3.0 * across / linkViewport) * center.w;
+              gl_Position.zw = center.zw;
+            }
+          }
+        }
         gl_PointSize = clamp((22.0 - 10.0 * life) / max(1.0, gl_Position.w), 1.4, 5.4);
         viewNormal = normalize(mat3(modelView) * normal);
-        hullOffset = mat3(modelView) * vertex;
+        // Keep the interpolated eye vector in mediump range for planet-local meshes.
+        hullToEye = effect == 1 || effect == 8
+          ? -(modelView * vec4(vertex, 1.0)).xyz / max(length(modelView[3].xyz), 1e-12)
+          : vec3(0.0, 0.0, 1.0);
+        hullOffset = effect == 1 ? (mat3(modelView) * vertex) / hullScale : vec3(0.0);
+        // In units of the spill radius, relative to the luminous gas just aft of the nozzle.
+        toExhaust = vec3(2.0);
+        if(effect == 1 && exhaustScale > 0.0) {
+          vec3 delta = vec3(0.0, ${nozzleY} - 0.38, 0.0) - vertex / exhaustScale;
+          toExhaust = mat3(modelView) * delta / (1.85 * length(modelView[1].xyz));
+        }
         surfaceNormal = normal;
-        orbitPosition = effect == 7 ? (orbitModel * vec4(vertex, 1.0)).xyz : vec3(0.0);
-        uv = texCoord;
+        orbitPosition = effect == 7 ? (mat3(orbitModel) * position) : vec3(0.0);
       }
     `));
     gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `
@@ -352,35 +702,59 @@ const solarSystem = (() => {
       uniform sampler2D secondary;
       uniform bool secondaryReady;
       uniform vec3 sunDirection;
+      uniform float cannonballPulse;
+      const float sunlightIntensity = 2.0;
       uniform bool textured;
       uniform vec4 shotPosition[${lightCapacity}];
       uniform vec3 shotColor[${lightCapacity}];
-      uniform vec3 pilotGlow;
       uniform float orbitDiameter;
+      uniform ${orbitPrecision} float orbitWaveFrequency;
+      uniform ${orbitPrecision} float orbitBodyRadius;
       uniform mediump float time;
       uniform mediump int effect;
       varying mediump vec3 viewNormal;
+      varying mediump vec3 hullToEye;
       varying mediump vec3 hullOffset;
+      varying mediump vec3 toExhaust;
       varying mediump float life;
       varying vec3 surfaceNormal;
-      varying mediump vec3 orbitPosition;
+      varying ${orbitPrecision} vec3 orbitPosition;
+      varying ${orbitPrecision} vec2 orbitBodyOffset;
       varying vec2 uv;
+      varying mediump float plumeAlong;
+      ${plumeFragment}
+      vec3 preserveHighlightColor(vec3 lit) {
+        return lit / max(1.0, max(lit.r, max(lit.g, lit.b)));
+      }
+
       vec3 shadeHull(vec3 texel, vec3 normal) {
         vec3 illumination = vec3(0.0);
-        float count = 0.0, inRange = 0.0;
         for(int i = 0; i < ${lightCapacity}; ++i) {
           float inverseRangeSquared = shotPosition[i].w;
           if(inverseRangeSquared == 0.0) break;
-          count += 1.0;
           vec3 delta = shotPosition[i].xyz - hullOffset;
           float attenuation = 1.0 - dot(delta, delta) * inverseRangeSquared;
           if(attenuation < 0.0) continue;
-          inRange += 1.0;
           if(dot(delta, normal) > 0.0) illumination += texel * shotColor[i] * attenuation;
         }
-        illumination += texel * (0.1 * inRange / max(1.0, count));
-        vec3 light = sunDirection;
-        return clamp(texel * (0.2 + max(0.0, dot(normal, light))) + clamp(illumination, 0.0, 1.0), 0.0, 1.0);
+        float incidence = max(0.0, dot(normal, sunDirection));
+        float peak = max(texel.r, max(texel.g, texel.b));
+        vec3 hull = min(vec3(1.0), texel * (0.06 + sunlightIntensity * incidence));
+        hull = mix(hull, vec3(1.0), 0.64 * peak * incidence * incidence * incidence);
+        vec3 eye = normalize(hullToEye);
+        float alignment = clamp(dot(reflect(-sunDirection, normal), eye), 0.0, 1.0);
+        float glint = incidence * pow(alignment, 18.0) * step(0.0, dot(normal, eye));
+        hull = mix(hull, vec3(1.0), glint);
+        float distanceSquared = dot(toExhaust, toExhaust);
+        if(distanceSquared < 1.0) {
+          float distanceToJet = sqrt(distanceSquared);
+          // A finite flame mouth also lights grazing faces around the nozzle lip.
+          float facing = clamp((dot(normal, toExhaust) + 0.28) / (distanceToJet + 0.28), 0.0, 1.0);
+          float falloff = 1.0 - distanceSquared;
+          vec3 reflection = vec3(0.48) + 0.52 * texel;
+          illumination += vec3(1.0, 0.26, 0.07) * reflection * facing * falloff * falloff;
+        }
+        return clamp(hull + clamp(illumination, 0.0, 1.0), 0.0, 1.0);
       }
 
       float lightningFilament(vec2 point, float phase) {
@@ -403,19 +777,23 @@ const solarSystem = (() => {
       }
 
       vec4 shadeOrbit() {
-        float markDistance = abs(fract(uv.x * 4.0 + 0.5) - 0.5);
-        bool mark = markDistance < 0.001;
-        float wave = max(0.0, sin(length(orbitPosition) * 1200.0 + time * 10.0));
-        vec2 scaledUV = uv * orbitDiameter;
-        float phase = distance(scaledUV, vec2(orbitDiameter * 0.5)) - time * (0.005 / orbitDiameter);
-        float grain = max(0.0, sin(phase * 314.159));
-        vec3 rgb = color.rgb * 2.0;
-        float alpha = color.a * wave * (1.0 - abs(uv.y - 0.5) * 2.0);
-        if(mark) {
-          rgb += color.brg * wave * 2.0 + color.gbr * grain;
-          alpha = max(color.a * wave * 4.0, 0.25);
+        bool link = uv.y >= 2.0;
+        // SSiege psOrbit: world-space wave drives alpha, scaled UV wave drives RGB.
+        ${orbitPrecision} float radialPhase = link ? uv.x * 31.41593 - time * 4.0 : (length(orbitPosition) * 1200.0) * orbitWaveFrequency + time * 10.0;
+        float diffuseFactor = max(0.0, sin(radialPhase));
+        ${orbitPrecision} float waveDiameter = orbitDiameter * orbitWaveFrequency;
+        ${orbitPrecision} vec2 scaledUV = uv * waveDiameter;
+        ${orbitPrecision} float uvPhase = link ? uv.x * 18.84956 - time * 2.0 : (distance(scaledUV, vec2(waveDiameter * 0.5))
+          - time * (0.005 / waveDiameter)) * 3.14159 * 100.0;
+        float randFactor = max(0.0, sin(uvPhase));
+        vec3 rgb = clamp(clamp(color.rgb * 2.0, 0.0, 1.0) * (1.0 + randFactor), 0.0, 1.0);
+        if(link) {
+          float across = 1.0 - smoothstep(0.2, 0.5, abs(uv.y - 2.5));
+          return vec4(rgb, min(.60, color.a * 1.6) * across * mix(0.65, 1.0, diffuseFactor));
         }
-        return vec4(clamp(clamp(rgb, 0.0, 1.0) * (1.0 + grain), 0.0, 1.0), min(1.0, alpha));
+        float clearance = smoothstep(orbitBodyRadius, orbitBodyRadius * 1.6, length(orbitBodyOffset));
+        float edge = 1.0 - abs(uv.y - 0.5) * 2.0;
+        return vec4(rgb, color.a * diffuseFactor * edge * clearance);
       }
 
       vec4 shadeShotTrail() {
@@ -436,11 +814,33 @@ const solarSystem = (() => {
           return;
         }
         if(effect == 1) {
-          gl_FragColor = vec4(shadeHull(texture2D(albedo, uv).rgb, normalize(viewNormal)), 1.0);
+          // The reflected view basis projects outward-facing triangles clockwise.
+          vec3 normal = normalize(gl_FrontFacing ? -viewNormal : viewNormal);
+          vec3 hull = shadeHull(texture2D(albedo, uv).rgb, normal);
+
+          gl_FragColor = vec4(min(hull, vec3(1.0)), 1.0);
           return;
         }
         if(effect == 7) {
           gl_FragColor = shadeOrbit();
+          return;
+        }
+        if(effect == 9) {
+          gl_FragColor = shadePlume(color.rgb, mix(color.rgb, vec3(1.0), 0.80), uv, plumeAlong);
+          return;
+        }
+        if(effect == 8) {
+          vec3 normal = normalize(viewNormal);
+          float facing = dot(normal, normalize(hullToEye));
+          if(facing <= 0.0) discard;
+          float incidence = max(0.0, dot(normal, sunDirection));
+          // Chord length through a hollow sphere with inner radius 0.92.
+          float outer = clamp(facing, 0.0, 1.0);
+          float inner = sqrt(max(0.0, outer * outer - (1.0 - 0.92 * 0.92)));
+          float shell = (outer - inner) * smoothstep(0.0, 0.12, outer);
+          float core = outer * outer * outer;
+          float glow = core * (0.82 + 0.12 * cannonballPulse) + shell * (0.35 + 0.20 * incidence);
+          gl_FragColor = vec4(color.rgb, min(1.0, glow));
           return;
         }
         if(effect >= 4) {
@@ -450,20 +850,20 @@ const solarSystem = (() => {
             return;
           }
           float incidence = dot(normalize(viewNormal), sunDirection);
-          float illumination = max(0.025, incidence);
+          vec3 litDay = preserveHighlightColor(day * max(0.025, sunlightIntensity * incidence));
           vec3 extra = texture2D(secondary, uv).rgb;
           if(effect == 5) {
             float opacity = textured && secondaryReady ? 1.0 - extra.r : 0.0;
-            gl_FragColor = vec4(day * illumination, opacity);
+            gl_FragColor = vec4(litDay, opacity);
           }
           else {
             float night = 1.0 - smoothstep(-0.1, 0.05, incidence);
-            gl_FragColor = vec4(day * illumination + (secondaryReady ? extra * night : vec3(0.0)), 1.0);
+            gl_FragColor = vec4(litDay + (secondaryReady ? extra * night : vec3(0.0)), 1.0);
           }
           return;
         }
         float shade = 0.65 + 0.35 * max(0.0, dot(normalize(surfaceNormal), vec3(0.3, 0.7, -0.6)));
-        gl_FragColor = textured ? vec4(texture2D(albedo, uv).rgb * mix(vec3(1.0), color.rgb, 0.25) * shade + pilotGlow, 1.0) : color;
+        gl_FragColor = textured ? vec4(texture2D(albedo, uv).rgb * mix(vec3(1.0), color.rgb, 0.25) * shade, 1.0) : color;
       }
     `));
     gl.linkProgram(program);
@@ -471,6 +871,7 @@ const solarSystem = (() => {
     gl.useProgram(program);
     const locations = ["position", "normal", "texCoord"].map(name => gl.getAttribLocation(program, name));
     const mvpLocation = gl.getUniformLocation(program, "mvp");
+    const linkViewportLocation = gl.getUniformLocation(program, "linkViewport");
     const secondaryReadyLocation = gl.getUniformLocation(program, "secondaryReady");
     const sunDirectionLocation = gl.getUniformLocation(program, "sunDirection");
     gl.uniform1i(gl.getUniformLocation(program, "secondary"), 1);
@@ -480,26 +881,42 @@ const solarSystem = (() => {
     const shotPositionLocation = gl.getUniformLocation(program, "shotPosition[0]");
     const shotColorLocation = gl.getUniformLocation(program, "shotColor[0]");
     const nearbyPositions = new Float32Array(lightCapacity * 4), nearbyColors = new Float32Array(lightCapacity * 3);
-    const shotLights = [
-      ...world.Fleet.Ships.map((entity, i) => ({Entity: entity, Color: i === 0 ? [1, .533, 1] : [.533, .533, 1]})),
-      ...world.Fleet.Traffic.map(ship => ({Entity: ship.Entity, Color: [.533, .533, 1]})),
-      ...world.Fleet.PursuerShots.flatMap(shot => [
-        ...shot.Rays.map(ray => ({Node: ray.Node, Position: ray.Position, Color: [1, .1, 0]})),
-        ...shot.Bullets.map(bullet => ({Node: bullet.Node, Position: bullet.Position, Color: [.5, .5, .5]})),
-      ]),
-      ...world.Fleet.EscapeShots.flatMap(weapon =>
-        weapon.Shots.map(shot => ({Node: shot.Node, Color: [1, 1, 1]}))),
-    ];
-    const orbitModelLocation = gl.getUniformLocation(program, "orbitModel");
-    const orbitDiameterLocation = gl.getUniformLocation(program, "orbitDiameter");
-    const modelViewLocation = gl.getUniformLocation(program, "modelView");
-    const effectLocation = gl.getUniformLocation(program, "effect");
-    const timeLocation = gl.getUniformLocation(program, "time");
-    const colorLocation = gl.getUniformLocation(program, "color");
-    const texturedLocation = gl.getUniformLocation(program, "textured");
-    const pilotGlowLocation = gl.getUniformLocation(program, "pilotGlow");
     const {Engine: engine} = world;
     const {Graphics: graphics, RenderNodes: nodes} = engine.Scene;
+    const shotLights = world.Fleet.Shots.map(shot => ({
+      Shot: shot, Color: graphics.Skins.Elements[nodes.RenderNodes[shot.Node].Skin].Material.Color.Diffuse,
+    }));
+    const activeShotLights = [];
+    const orbitModelLocation = gl.getUniformLocation(program, "orbitModel");
+    const orbitDiameterLocation = gl.getUniformLocation(program, "orbitDiameter");
+    const orbitWaveFrequencyLocation = gl.getUniformLocation(program, "orbitWaveFrequency");
+    const orbitDialHalfWidthLocation = gl.getUniformLocation(program, "orbitDialHalfWidth");
+    const orbitBodyRadiusLocation = gl.getUniformLocation(program, "orbitBodyRadius");
+    const modelViewLocation = gl.getUniformLocation(program, "modelView");
+    const hullScaleLocation = gl.getUniformLocation(program, "hullScale");
+    const exhaustScaleLocation = gl.getUniformLocation(program, "exhaustScale");
+    const effectLocation = gl.getUniformLocation(program, "effect");
+    const timeLocation = gl.getUniformLocation(program, "time");
+    const cannonballPulseLocation = gl.getUniformLocation(program, "cannonballPulse");
+    const colorLocation = gl.getUniformLocation(program, "color");
+    const texturedLocation = gl.getUniformLocation(program, "textured");
+    const exhaustByModule = new Map();
+    const fleetMeshRadii = new Map();
+    for(const {RenderNode: id, Parent} of engine.Entities.Entities) {
+      if(!world.FleetNodes.has(id)) continue;
+      const index = nodes.RenderNodes[id].Mesh;
+      const mesh = graphics.Meshes.Elements[index];
+      if(mesh.Desc.Type === "Point") {
+        exhaustByModule.set(engine.GetRenderNode(Parent), id);
+        continue;
+      }
+      if(fleetMeshRadii.has(index)) continue;
+      const positions = graphics.Buffers.Elements[mesh.GeometryBuffers[1]].Data;
+      let radiusSquared = 0;
+      for(let i = 0; i < positions.length; i += 3)
+        radiusSquared = Math.max(radiusSquared, positions[i] ** 2 + positions[i + 1] ** 2 + positions[i + 2] ** 2);
+      fleetMeshRadii.set(index, Math.sqrt(radiusSquared));
+    }
     const buffers = graphics.Buffers.Elements.map(({Desc, Data}) => {
       const target = Desc.Usage === "Index" ? gl.ELEMENT_ARRAY_BUFFER : gl.ARRAY_BUFFER;
       const buffer = gl.createBuffer();
@@ -667,7 +1084,8 @@ const solarSystem = (() => {
 
     function drawSky(seconds) {
       gl.useProgram(starProgram);
-      gl.uniformMatrix4fv(skyView, false, view);
+      uniformMatrix.set(view);
+      gl.uniformMatrix4fv(skyView, false, uniformMatrix);
       gl.uniformMatrix4fv(skyProjection, false, projection);
       gl.uniform1f(skyTime, seconds % 1024);
       gl.activeTexture(gl.TEXTURE0);
@@ -684,7 +1102,109 @@ const solarSystem = (() => {
       gl.useProgram(program);
     }
 
-    const projection = m4.create(), view = m4.create(), model = m4.create(), mvp = m4.create();
+    const projection = m4.create(), view = new Float64Array(16), model = new Float64Array(16), mvp = m4.create();
+    const fleetModel = new Float64Array(16), uniformMatrix = new Float32Array(16);
+    const exhaustProgram = gl.createProgram();
+    gl.attachShader(exhaustProgram, shader(gl.VERTEX_SHADER, `
+      attribute vec3 corner;
+      attribute vec4 nozzle;
+      attribute vec3 jetAxis;
+      uniform mat4 projection;
+      uniform vec2 viewport;
+      varying mediump vec2 offset;
+      varying mediump float plumeAlong;
+      ${plumeVertex}
+      void main() {
+        vec4 tail = projection * vec4(nozzle.xyz - jetAxis, 1.0);
+        float radius = 0.24 * nozzle.w * projection[1].y * viewport.y * 0.5;
+        plumeAlong = corner.z;
+        offset = corner.xy;
+        gl_Position = expandPlume(tail, projection * vec4(jetAxis, 0.0), offset, plumeAlong, radius, viewport);
+      }
+    `));
+    gl.attachShader(exhaustProgram, shader(gl.FRAGMENT_SHADER, `
+      precision mediump float;
+      varying mediump vec2 offset;
+      varying mediump float plumeAlong;
+      ${plumeFragment}
+      void main() {
+        gl_FragColor = shadePlume(vec3(1.0, 0.055, 0.025), vec3(1.0, 0.86, 0.68), offset, plumeAlong);
+      }
+    `));
+    const [cornerAttribute, nozzleAttribute, axisAttribute] = locations;
+    gl.bindAttribLocation(exhaustProgram, cornerAttribute, "corner");
+    gl.bindAttribLocation(exhaustProgram, nozzleAttribute, "nozzle");
+    gl.bindAttribLocation(exhaustProgram, axisAttribute, "jetAxis");
+    gl.linkProgram(exhaustProgram);
+    if(!gl.getProgramParameter(exhaustProgram, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(exhaustProgram));
+    const exhaustProjection = gl.getUniformLocation(exhaustProgram, "projection");
+    const exhaustViewport = gl.getUniformLocation(exhaustProgram, "viewport");
+    const instancing = gl.getExtension("ANGLE_instanced_arrays");
+    const cornerBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(galaxyShip.plumeCorners.flat()), gl.STATIC_DRAW);
+    const exhaustBuffer = gl.createBuffer();
+    const exhaustData = new Float32Array(exhaustByModule.size * world.FleetLocations.length * 7);
+    const exhaustView = new Float64Array(16), moduleView = new Float64Array(16);
+    gl.bindBuffer(gl.ARRAY_BUFFER, exhaustBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, exhaustData.byteLength, gl.DYNAMIC_DRAW);
+
+    function drawFleetExhaust(locations, near) {
+      let cursor = 0;
+      const pixelsPerUnit = projection[5] * gl.drawingBufferHeight * .5;
+      for(const location of locations) {
+        m4.multiply(exhaustView, view, location.Model);
+        for(const id of exhaustByModule.values()) {
+          if(nodes.Flags[id].NoDraw || !location.IncludesNode(id)) continue;
+          m4.multiply(moduleView, exhaustView, nodes.Transforms[id].Model);
+          const size = nodes.BaseTransforms[id].Model[5];
+          const dx = size * moduleView[4], dy = size * moduleView[5], dz = size * moduleView[6];
+          const vx = moduleView[12] + nozzleY * dx, vy = moduleView[13] + nozzleY * dy, vz = moduleView[14] + nozzleY * dz;
+          const scale = Math.abs(size) * location.Scale, extent = 2 * scale;
+          const depth = -vz;
+          if(depth + extent < near || depth - extent > 220
+            || Math.abs(vx) * projection[0] > depth + extent * (1 + projection[0])
+            || Math.abs(vy) * projection[5] > depth + extent * (1 + projection[5])
+            || scale * pixelsPerUnit < .45 * depth) continue;
+          exhaustData[cursor++] = vx;
+          exhaustData[cursor++] = vy;
+          exhaustData[cursor++] = vz;
+          exhaustData[cursor++] = scale;
+          exhaustData[cursor++] = 1.75 * dx;
+          exhaustData[cursor++] = 1.75 * dy;
+          exhaustData[cursor++] = 1.75 * dz;
+        }
+      }
+      if(!cursor) return;
+      gl.useProgram(exhaustProgram);
+      gl.uniformMatrix4fv(exhaustProjection, false, projection);
+      gl.uniform2f(exhaustViewport, gl.drawingBufferWidth, gl.drawingBufferHeight);
+      gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuffer);
+      gl.vertexAttribPointer(cornerAttribute, 3, gl.FLOAT, false, 0, 0);
+      if(instancing) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, exhaustBuffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, exhaustData.subarray(0, cursor));
+        gl.vertexAttribPointer(nozzleAttribute, 4, gl.FLOAT, false, 28, 0);
+        gl.vertexAttribPointer(axisAttribute, 3, gl.FLOAT, false, 28, 16);
+        instancing.vertexAttribDivisorANGLE(nozzleAttribute, 1);
+        instancing.vertexAttribDivisorANGLE(axisAttribute, 1);
+        instancing.drawArraysInstancedANGLE(gl.TRIANGLE_STRIP, 0, galaxyShip.plumeCorners.length, cursor / 7);
+        instancing.vertexAttribDivisorANGLE(nozzleAttribute, 0);
+        instancing.vertexAttribDivisorANGLE(axisAttribute, 0);
+      } else {
+        gl.disableVertexAttribArray(nozzleAttribute);
+        gl.disableVertexAttribArray(axisAttribute);
+        for(let i = 0; i < cursor; i += 7) {
+          gl.vertexAttrib4f(nozzleAttribute, exhaustData[i], exhaustData[i+1], exhaustData[i+2], exhaustData[i+3]);
+          gl.vertexAttrib3f(axisAttribute, exhaustData[i+4], exhaustData[i+5], exhaustData[i+6]);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, galaxyShip.plumeCorners.length);
+        }
+        gl.enableVertexAttribArray(nozzleAttribute);
+        gl.enableVertexAttribArray(axisAttribute);
+      }
+      gl.useProgram(program);
+    }
+
     const haloProgram = gl.createProgram();
     gl.attachShader(haloProgram, shader(gl.VERTEX_SHADER, `
       attribute vec2 corner;
@@ -776,34 +1296,53 @@ const solarSystem = (() => {
       gl.useProgram(program);
     }
 
-    const updateView = createCameraControls(canvas, world, view);
+    const camera = createCameraControls(canvas, world, view);
+    const drawPlanetReadouts = createPlanetReadouts(canvas, world, nodes);
     let fieldOfView, aspect, nearPlane;
-    let elapsed = 0;
+    let elapsed = 0, simulationSeconds = 0;
     gl.clearColor(0, 0, 0, 1);
     gl.enable(gl.DEPTH_TEST);
     for(const location of locations) gl.enableVertexAttribArray(location);
     let previous;
-    function uploadShotLights(model) {
+    const lightOffset = n3.create();
+    function uploadSunlight(model, blockerNode = EID_INVALID) {
+      const sun = nodes.Transforms[sunNode].Model;
+      const dx = sun[12] - model[12], dy = sun[13] - model[13], dz = sun[14] - model[14];
+      const distance = Math.hypot(dx, dy, dz) || 1;
+      const x = dx / distance, y = dy / distance, z = dz / distance;
+      if(blockerNode !== EID_INVALID) {
+        const blocker = nodes.Transforms[blockerNode].Model;
+        const bx = blocker[12] - model[12], by = blocker[13] - model[13], bz = blocker[14] - model[14];
+        const along = bx * x + by * y + bz * z;
+        const radius = nodes.BaseTransforms[blockerNode].NodeSize[0];
+        if(along > 0 && along < distance && Math.hypot(bx - along * x, by - along * y, bz - along * z) < radius) {
+          gl.uniform3f(sunDirectionLocation, 0, 0, 0);
+          return;
+        }
+      }
+      gl.uniform3f(sunDirectionLocation, view[0] * x + view[4] * y + view[8] * z,
+        view[1] * x + view[5] * y + view[9] * z, view[2] * x + view[6] * y + view[10] * z);
+    }
+
+    function uploadShotLights(model, fleetLocation) {
       let count = 0;
       nearbyPositions.fill(0);
       const rangeSquared = lightRange * lightRange;
-      for(const light of shotLights) {
+      for(const {Position, Color, Intensity} of fleetLocation?.ShotLights ?? activeShotLights) {
         if(count === lightCapacity) break;
-        if(light.Node !== undefined && nodes.Flags[light.Node].NoDraw) continue;
-        const transform = light.Node === undefined
-          ? engine.Integrator.GetTransform(engine.GetRigidBody(light.Entity))
-          : nodes.Transforms[light.Node].Model;
-        const x = (light.Position?.[0] ?? transform[12]) - model[12];
-        const y = (light.Position?.[1] ?? transform[13]) - model[13];
-        const z = (light.Position?.[2] ?? transform[14]) - model[14];
+        const x = Position[0] - model[12], y = Position[1] - model[13], z = Position[2] - model[14];
         if(x * x + y * y + z * z >= rangeSquared) continue;
+        n3.set(lightOffset, x, y, z);
+        if(fleetLocation) n3.transformQuat(lightOffset, lightOffset, fleetLocation.Rotation);
+        const [lx, ly, lz] = lightOffset;
         nearbyPositions.set([
-          view[0] * x + view[4] * y + view[8] * z,
-          view[1] * x + view[5] * y + view[9] * z,
-          view[2] * x + view[6] * y + view[10] * z,
+          view[0] * lx + view[4] * ly + view[8] * lz,
+          view[1] * lx + view[5] * ly + view[9] * lz,
+          view[2] * lx + view[6] * ly + view[10] * lz,
           1 / rangeSquared,
         ], count * 4);
-        nearbyColors.set(light.Color, count * 3);
+        for(let channel = 0; channel < 3; ++channel)
+          nearbyColors[count * 3 + channel] = Color[channel] * Intensity;
         ++count;
       }
       gl.uniform4fv(shotPositionLocation, nearbyPositions);
@@ -820,25 +1359,92 @@ const solarSystem = (() => {
         fieldOfView = 2 * Math.atan(Math.tan(Math.PI / 6) / Math.min(1, aspect));
         nearPlane = undefined;
         gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+        gl.useProgram(program);
+        gl.uniform2f(linkViewportLocation, gl.drawingBufferWidth, gl.drawingBufferHeight);
       }
-      const duration = previous === undefined ? 0 : Math.min((now - previous) * .001, .05);
+      const firstFrame = previous === undefined;
+      const realSeconds = firstFrame ? 0 : (now - previous) * .001;
+      const duration = Math.min(realSeconds, .05);
       previous = now;
       elapsed += duration;
-      galaxyShip.updateFleet(engine, world.Fleet, elapsed, duration);
-      engine.Update(duration / 60);
-      const near = updateView(duration);
+      const simulationDelta = realSeconds * camera.updateTimeScale(realSeconds);
+      const nextSimulationSeconds = simulationSeconds + simulationDelta;
+      const elapsedSimulationSeconds = nextSimulationSeconds - simulationSeconds;
+      if(firstFrame || nextSimulationSeconds !== simulationSeconds) {
+        simulationSeconds = nextSimulationSeconds;
+        galaxyShip.updateFleet(engine, world.Fleet, simulationSeconds, simulationDelta, realSeconds);
+        world.UpdateCelestial(simulationSeconds);
+        engine.Update(simulationDelta / 60);
+      }
+      activeShotLights.length = 0;
+      for(const {Shot, Color} of shotLights) {
+        if(Shot.Flash <= 0) continue;
+        activeShotLights.push({Node: Shot.Node, Position: Shot.FlashPosition, Color, Intensity: Shot.Flash * 1.5});
+        Shot.Flash = Math.max(0, Shot.Flash - elapsedSimulationSeconds / .12);
+      }
+      for(const {Shot, Color} of shotLights)
+        if(!nodes.Flags[Shot.Node].NoDraw) activeShotLights.push({Node: Shot.Node, Position: Shot.Position, Color, Intensity: 1});
+
+
+      const near = camera.updateView(duration);
       if(near !== nearPlane) {
         m4.perspective(projection, fieldOfView, aspect, near, 220);
         nearPlane = near;
       }
       gl.uniform1f(timeLocation, elapsed);
+      gl.uniform1f(cannonballPulseLocation, Math.abs(Math.sin(2 * (simulationSeconds % Math.PI))));
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       drawSky(elapsed);
       const emissive = [], orbits = [];
-      function drawNode(id) {
-        if(nodes.Flags[id].NoDraw) return;
+      const fleetOpaque = [], fleetEmissive = [];
+      const visibleFleets = world.FleetLocations.filter(location => {
+        const planetModel = nodes.Transforms[location.Node].Model;
+        const center = location.Center;
+        const hostX = planetModel[12], hostY = planetModel[13], hostZ = planetModel[14];
+        const vx = view[0] * hostX + view[4] * hostY + view[8] * hostZ + view[12];
+        const vy = view[1] * hostX + view[5] * hostY + view[9] * hostZ + view[13];
+        const vz = view[2] * hostX + view[6] * hostY + view[10] * hostZ + view[14];
+        if(Math.hypot(vx, vy, vz) >= location.HostRange) return false;
+        center[0] = hostX + location.SideOffset;
+        center[1] = planetModel[13] + location.HeightOffset;
+        center[2] = planetModel[14];
+        const [x, y, z] = center;
+        const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
+        const radius = location.Radius;
+        const viewX = view[0] * x + view[4] * y + view[8] * z + view[12];
+        const viewY = view[1] * x + view[5] * y + view[9] * z + view[13];
+        if(depth < -radius || location.ShipSpan * projection[5] * height < Math.max(0, depth - radius)
+          || Math.abs(viewX) * projection[0] > depth + radius * (1 + projection[0])
+          || Math.abs(viewY) * projection[5] > depth + radius * (1 + projection[5])) return false;
+        m4.fromRotationTranslation(location.Model, location.Rotation, center);
+        for(let i = 0; i < 12; ++i) location.Model[i] *= location.Scale;
+        location.ShotLights = activeShotLights.filter(light => location.IncludesNode(light.Node));
+        return true;
+      });
+      function drawNode(id, fleetLocation) {
+        if(nodes.Flags[id].NoDraw || (fleetLocation && !fleetLocation.IncludesNode(id))) return;
         const node = nodes.RenderNodes[id];
         const mesh = graphics.Meshes.Elements[node.Mesh];
+        m4.multiply(model, nodes.Transforms[id].Model, nodes.BaseTransforms[id].Model);
+        if(fleetLocation) {
+          m4.multiply(fleetModel, fleetLocation.Model, model);
+          m4.multiply(mvp, view, fleetModel);
+        } else m4.multiply(mvp, view, model);
+        const guidedShot = mesh.Desc.Type === "GuidedShot";
+        if(fleetLocation) {
+          const radius = fleetMeshRadii.get(node.Mesh) * Math.max(
+            Math.hypot(mvp[0], mvp[1], mvp[2]),
+            Math.hypot(mvp[4], mvp[5], mvp[6]),
+            Math.hypot(mvp[8], mvp[9], mvp[10]));
+          const x = mvp[12], y = mvp[13], depth = -mvp[14];
+          // Civilian hulls consist of several smaller meshes. Cull detail at ship scale.
+          const detailRadius = world.ChaseByNode[id] < 0 && mesh.TangentBuffer !== undefined
+            ? Math.max(radius, fleetLocation.ShipSpan * .5) : radius;
+          if(depth + radius < near || depth - radius > 220
+            || Math.abs(x) * projection[0] > depth + radius * Math.hypot(projection[0], 1)
+            || Math.abs(y) * projection[5] > depth + radius * Math.hypot(projection[5], 1)
+            || (!guidedShot && detailRadius * projection[5] * height < Math.max(0, depth - radius) * 2)) return;
+        }
         const skin = graphics.Skins.Elements[node.Skin];
         const texture = textures[skin.Textures[0]];
         gl.uniform4fv(colorLocation, skin.Material.Color.Diffuse);
@@ -848,21 +1454,10 @@ const solarSystem = (() => {
           gl.activeTexture(gl.TEXTURE1);
           gl.bindTexture(gl.TEXTURE_2D, secondaryTexture?.Ready ? secondaryTexture.Texture : white);
           gl.activeTexture(gl.TEXTURE0);
-          const center = nodes.Transforms[id].Model;
-          const x = -center[12], y = -center[13], z = -center[14];
-          const distance = Math.hypot(x, y, z) || 1;
-          gl.uniform3f(sunDirectionLocation, (view[0] * x + view[4] * y + view[8] * z) / distance,
-            (view[1] * x + view[5] * y + view[9] * z) / distance,
-            (view[2] * x + view[6] * y + view[10] * z) / distance);
+          uploadSunlight(model);
         }
-        const pilot = skin.PilotColor;
-        const glow = pilot ? .18 : 0;
-        gl.uniform3f(pilotGlowLocation, pilot ? pilot[0] * glow : 0,
-          pilot ? pilot[1] * glow : 0, pilot ? pilot[2] * glow : 0);
         gl.uniform1i(texturedLocation, texture?.Ready ? 1 : 0);
         gl.bindTexture(gl.TEXTURE_2D, texture?.Ready ? texture.Texture : white);
-        m4.multiply(model, nodes.Transforms[id].Model, nodes.BaseTransforms[id].Model);
-        m4.multiply(mvp, view, model);
         gl.uniformMatrix4fv(modelViewLocation, false, mvp);
         m4.multiply(mvp, projection, mvp);
         gl.uniformMatrix4fv(mvpLocation, false, mvp);
@@ -873,14 +1468,25 @@ const solarSystem = (() => {
         });
         const metal = mesh.TangentBuffer !== undefined;
         const sparks = mesh.Desc.Type === "Point";
-        gl.uniform1i(effectLocation, mesh.Desc.Type === "Orbit" ? 7 : metal ? 1 : sparks ? 2 : mesh.Desc.Type === "ShotTrail" ? 3 : id === cloudNode ? 5 : id === sunNode ? 6 : bodyNodes.has(id) ? 4 : 0);
+        const cannonball = mesh.Desc.Type === "Cannonball";
+        if(cannonball) uploadSunlight(fleetLocation ? fleetModel : model, fleetLocation?.Node);
+        gl.uniform1i(effectLocation, mesh.Desc.Type === "Orbit" ? 7 : metal ? 1 : sparks ? 2 : mesh.Desc.Type === "ShotTrail" ? 3 : cannonball ? 8 : guidedShot ? 9 : id === cloudNode ? 5 : id === sunNode ? 6 : bodyNodes.has(id) ? 4 : 0);
         if(mesh.Desc.Type === "Orbit") {
-          gl.uniformMatrix4fv(orbitModelLocation, false, model);
-          gl.uniform1f(orbitDiameterLocation, nodes.BaseTransforms[id].NodeSize[0]);
+          uniformMatrix.set(model);
+          gl.uniformMatrix4fv(orbitModelLocation, false, uniformMatrix);
+          const base = nodes.BaseTransforms[id];
+          gl.uniform1f(orbitDiameterLocation, base.NodeSize[0]);
+          gl.uniform1f(orbitWaveFrequencyLocation, base.OrbitWaveFrequency);
+          gl.uniform1f(orbitDialHalfWidthLocation, base.OrbitDialHalfWidth);
+          gl.uniform1f(orbitBodyRadiusLocation, base.OrbitBodyRadius);
         }
         if(metal) {
-          gl.uniform3f(sunDirectionLocation, -view[4], -view[5], -view[6]);
-          uploadShotLights(model);
+          uploadSunlight(fleetLocation ? fleetModel : model, fleetLocation?.Node);
+          gl.uniform1f(hullScaleLocation, fleetLocation?.Scale ?? 1);
+          const exhaust = exhaustByModule.get(id);
+          gl.uniform1f(exhaustScaleLocation, exhaust !== undefined && !nodes.Flags[exhaust].NoDraw
+            ? nodes.BaseTransforms[exhaust].Model[5] / nodes.BaseTransforms[id].Model[5] : 0);
+          uploadShotLights(model, fleetLocation);
         }
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[index]);
         const indices = graphics.Buffers.Elements[index].Data;
@@ -891,10 +1497,18 @@ const solarSystem = (() => {
       for(const {RenderNode: id} of engine.Entities.Entities) {
         if(id === EID_INVALID || id === cloudNode) continue;
         const type = graphics.Meshes.Elements[nodes.RenderNodes[id].Mesh].Desc.Type;
-        if(type === "Point" || type === "ShotTrail") emissive.push(id);
+        const transparent = type === "Point" || type === "ShotTrail" || type === "Cannonball" || type === "GuidedShot";
+        if(world.FleetNodes.has(id)) {
+          // Planet-local exhaust is submitted by drawFleetExhaust.
+          if(!visibleFleets.length || type === "Point" || nodes.Flags[id].NoDraw) continue;
+          (transparent ? fleetEmissive : fleetOpaque).push(id);
+        }
+        else if(transparent) emissive.push(id);
         else if(type === "Orbit") orbits.push(id);
         else drawNode(id);
       }
+      for(const location of visibleFleets)
+        for(const id of fleetOpaque) drawNode(id, location);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
@@ -907,9 +1521,13 @@ const solarSystem = (() => {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       gl.depthMask(false);
       drawHalos();
+      drawFleetExhaust(visibleFleets, near);
       for(const id of emissive) drawNode(id);
+      for(const location of visibleFleets)
+        for(const id of fleetEmissive) drawNode(id, location);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
+      drawPlanetReadouts(view, projection, near, width, height, camera.target);
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
