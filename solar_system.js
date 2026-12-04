@@ -719,6 +719,7 @@ const solarSystem = (() => {
           mix(0.18, 1.0, smoothstep(0.0, 0.75, along)) * (core + (1.0 - core) * halo));
       }
     `;
+    const energyEffect = {core: 11, portal: 12, halo: 13}, coreHaloScale = 3;
     const program = gl.createProgram();
     gl.attachShader(program, shader(gl.VERTEX_SHADER, `
       attribute vec3 position, normal;
@@ -788,7 +789,7 @@ const solarSystem = (() => {
         gl_PointSize = clamp((22.0 - 10.0 * life) / max(1.0, gl_Position.w), 1.4, 5.4);
         viewNormal = normalize(mat3(modelView) * normal);
         // Keep the interpolated eye vector in mediump range for planet-local meshes.
-        hullToEye = effect == 1 || effect == 8
+        hullToEye = effect == 1 || effect == 8 || effect == ${energyEffect.core} || effect == ${energyEffect.halo}
           ? -(modelView * vec4(vertex, 1.0)).xyz / max(length(modelView[3].xyz), 1e-12)
           : vec3(0.0, 0.0, 1.0);
         hullOffset = effect == 1 ? (mat3(modelView) * vertex) / hullScale : vec3(0.0);
@@ -810,6 +811,7 @@ const solarSystem = (() => {
       uniform bool secondaryReady;
       uniform vec3 sunDirection;
       uniform float cannonballPulse;
+      uniform float reactorPhase;
       const float sunlightIntensity = 2.0;
       uniform bool textured;
       uniform vec4 shotPosition[${lightCapacity}];
@@ -903,6 +905,37 @@ const solarSystem = (() => {
         return vec4(rgb, color.a * diffuseFactor * edge * clearance);
       }
 
+      vec4 shadePortal(vec2 point) {
+        float r = length(point);
+        float angle = dot(point, point) > 0.00001 ? atan(point.y, point.x) : 0.0;
+        float spiral = 0.5 + 0.5 * sin(3.0 * angle + 14.0 * r - reactorPhase);
+        float ripples = 0.5 + 0.5 * cos(32.0 * r - 2.0 * reactorPhase + 1.6 * spiral);
+        float field = 0.14 + 0.25 * spiral * spiral * ripples;
+        float rim = smoothstep(0.88, 0.985, r);
+        float filament = 0.0, glow = 0.0;
+        for(int i = 0; i < 3; ++i) {
+          float seed = float(i) * 2.0944;
+          float bearing = seed + 0.19 * sin(seed + reactorPhase);
+          vec2 axis = vec2(cos(bearing), sin(bearing));
+          float t = dot(point, axis), side = dot(point, vec2(-axis.y, axis.x));
+          if(t <= 0.0) continue;
+          // Taper the jagged displacement to zero where the discharge meets the rim and core.
+          float envelope = 4.0 * t * (1.0 - t);
+          float shift = 0.15 * sin(reactorPhase * 4.0 + seed);
+          float coarse = abs(fract(t * 3.1 + shift + seed) - 0.5) * 4.0 - 1.0;
+          float fine = abs(fract(t * 8.2 - shift + seed) - 0.5) * 4.0 - 1.0;
+          float bend = envelope * (0.085 * coarse + 0.037 * fine);
+          float gap = abs(side - bend);
+          float fork = abs(side - bend - 0.42 * (t - 0.46));
+          float branch = smoothstep(0.46, 0.51, t) * (1.0 - smoothstep(0.63, 0.80, t));
+          filament = max(filament, max(1.0 - smoothstep(0.006, 0.022, gap),
+            branch * (1.0 - smoothstep(0.003, 0.014, fork))));
+          glow = max(glow, 1.0 - smoothstep(0.008, 0.070, gap));
+        }
+        vec3 tint = mix(vec3(0.015, 0.65, 0.88), vec3(0.87, 1.0, 1.0), filament);
+        return vec4(tint, min(1.0, field + 0.38 * rim + 0.34 * glow * glow + 0.88 * filament));
+      }
+
       vec4 shadeShotTrail() {
         float across = abs(uv.x * 2.0 - 1.0);
         float core = 1.0 - smoothstep(0.06, 0.24, across);
@@ -936,12 +969,31 @@ const solarSystem = (() => {
           gl_FragColor = shadePlume(color.rgb, mix(color.rgb, vec3(1.0), 0.80), uv, plumeAlong);
           return;
         }
+        if(effect == ${energyEffect.portal}) {
+          // The native disc has coincident triangles of opposite winding on its two faces.
+          if(gl_FrontFacing) discard;
+          gl_FragColor = shadePortal(uv * 2.0 - 1.0);
+          return;
+        }
+        if(effect == ${energyEffect.core} || effect == ${energyEffect.halo}) {
+          if(gl_FrontFacing) discard;
+          float facing = clamp(dot(normalize(viewNormal), normalize(hullToEye)), 0.0, 1.0);
+          float r = sqrt(max(0.0, 1.0 - facing * facing));
+          if(effect == ${energyEffect.halo}) {
+            float haze = 1.0 - smoothstep(0.05, 1.0, r);
+            gl_FragColor = vec4(0.12, 0.92, 1.0, 0.64 * haze * haze);
+          } else {
+            float hot = 1.0 - smoothstep(0.45, 1.0, r);
+            gl_FragColor = vec4(mix(vec3(0.10, 0.93, 1.0), vec3(0.97, 1.0, 1.0), hot), 1.0);
+          }
+          return;
+        }
         if(effect == 10) {
           // The reflected camera basis presents LLC's outside faces clockwise.
           if(gl_FrontFacing) discard;
-          vec4 sampleColor = texture2D(albedo, uv);
-          float lighting = clamp(dot(normalize(viewNormal), sunDirection), .1, .5);
-          gl_FragColor = vec4(sampleColor.rgb * lighting, sampleColor.a * color.a);
+          // The native primitive texture has a test stripe. The ship supplies its own material colors.
+          float lighting = .28 + .72 * max(0.0, dot(normalize(viewNormal), sunDirection));
+          gl_FragColor = vec4(color.rgb * lighting, color.a);
           return;
         }
         if(effect == 8) {
@@ -997,6 +1049,7 @@ const solarSystem = (() => {
     const shotColorLocation = gl.getUniformLocation(program, "shotColor[0]");
     const nearbyPositions = new Float32Array(lightCapacity * 4), nearbyColors = new Float32Array(lightCapacity * 3);
     const {Engine: engine} = world;
+    const {EnergyCores: energyCores, PortalDiscs: portalDiscs} = world.Fleet;
     const {Graphics: graphics, RenderNodes: nodes} = engine.Scene;
     const shotLights = world.Fleet.Shots.map(shot => ({
       Shot: shot, Color: graphics.Skins.Elements[nodes.RenderNodes[shot.Node].Skin].Material.Color.Diffuse,
@@ -1013,6 +1066,7 @@ const solarSystem = (() => {
     const effectLocation = gl.getUniformLocation(program, "effect");
     const timeLocation = gl.getUniformLocation(program, "time");
     const cannonballPulseLocation = gl.getUniformLocation(program, "cannonballPulse");
+    const reactorPhaseLocation = gl.getUniformLocation(program, "reactorPhase");
     const colorLocation = gl.getUniformLocation(program, "color");
     const texturedLocation = gl.getUniformLocation(program, "textured");
     const exhaustByModule = new Map();
@@ -1571,9 +1625,11 @@ const solarSystem = (() => {
       const elapsedSimulationSeconds = nextSimulationSeconds - simulationSeconds;
       if(firstFrame || nextSimulationSeconds !== simulationSeconds) {
         simulationSeconds = nextSimulationSeconds;
-        galaxyShip.updateFleet(engine, world.Fleet, simulationSeconds, simulationDelta, realSeconds);
         world.UpdateCelestial(simulationSeconds);
-        engine.Update(simulationDelta / 60);
+        engine.Integrator.Integrate(simulationDelta / 60);
+        galaxyShip.updateFleet(engine, world.Fleet, simulationSeconds, simulationDelta, realSeconds);
+        galaxyShip.alignPlayerGrips(engine, world.Fleet);
+        engine.UpdateTransforms();
       }
       activeShotLights.length = 0;
       for(const {Shot, Color} of shotLights) {
@@ -1595,6 +1651,7 @@ const solarSystem = (() => {
       }
       gl.uniform1f(timeLocation, elapsed);
       gl.uniform1f(cannonballPulseLocation, Math.abs(Math.sin(2 * (simulationSeconds % Math.PI))));
+      gl.uniform1f(reactorPhaseLocation, simulationSeconds % (2 * Math.PI));
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.depthRange(0, solidDepthMax);
       drawSky(elapsed);
@@ -1604,19 +1661,21 @@ const solarSystem = (() => {
       const cornerSlope = Math.hypot(1, 1 / projection[0], 1 / projection[5]);
       // Upper bound on the projected diameter, including the stretch near the edge of the view.
       const pixelDiameterScale = projection[5] * height * cornerSlope;
-      function drawNode(id, fleetLocation, shard) {
+      function drawNode(id, fleetLocation, shard, coreHalo = false) {
         if((!shard && nodes.Flags[id].NoDraw) || (fleetLocation && !fleetLocation.IncludesNode(id))) return;
         const node = nodes.RenderNodes[id];
         const mesh = graphics.Meshes.Elements[node.Mesh];
         if(shard) model.set(shard.Model);
         else m4.multiply(model, nodes.Transforms[id].Model, nodes.BaseTransforms[id].Model);
+        if(coreHalo) for(let i = 0; i < 12; ++i) model[i] *= coreHaloScale;
         if(fleetLocation) {
           m4.multiply(fleetModel, fleetLocation.Model, model);
           m4.multiply(mvp, view, fleetModel);
         } else m4.multiply(mvp, view, model);
         const guidedShot = mesh.Desc.Type === "GuidedShot";
         if(fleetLocation) {
-          const radius = (shard ? fleetMeshRadii.get(node.Mesh) * Math.hypot(model[0], model[1], model[2]) : fleetNodeRadii[id]) * fleetLocation.Scale;
+          const radius = (shard ? fleetMeshRadii.get(node.Mesh) * Math.hypot(model[0], model[1], model[2]) : fleetNodeRadii[id])
+            * fleetLocation.Scale * (coreHalo ? coreHaloScale : 1);
           const x = mvp[12], y = mvp[13], depth = -mvp[14];
           // Civilian hulls consist of several smaller meshes. Cull detail at ship scale.
           const detailRadius = world.ChaseByNode[id] < 0 && mesh.TangentBuffer !== undefined
@@ -1654,8 +1713,13 @@ const solarSystem = (() => {
         const sparks = mesh.Desc.Type === "Point";
         const cannonball = mesh.Desc.Type === "Cannonball";
         const native = world.Fleet.NativeNodes.has(id);
-        if(cannonball || native) uploadSunlight(fleetLocation ? fleetModel : model, fleetLocation?.Node);
-        gl.uniform1i(effectLocation, native ? 10 : mesh.Desc.Type === "Orbit" ? 7 : metal ? 1 : sparks ? 2 : mesh.Desc.Type === "ShotTrail" ? 3 : cannonball ? 8 : guidedShot ? 9 : id === cloudNode ? 5 : id === sunNode ? 6 : bodyNodes.has(id) ? 4 : 0);
+        let nativeEffect = 10;
+        if(native && !shard) {
+          if(energyCores.has(id)) nativeEffect = coreHalo ? energyEffect.halo : energyEffect.core;
+          else if(portalDiscs.has(id)) nativeEffect = energyEffect.portal;
+        }
+        if(cannonball || (native && nativeEffect === 10)) uploadSunlight(fleetLocation ? fleetModel : model, fleetLocation?.Node);
+        gl.uniform1i(effectLocation, native ? nativeEffect : mesh.Desc.Type === "Orbit" ? 7 : metal ? 1 : sparks ? 2 : mesh.Desc.Type === "ShotTrail" ? 3 : cannonball ? 8 : guidedShot ? 9 : id === cloudNode ? 5 : id === sunNode ? 6 : bodyNodes.has(id) ? 4 : 0);
         if(mesh.Desc.Type === "Orbit") {
           uniformMatrix.set(model);
           gl.uniformMatrix4fv(orbitModelLocation, false, uniformMatrix);
@@ -1691,7 +1755,8 @@ const solarSystem = (() => {
           // Fleet poses are rigid. Mesh size and trail length live in the base scale.
           const radius = fleetMeshRadii.get(mesh) * Math.max(Math.abs(base[0]), Math.abs(base[5]), Math.abs(base[10]));
           fleetNodeRadii[id] = radius;
-          if(transparent) largestLightRadius = Math.max(largestLightRadius, radius);
+          if(transparent || portalDiscs.has(id)) largestLightRadius = Math.max(largestLightRadius, radius);
+          if(energyCores.has(id)) largestLightRadius = Math.max(largestLightRadius, radius * coreHaloScale);
           localFleetRadius = Math.max(localFleetRadius, Math.hypot(transform[12], transform[13], transform[14]) + radius);
           if(type !== "Point" && !world.Fleet.NativeNodes.has(id)) (transparent ? fleetEmissive : fleetOpaque).push(id);
         }
@@ -1747,7 +1812,7 @@ const solarSystem = (() => {
       gl.depthMask(false);
       for(const location of visibleFleets)
         if(location.SolidsInRange)
-          for(const id of location.PlayerList.Alpha) drawNode(id, location);
+          for(const id of location.PlayerList.Alpha) if(!portalDiscs.has(id)) drawNode(id, location);
       for(const id of orbits) drawNode(id);
       if(cloudNode !== EID_INVALID) {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -1762,8 +1827,11 @@ const solarSystem = (() => {
       drawHalos();
       drawFleetExhaust(visibleFleets, near, pixelDiameterScale);
       for(const id of emissive) drawNode(id);
-      for(const location of visibleFleets)
+      for(const location of visibleFleets) {
+        for(const id of energyCores) drawNode(id, location, null, true);
+        for(const id of portalDiscs) drawNode(id, location);
         for(const id of fleetEmissive) drawNode(id, location);
+      }
       gl.depthMask(true);
       gl.disable(gl.BLEND);
       drawPlanetReadouts(view, projection, near, width, height, camera.target);

@@ -18,7 +18,7 @@ const ssiegeShip = (() => {
     engine.SetColorDiffuse(disc, [.2, .5, 1, .25]);
     engine.SetParent(disc, ring);
     engine.SetRotation(ring, rotation);
-    return ring;
+    return {ring, disc};
   }
 
   function createBox(engine) {
@@ -40,7 +40,7 @@ const ssiegeShip = (() => {
     return box;
   }
 
-  function createCrane(engine) {
+  function createCrane(engine, grips) {
     const crane = engine.CreateSphere({Radius: coreRadius}, "Ship Crane");
     engine.SetColorDiffuse(crane, [.25, 1, 1, .5]);
     engine.SetParent(createBox(engine), crane);
@@ -56,9 +56,10 @@ const ssiegeShip = (() => {
       engine.SetOrientation(bar, quarterX);
       engine.SetPosition(bar, [0, wheelRadius * .5, 0]);
       engine.SetParent(bar, wheel);
-      const grip = createRing(engine, "Ship Crane Grip" + label, gripMin, gripMax, gripHeight, [0, ringSpin, -spin]);
+      const {ring: grip} = createRing(engine, "Ship Crane Grip" + label, gripMin, gripMax, gripHeight, [0, ringSpin, -spin]);
       engine.SetPosition(grip, [gripMax, armLength, side * corner]);
       engine.SetParent(grip, bar);
+      grips.push(grip);
     }
     return crane;
   }
@@ -67,14 +68,15 @@ const ssiegeShip = (() => {
     const {quat} = llcMath;
     const core = engine.CreateSphere({Radius: coreRadius}, "Ship Core");
     engine.SetRotation(core, [0, 0, spin]);
-    const ring = createRing(engine, "Ship Ring", ringMin, ringMax, ringHeight, [0, ringSpin, 0]);
-    const cranes = [], radius = (ringMin + ringMax) / 2;
+    const {ring, disc} = createRing(engine, "Ship Ring", ringMin, ringMax, ringHeight, [0, ringSpin, 0]);
+    const cranes = [], grips = [], radius = (ringMin + ringMax) / 2;
     for(let i = 0; i < 6; ++i) {
-      const crane = createCrane(engine), angle = Math.PI * 2 * i / 6;
+      const pair = [], crane = createCrane(engine, pair), angle = Math.PI * 2 * i / 6;
       engine.SetPosition(crane, [radius * Math.cos(angle), 0, radius * Math.sin(angle)]);
       engine.SetOrientation(crane, quat.setAxisAngle(quat.create(), [0, 1, 0], -angle));
       engine.SetParent(crane, core);
       cranes.push(crane);
+      grips.push(pair);
     }
     if(cameraPosition) engine.SetPosition(core, [cameraPosition[0] * .95 - .005, cameraPosition[1] * .95, cameraPosition[2] * .95]);
     const x = quat.setAxisAngle(quat.create(), [1, 0, 0], Math.PI / 4);
@@ -82,7 +84,39 @@ const ssiegeShip = (() => {
     const z = quat.setAxisAngle(quat.create(), [0, 0, 1], Math.PI / 2);
     engine.SetOrientation(core, quat.multiply(z, quat.multiply(z, z, y), x));
     engine.SetParent(ring, core);
-    return {Core: core, Ring: ring, Cranes: cranes};
+    return {Core: core, Ring: ring, RingDisc: disc, Cranes: cranes, Grips: grips};
   }
-  return {create};
+
+  function gripCenter(engine, grip, out) {
+    const {n3} = llcMath, entities = engine.Entities.Entities;
+    // createRing subtracts half the tube height, so its geometric center is the joint origin.
+    n3.set(out, 0, 0, 0);
+    for(let id = grip; id !== gpkEngine.EID_INVALID; id = entities[id].Parent)
+      n3.transformMat4(out, out, engine.Integrator.GetTransform(entities[id].RigidBody));
+    return out;
+  }
+
+  function alignGrips(engine, grips, direction) {
+    const {n3, quat} = llcMath, entities = engine.Entities.Entities, centers = engine.Integrator.Centers;
+    const rotation = quat.create(), local = n3.create();
+    for(const grip of grips) {
+      const orientation = centers[entities[grip].RigidBody].Orientation;
+      quat.copy(rotation, orientation);
+      for(let id = entities[grip].Parent; id !== gpkEngine.EID_INVALID; id = entities[id].Parent)
+        quat.multiply(rotation, centers[entities[id].RigidBody].Orientation, rotation);
+      // Express the launch direction in the moving tube's frame. Its bore is local +Y.
+      quat.set(rotation, -rotation[0], -rotation[1], -rotation[2], rotation[3]);
+      n3.transformQuat(local, direction, quat.normalize(rotation, rotation));
+      const radial = Math.hypot(local[0], local[2]);
+      if(radial > 1e-7) {
+        const angle = Math.atan2(radial, local[1]);
+        quat.setAxisAngle(rotation, n3.set(local, local[2] / radial, 0, -local[0] / radial), angle);
+      } else if(local[1] < 0) quat.set(rotation, 1, 0, 0, 0);
+      else continue;
+      // Swing from the integrated pose, retaining the grip's roll around its bore.
+      quat.multiply(rotation, orientation, rotation);
+      engine.SetOrientation(grip, quat.normalize(rotation, rotation));
+    }
+  }
+  return {create, gripCenter, alignGrips};
 })();

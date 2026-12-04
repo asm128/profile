@@ -422,6 +422,7 @@ const galaxyShip = (() => {
   function createFleet(engine, stage = 28) {
     const template = create(engine);
     const players = new Map(), nativeNodes = new Set();
+    const energyCores = new Set(), portalDiscs = new Set();
     function createPlayer() {
       const flight = engine.CreateEntity("Fleeing SSiege player");
       const ship = ssiegeShip.create(engine);
@@ -436,6 +437,8 @@ const galaxyShip = (() => {
         return list;
       }
       const body = [engine.GetRenderNode(ship.Core)];
+      energyCores.add(body[0]);
+      portalDiscs.add(engine.GetRenderNode(ship.RingDisc));
       nativeNodes.add(body[0]);
       engine.Integrator.Flags[engine.GetRigidBody(ship.Core)].TimeScale = 60;
       collect(ship.Ring, body);
@@ -511,6 +514,7 @@ const galaxyShip = (() => {
         const name = def.Munition === load.Cannonball ? (player ? "Player" : "Enemy") + " cannonball" : effect.Name;
         const count = Math.ceil(def.ShotLifetime / interval) * def.ParticleCount;
         return {Entity: module, Orbit: orbit, Position: n3.create(), Definition: def, Effect: effect,
+          Grips: native?.Grips[i], LaunchDirection: native ? n3.create() : null,
           Node: engine.GetRenderNode(module), Nodes: native ? native.PartNodes[i]
             : [engine.GetRenderNode(module), engine.GetRenderNode(engine.Entities.GetChildren(module)[0])],
           Health: {Value: def.MaxHealth, Limit: def.MaxHealth}, Interval: interval, Delay: interval * i / mounts.length,
@@ -540,7 +544,8 @@ const galaxyShip = (() => {
     }
     const hexShips = [...chases.flatMap(chase => chase.Ships.filter((_, index) => index > 0 && index % (formations.length + 1) === 0)),
       ...traffic.filter(ship => ship.Hex).map(ship => ship.Entity)];
-    return {NativeNodes: nativeNodes, Chases: chases, DeathClock: deathClock, Ships: chases.flatMap(chase => chase.Ships), Traffic: traffic, HexShips: hexShips,
+    return {NativeNodes: nativeNodes, EnergyCores: energyCores, PortalDiscs: portalDiscs,
+      Chases: chases, DeathClock: deathClock, Ships: chases.flatMap(chase => chase.Ships), Traffic: traffic, HexShips: hexShips,
       Shots: chases.flatMap(chase => chase.Combatants.flatMap(ship => ship.Parts.flatMap(part => part.Shots)))};
   }
 
@@ -593,11 +598,11 @@ const galaxyShip = (() => {
     engine.SetOrientation(entity, rotation);
   }
 
-  function spawnShot(shot, from, to, speed, lifetime) {
+  function spawnShot(shot, from, to, speed, lifetime, flashOffset) {
     n3.copy(shot.Position, from);
     n3.copy(shot.Previous, from);
     n3.normalize(shot.Direction, n3.subtract(shot.Direction, to, from));
-    n3.scaleAndAdd(shot.FlashPosition, from, shot.Direction, 7 * hullScale);
+    n3.scaleAndAdd(shot.FlashPosition, from, shot.Direction, flashOffset);
     shot.Flash = 1;
     shot.Speed = speed;
     shot.Lifetime = lifetime;
@@ -740,6 +745,7 @@ const galaxyShip = (() => {
         for(const node of part.Nodes) flags[node].NoDraw = false;
         part.Delay = part.Interval * i / ship.Parts.length;
         part.Heat = part.Sequence = 0;
+        if(part.LaunchDirection) n3.set(part.LaunchDirection, 0, 0, 0);
         part.CoolingDown = false;
         for(const shot of part.Shots) {
           shot.Lifetime = shot.Flash = 0;
@@ -763,9 +769,10 @@ const galaxyShip = (() => {
     }
   }
 
-  function fireModule(part, ship, targets) {
+  function fireModule(engine, part, ship, targets) {
     const def = part.Definition, seed = noise1DBase32(ship.Entity + part.Entity) + part.Sequence;
-    let aim = n3.add(n3.create(), part.Position, ship.Heading);
+    const aim = n3.create();
+    let targetPosition;
     if(def.Weapon === weaponType.Cannon) {
       const eligible = [];
       const delta = n3.create(), rangeSquared = (def.Speed * shipScale * def.ShotLifetime) ** 2;
@@ -778,13 +785,17 @@ const galaxyShip = (() => {
         }
       }
       if(!eligible.length) return;
-      aim = eligible[Math.floor(noise1DBase32(seed) / 2 ** 32 * eligible.length)];
+      targetPosition = eligible[Math.floor(noise1DBase32(seed) / 2 ** 32 * eligible.length)];
     }
-    const first = part.Sequence * def.ParticleCount % part.Shots.length;
+    const emitted = part.Sequence * def.ParticleCount, first = emitted % part.Shots.length;
     const volleyRoll = noise1DBase32(seed) / 2 ** 32;
     for(let i = 0; i < def.ParticleCount; ++i) {
       const shot = part.Shots[first + i];
-      spawnShot(shot, part.Position, aim, def.Speed * shipScale, def.ShotLifetime);
+      const from = part.Grips
+        ? ssiegeShip.gripCenter(engine, part.Grips[(emitted + i) % part.Grips.length], shot.Position)
+        : part.Position;
+      const to = targetPosition ?? n3.add(aim, from, ship.Heading);
+      spawnShot(shot, from, to, def.Speed * shipScale, def.ShotLifetime, part.Grips ? 0 : 7 * hullScale);
       shot.VolleyRoll = volleyRoll;
       shot.VolleySlot = i;
       shot.ModuleRoll = noise1DBase32(seed + i + 1) / 2 ** 32;
@@ -792,6 +803,10 @@ const galaxyShip = (() => {
       const random = [Math.sin(x) * Math.sin(y), Math.cos(x), Math.sin(x) * Math.cos(y)];
       n3.scale(shot.Direction, shot.Direction, def.Stability);
       n3.scaleAndAdd(shot.Direction, shot.Direction, random, 1 - def.Stability);
+    }
+    if(part.Grips) {
+      const volleyAxis = targetPosition ? n3.subtract(aim, targetPosition, part.Position) : ship.Heading;
+      n3.normalize(part.LaunchDirection, def.ParticleCount === 1 ? part.Shots[first].Direction : volleyAxis);
     }
     ++part.Sequence;
     part.Delay = 0;
@@ -876,7 +891,7 @@ const galaxyShip = (() => {
             part.CoolingDown = false;
             part.Heat = 0;
           } else part.Heat -= step;
-          if(!part.CoolingDown && part.Delay >= part.Interval) fireModule(part, ship, targets);
+          if(!part.CoolingDown && part.Delay >= part.Interval) fireModule(engine, part, ship, targets);
         }
       }
     }
@@ -885,5 +900,16 @@ const galaxyShip = (() => {
         for(const shot of part.Shots) drawShot(engine, shot, part);
   }
 
-  return {createFleet, updateFleet, moduleScale, shipScale, hullScale, modelSizeFactor, plumeCorners};
+  function alignPlayerGrips(engine, fleet) {
+    for(const chase of fleet.Chases) for(const player of chase.Players) {
+      for(const part of player.Parts) {
+        if(!part.Health.Value) continue;
+        const forwardVolley = part.Definition.ParticleCount > 1 && part.Definition.Weapon !== weaponType.Cannon;
+        const direction = forwardVolley || !part.Sequence ? player.Heading : part.LaunchDirection;
+        ssiegeShip.alignGrips(engine, part.Grips, direction);
+      }
+    }
+  }
+
+  return {createFleet, updateFleet, alignPlayerGrips, moduleScale, shipScale, hullScale, modelSizeFactor, plumeCorners};
 })();
