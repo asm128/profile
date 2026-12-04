@@ -1,7 +1,7 @@
 "use strict";
 
 const solarSystem = (() => {
-  const {n3, quat, m4} = llcMath;
+  const {n3, quat, m3a3, m4} = llcMath;
   const {SEngine, EID_INVALID} = gpkEngine;
   const turn = 2 * Math.PI;
   const radians = Math.PI / 180;
@@ -99,8 +99,8 @@ const solarSystem = (() => {
     const jupiterBodyToOrbit = bodyRadius(jupiter) / (jupiter.distance_from_sun * distanceScale);
     const jupiterDialHalfWidth = .00001;
     const bodies = new Map();
-    const sphereNode = scene.CreateRenderNode(sphere(), "Sphere", true);
-    const orbitNode = scene.CreateRenderNode(orbitRing(), "Orbit", true);
+    const sphereNode = scene.CreateRenderNode(sphere(), "Sphere", true, false);
+    const orbitNode = scene.CreateRenderNode(orbitRing(), "Orbit", true, false);
     const orbitMesh = graphics.Meshes.Elements[scene.RenderNodes.RenderNodes[orbitNode].Mesh];
     orbitMesh.Desc.Type = "Orbit";
 
@@ -186,7 +186,7 @@ const solarSystem = (() => {
         attach(clouds, sphereNode, name + " clouds", radius * 1.01, [1, 1, 1, 1], body.image_cloud_color);
         attachSecondaryTexture(clouds, body.image_cloud_alpha);
       }
-      bodies.set(name, {Orbit: orbit, Center: center, Body: entity, Type: body.type});
+      bodies.set(name, {Orbit: orbit, Center: center, Body: entity, Type: body.type, Subtype: body.subtype});
     }
     for(const [name, body] of entries) {
       if(!body.parent) continue;
@@ -200,14 +200,16 @@ const solarSystem = (() => {
       .map(entity => entity.RenderNode).filter(id => id !== EID_INVALID));
     const chaseByNode = new Int8Array(scene.RenderNodes.size()).fill(-1);
     fleet.Chases.forEach((chase, index) => {
-      for(const ship of chase.Combatants)
+      for(const ship of chase.Combatants) {
+        for(const node of ship.BodyNodes) chaseByNode[node] = index;
         for(const part of ship.Parts) {
-          chaseByNode[part.Node] = chaseByNode[part.Exhaust] = index;
+          for(const node of part.Nodes) chaseByNode[node] = index;
           for(const shot of part.Shots) {
             chaseByNode[shot.Node] = index;
             if(shot.Trail) chaseByNode[shot.Trail.Node] = index;
           }
         }
+      }
     });
     const planets = entries.filter(([, body]) => body.type === "planet");
     const fleetExtent = 18;
@@ -232,6 +234,7 @@ const solarSystem = (() => {
       const clearance = gasGiant || moon ? planetRadius * 1.05 + 3.5 * scale : 0;
       return Array.from({length: groupCount}, (_, index) => ({
         IncludesNode: id => chaseByNode[id] < 0 || chaseLocations[chaseByNode[id]] === index,
+        PlayerNodes: Array.from(fleet.NativeNodes).filter(id => chaseLocations[chaseByNode[id]] === index),
         Node: node, Scale: scale,
         ShipSpan: standardModuleSpan * scale * 4,
         HeightOffset: index % 2 === 0 ? clearance : -clearance,
@@ -291,12 +294,15 @@ const solarSystem = (() => {
       timeRate.textContent = " Time 1x";
       timeRate.blur();
     });
-    let tracking = true, fast = false, selectedPlanet = planets[0];
+    let tracking = true, fast = false, selectedPlanet = planets[0], surface = null;
+    const approachHeight = .3, eyeHeight = .00002; // Fractions of the body's radius.
     function updateMode() {
-      mode.textContent = tracking ? "Orbit" : "Free";
+      mode.textContent = surface ? (surface.height === eyeHeight ? "Landed" : "Approach") : tracking ? "Orbit" : "Free";
+      mode.title = surface ? "W/S to descend or climb. WASD on the ground. Space to lift off." : "Toggle orbit tracking. Hold W near a solid world to land.";
       mode.setAttribute("aria-pressed", String(tracking));
     }
     function toggleMode() {
+      surface = null;
       tracking = !tracking;
       updateMode();
     }
@@ -311,7 +317,9 @@ const solarSystem = (() => {
     }
 
     function selectTarget(name) {
-      distances.set(select.dataset.target || "", distance);
+      distances.set(select.dataset.target || "", surface ? minimum : distance);
+      surface = null;
+      updateMode();
       select.value = name;
       select.dataset.target = name;
       target = targets.get(name);
@@ -348,6 +356,11 @@ const solarSystem = (() => {
     window.addEventListener("wheel", event => {
       if(!event.shiftKey || event.ctrlKey || event.deltaY === 0 || !event.cancelable) return;
       event.preventDefault();
+      if(surface) {
+        if(event.deltaY < 0) return;
+        surface = null;
+        updateMode();
+      }
       const unit = event.deltaMode === 1 ? 3 : event.deltaMode === 2 ? 1 : 100;
       n3.subtract(toTarget, targetCenter(), position);
       const currentDistance = n3.length(toTarget);
@@ -400,19 +413,96 @@ const solarSystem = (() => {
       fast = false;
     });
 
+    // The shared planet mesh is convex. Cache its face planes so touchdown follows the drawn triangles.
+    const facePlanes = [];
+    function groundRadius(direction) {
+      if(!facePlanes.length) {
+        const graphics = engine.Scene.Graphics;
+        const mesh = graphics.Meshes.Elements[nodes.RenderNodes[target].Mesh];
+        const [indexBuffer, positionBuffer] = mesh.GeometryBuffers;
+        const indices = graphics.Buffers.Elements[indexBuffer].Data, vertices = graphics.Buffers.Elements[positionBuffer].Data;
+        const edge = n3.create(), side = n3.create(), normal = n3.create();
+        const vertex = index => vertices.subarray(indices[index] * 3, indices[index] * 3 + 3);
+        for(let i = 0; i < indices.length; i += 3) {
+          const a = vertex(i);
+          n3.cross(normal, n3.subtract(edge, vertex(i + 1), a), n3.subtract(side, vertex(i + 2), a));
+          const offset = n3.dot(normal, a);
+          if(Math.abs(offset) > 1e-10) facePlanes.push(n3.scale(n3.create(), normal, 1 / offset));
+        }
+      }
+      let inverseRadius = 0;
+      for(const plane of facePlanes) inverseRadius = Math.max(inverseRadius, n3.dot(plane, direction));
+      return 1 / inverseRadius;
+    }
+
+    const axes = m3a3.create(), radial = n3.create(), tangent = n3.create(), move = n3.create();
+    const turnAxis = n3.create(), walkRotation = quat.create();
+    function enterApproach(radius) {
+      const inverse = m3a3.fromMat4(axes, nodes.Transforms[target].ModelInverse);
+      if(distance > 0) n3.scale(radial, toTarget, -1 / distance);
+      else n3.scale(radial, front, -1);
+      const normal = n3.normalize(n3.create(), n3.transformMat3(tangent, radial, inverse));
+      // Tip the nose toward the current screen-up direction as the horizon comes into view.
+      const reference = n3.squaredLength(up) > .5 && Math.abs(n3.dot(up, radial)) < .95 ? up : (Math.abs(radial[1]) < .95 ? worldUp : [1, 0, 0]);
+      n3.scaleAndAdd(tangent, reference, radial, -n3.dot(reference, radial));
+      const heading = n3.normalize(n3.create(), n3.transformMat3(tangent, tangent, inverse));
+      const ground = groundRadius(normal);
+      surface = {radius, normal, heading, ground, height: Math.max(eyeHeight, distance / radius - ground)};
+      updateMode();
+    }
+
+    function updateSurface(dt, forward, sideways, vertical) {
+      const s = surface, landed = s.height === eyeHeight;
+      if(landed && vertical <= 0 && (forward || sideways)) {
+        n3.normalize(tangent, n3.cross(tangent, s.normal, s.heading));
+        n3.scale(move, s.heading, forward);
+        n3.normalize(move, n3.scaleAndAdd(move, move, tangent, sideways));
+        n3.normalize(turnAxis, n3.cross(turnAxis, s.normal, move));
+        quat.setAxisAngle(walkRotation, turnAxis, .05 * dt);
+        n3.normalize(s.normal, n3.transformQuat(s.normal, s.normal, walkRotation));
+        n3.normalize(s.heading, n3.transformQuat(s.heading, s.heading, walkRotation));
+        s.ground = groundRadius(s.normal);
+      } else {
+        const climb = vertical || -forward;
+        s.height = Math.max(eyeHeight, s.height + climb * (.035 + 1.6 * s.height) * dt);
+      }
+      const basis = m3a3.fromMat4(axes, nodes.Transforms[target].Model);
+      n3.normalize(radial, n3.transformMat3(radial, s.normal, basis));
+      n3.normalize(tangent, n3.transformMat3(tangent, s.heading, basis));
+      distance = (s.ground + s.height) * s.radius;
+      n3.scaleAndAdd(position, targetCenter(), radial, distance);
+      const t = Math.min(1, (s.height - eyeHeight) / approachHeight);
+      const pitch = t * t * (3 - 2 * t) * Math.PI / 2;
+      n3.scale(front, tangent, Math.cos(pitch));
+      n3.normalize(front, n3.scaleAndAdd(front, front, radial, -Math.sin(pitch)));
+      n3.normalize(right, n3.cross(right, radial, tangent));
+      if(s.height > approachHeight + eyeHeight && (vertical > 0 || forward < 0)) surface = null;
+      if(!surface || landed !== (s.height === eyeHeight)) updateMode();
+    }
+
     function updateView(duration) {
       const step = Math.max(minimum, distance * .25) * duration * (fast ? 10 : 1);
       const planarStep = step * .5;
       const forward = Number(held.has("KeyW")) - Number(held.has("KeyS"));
       const sideways = Number(held.has("KeyD")) - Number(held.has("KeyA"));
       const vertical = Number(held.has("Space") || held.has("KeyQ")) - Number(held.has("KeyC") || held.has("KeyZ"));
-      n3.scaleAndAdd(position, position, front, planarStep * forward);
-      n3.scaleAndAdd(position, position, right, planarStep * sideways);
-      n3.scaleAndAdd(position, position, worldUp, step * vertical);
-      n3.subtract(toTarget, targetCenter(), position);
-      distance = n3.length(toTarget);
-      if(tracking && distance > 1e-6) n3.scale(front, toTarget, 1 / distance);
-      n3.normalize(right, n3.cross(right, Math.abs(front[1]) < .98 ? worldUp : [1, 0, 0], front));
+      if(!surface && tracking && target !== null && forward > 0) {
+        const subtype = bodies.get(select.value)?.Subtype;
+        const radius = nodes.BaseTransforms[target].NodeSize[0];
+        distance = n3.length(n3.subtract(toTarget, targetCenter(), position));
+        if((subtype === "terrestrial" || subtype === "dwarf") && distance - planarStep <= radius * (1 + approachHeight))
+          enterApproach(radius);
+      }
+      if(surface) updateSurface(duration * (fast ? 10 : 1), forward, sideways, vertical);
+      else {
+        n3.scaleAndAdd(position, position, front, planarStep * forward);
+        n3.scaleAndAdd(position, position, right, planarStep * sideways);
+        n3.scaleAndAdd(position, position, worldUp, step * vertical);
+        n3.subtract(toTarget, targetCenter(), position);
+        distance = n3.length(toTarget);
+        if(tracking && distance > 1e-6) n3.scale(front, toTarget, 1 / distance);
+        n3.normalize(right, n3.cross(right, Math.abs(front[1]) < .98 ? worldUp : [1, 0, 0], front));
+      }
       n3.cross(up, front, right);
       view.set([
         right[0], up[0], -front[0], 0,
@@ -420,6 +510,7 @@ const solarSystem = (() => {
         right[2], up[2], -front[2], 0,
         -n3.dot(position, right), -n3.dot(position, up), n3.dot(position, front), 1,
       ]);
+      if(surface) return Math.max(1e-12, Math.min(distance * .005, surface.height * surface.radius * .25));
       return Math.max(1e-8, Math.min(.1, distance * .005));
     }
     function updateTimeScale(duration) {
@@ -439,7 +530,7 @@ const solarSystem = (() => {
       }
       return timeScale;
     }
-    return {updateView, updateTimeScale, get target() { return target; }};
+    return {updateView, updateTimeScale, position, front, get target() { return target; }};
   }
 
   function createPlanetReadouts(canvas, world, nodes) {
@@ -845,6 +936,14 @@ const solarSystem = (() => {
           gl_FragColor = shadePlume(color.rgb, mix(color.rgb, vec3(1.0), 0.80), uv, plumeAlong);
           return;
         }
+        if(effect == 10) {
+          // The reflected camera basis presents LLC's outside faces clockwise.
+          if(gl_FrontFacing) discard;
+          vec4 sampleColor = texture2D(albedo, uv);
+          float lighting = clamp(dot(normalize(viewNormal), sunDirection), .1, .5);
+          gl_FragColor = vec4(sampleColor.rgb * lighting, sampleColor.a * color.a);
+          return;
+        }
         if(effect == 8) {
           vec3 normal = normalize(viewNormal);
           float facing = dot(normal, normalize(hullToEye));
@@ -935,6 +1034,8 @@ const solarSystem = (() => {
         radiusSquared = Math.max(radiusSquared, positions[i] ** 2 + positions[i + 1] ** 2 + positions[i + 2] ** 2);
       fleetMeshRadii.set(index, Math.sqrt(radiusSquared));
     }
+    if(graphics.Buffers.Elements.some(b => b.Desc.Usage === "Index" && b.Data instanceof Uint32Array)
+      && !gl.getExtension("OES_element_index_uint")) throw new Error("32-bit mesh indices require OES_element_index_uint");
     const buffers = graphics.Buffers.Elements.map(({Desc, Data}) => {
       const target = Desc.Usage === "Index" ? gl.ELEMENT_ARRAY_BUFFER : gl.ARRAY_BUFFER;
       const buffer = gl.createBuffer();
@@ -952,11 +1053,22 @@ const solarSystem = (() => {
         const texture = gl.createTexture();
         const [width, height] = surface.Desc.Dimensions;
         gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, surface.Data);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        const native = surface.Desc.ColorType === "BGRA";
+        const pixels = native ? surface.Data.slice() : surface.Data;
+        if(native) {
+          for(let i = 0; i < pixels.length; i += 4) {
+            pixels[i] = surface.Data[i + 2];
+            pixels[i + 2] = surface.Data[i];
+          }
+        }
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        const repeat = native && (width & (width - 1)) === 0 && (height & (height - 1)) === 0;
+        const wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+        const filter = native ? gl.LINEAR : gl.NEAREST;
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
         return {Texture: texture, Ready: true};
       }
       const image = new Image(), texture = gl.createTexture();
@@ -1114,7 +1226,9 @@ const solarSystem = (() => {
       gl.disable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      for(const attribute of locations) if(attribute !== starAttribute) gl.disableVertexAttribArray(attribute);
       gl.drawArrays(gl.POINTS, 0, sky.length / 4);
+      for(const attribute of locations) if(attribute !== starAttribute) gl.enableVertexAttribArray(attribute);
       gl.disable(gl.BLEND);
       gl.enable(gl.DEPTH_TEST);
       gl.useProgram(program);
@@ -1539,8 +1653,9 @@ const solarSystem = (() => {
         const metal = mesh.TangentBuffer !== undefined;
         const sparks = mesh.Desc.Type === "Point";
         const cannonball = mesh.Desc.Type === "Cannonball";
-        if(cannonball) uploadSunlight(fleetLocation ? fleetModel : model, fleetLocation?.Node);
-        gl.uniform1i(effectLocation, mesh.Desc.Type === "Orbit" ? 7 : metal ? 1 : sparks ? 2 : mesh.Desc.Type === "ShotTrail" ? 3 : cannonball ? 8 : guidedShot ? 9 : id === cloudNode ? 5 : id === sunNode ? 6 : bodyNodes.has(id) ? 4 : 0);
+        const native = world.Fleet.NativeNodes.has(id);
+        if(cannonball || native) uploadSunlight(fleetLocation ? fleetModel : model, fleetLocation?.Node);
+        gl.uniform1i(effectLocation, native ? 10 : mesh.Desc.Type === "Orbit" ? 7 : metal ? 1 : sparks ? 2 : mesh.Desc.Type === "ShotTrail" ? 3 : cannonball ? 8 : guidedShot ? 9 : id === cloudNode ? 5 : id === sunNode ? 6 : bodyNodes.has(id) ? 4 : 0);
         if(mesh.Desc.Type === "Orbit") {
           uniformMatrix.set(model);
           gl.uniformMatrix4fv(orbitModelLocation, false, uniformMatrix);
@@ -1560,7 +1675,7 @@ const solarSystem = (() => {
         }
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[index]);
         const indices = graphics.Buffers.Elements[index].Data;
-        const indexType = indices instanceof Uint8Array ? gl.UNSIGNED_BYTE : gl.UNSIGNED_SHORT;
+        const indexType = indices instanceof Uint8Array ? gl.UNSIGNED_BYTE : indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT;
         const [offset, count] = shard ? shard.Slice : mesh.GeometrySlices[node.Slice].Slice;
         gl.drawElements(sparks ? gl.POINTS : mesh.Desc.Type === "Line" ? gl.LINE_LOOP : gl.TRIANGLES, count, indexType, offset * indices.BYTES_PER_ELEMENT);
       }
@@ -1578,7 +1693,7 @@ const solarSystem = (() => {
           fleetNodeRadii[id] = radius;
           if(transparent) largestLightRadius = Math.max(largestLightRadius, radius);
           localFleetRadius = Math.max(localFleetRadius, Math.hypot(transform[12], transform[13], transform[14]) + radius);
-          if(type !== "Point") (transparent ? fleetEmissive : fleetOpaque).push(id);
+          if(type !== "Point" && !world.Fleet.NativeNodes.has(id)) (transparent ? fleetEmissive : fleetOpaque).push(id);
         }
         else if(transparent) emissive.push(id);
         else if(type === "Orbit") orbits.push(id);
@@ -1615,6 +1730,14 @@ const solarSystem = (() => {
       for(const location of visibleFleets) {
         if(!location.SolidsInRange) continue;
         for(const id of fleetOpaque) drawNode(id, location);
+        const q = location.Rotation, inverseRotation = [-q[0], -q[1], -q[2], q[3]];
+        const eye = n3.subtract(new Float64Array(3), camera.position, location.Center);
+        n3.transformQuat(eye, eye, inverseRotation);
+        n3.scale(eye, eye, 1 / location.Scale);
+        const front = n3.transformQuat(n3.create(), camera.front, inverseRotation);
+        location.PlayerList ??= {Solid: [], Alpha: []};
+        engine.Scene.BuildRenderList(eye, front, location.PlayerList, location.PlayerNodes);
+        for(const id of location.PlayerList.Solid) drawNode(id, location);
         for(const burst of bursts)
           if(location.IncludesNode(burst.Node))
             for(const shard of burst.Shards) drawNode(burst.Node, location, shard);
@@ -1622,6 +1745,9 @@ const solarSystem = (() => {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
+      for(const location of visibleFleets)
+        if(location.SolidsInRange)
+          for(const id of location.PlayerList.Alpha) drawNode(id, location);
       for(const id of orbits) drawNode(id);
       if(cloudNode !== EID_INVALID) {
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);

@@ -16,7 +16,7 @@ const galaxyGame = (() => {
   }
 
   function galaxyGameSetup(world) {
-    world.Cube = world.Engine.CreateBox({Origin: [1, 1, 1], HalfSizes: [1, 1, 1]}, "Logo cube");
+    world.Cube = world.Engine.CreateBox({Origin: [1, 1, 1], HalfSizes: [1, 1, 1]}, "Logo cube", false);
     world.Engine.SetPosition(world.Cube, [0, 0, -12]);
     world.Explosions.push(new galaxyExplosion.SExplosion(world.Engine, world.Cube, world.Random));
     world.Engine.UpdateTransforms();

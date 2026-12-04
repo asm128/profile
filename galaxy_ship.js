@@ -230,7 +230,7 @@ const galaxyShip = (() => {
     const entity = engine.CreateEntity("Engine sparks");
     engine.SetParent(entity, module);
     const scene = engine.Scene;
-    const id = scene.CreateRenderNode(buildPlasmaJet(phase), "Engine sparks", true);
+    const id = scene.CreateRenderNode(buildPlasmaJet(phase), "Engine sparks", true, false);
     engine.Entities.Entities[entity].RenderNode = id;
     const node = scene.RenderNodes.RenderNodes[id];
     scene.Graphics.Meshes.Elements[node.Mesh].Desc.Type = "Point";
@@ -252,7 +252,7 @@ const galaxyShip = (() => {
       engine.SetPosition(module, [2.5 * scale, 0, 0]);
       engine.SetRotation(module, [0, -turn * 2, 0]);
       const geometry = buildModuleGeometry(name);
-      const renderNode = scene.CreateRenderNode(geometry, "Galaxy Hell " + name, true);
+      const renderNode = scene.CreateRenderNode(geometry, "Galaxy Hell " + name, true, false);
       const node = scene.RenderNodes.RenderNodes[renderNode];
       const mesh = scene.Graphics.Meshes.Elements[node.Mesh];
       mesh.TangentBuffer = scene.Graphics.Buffers.Create({Desc: {Usage: "Tangent"}, Data: buildTangents(geometry)});
@@ -286,7 +286,7 @@ const galaxyShip = (() => {
   function createChaseShot(engine, name, geometry, color) {
     const entity = engine.CreateEntity(name);
     const scene = engine.Scene;
-    const node = scene.CreateRenderNode(geometry, name, true);
+    const node = scene.CreateRenderNode(geometry, name, true, false);
     engine.Entities.Entities[entity].RenderNode = node;
     const renderNode = scene.RenderNodes.RenderNodes[node];
     scene.Graphics.Skins.Elements[renderNode.Skin].Material.Color.Diffuse = color;
@@ -420,15 +420,37 @@ const galaxyShip = (() => {
   }
 
   function createFleet(engine, stage = 28) {
-    const escape = create(engine);
+    const template = create(engine);
+    const players = new Map(), nativeNodes = new Set();
+    function createPlayer() {
+      const flight = engine.CreateEntity("Fleeing SSiege player");
+      const ship = ssiegeShip.create(engine);
+      engine.SetParent(ship.Core, flight);
+      function collect(entity, list) {
+        const node = engine.GetRenderNode(entity);
+        list.push(node);
+        nativeNodes.add(node);
+        // The background engine ticks in minutes. SSiege's rotations are per second.
+        engine.Integrator.Flags[engine.GetRigidBody(entity)].TimeScale = 60;
+        for(const child of engine.Entities.GetChildren(entity)) collect(child, list);
+        return list;
+      }
+      const body = [engine.GetRenderNode(ship.Core)];
+      nativeNodes.add(body[0]);
+      engine.Integrator.Flags[engine.GetRigidBody(ship.Core)].TimeScale = 60;
+      collect(ship.Ring, body);
+      players.set(flight, {...ship, BodyNodes: body, PartNodes: ship.Cranes.map(crane => collect(crane, []))});
+      return flight;
+    }
     const graphics = engine.Scene.Graphics, nodes = engine.Scene.RenderNodes.RenderNodes;
-    const partModels = new Map(engine.Entities.GetChildren(escape).map((orbit, i) => {
+    const partModels = new Map(engine.Entities.GetChildren(template).map((orbit, i) => {
       const entity = engine.Entities.GetChildren(orbit)[0];
       return [modules[i][1], {...nodes[engine.GetRenderNode(entity)]}];
     }));
     const skins = new Map();
-    const ships = Array.from({length: pursuitOffsets.length + 1}, (_, index) => index === 0 ? escape : engine.Clone(escape, false, false, false));
-    const traffic = createTraffic(engine, escape);
+    const ships = [createPlayer(), template];
+    while(ships.length <= pursuitOffsets.length) ships.push(engine.Clone(template, false, false, false));
+    const traffic = createTraffic(engine, template);
     const originalTraffic = traffic.slice();
     for(const ship of originalTraffic) {
       traffic.push({...ship, Entity: engine.Clone(ship.Entity, false, false, false),
@@ -463,33 +485,39 @@ const galaxyShip = (() => {
     });
     // stageSetup uses one player at index zero and the generated level's default offset of zero.
     function initializeShip(entity, shipIndex) {
-      const player = shipIndex === 0, orbits = engine.Entities.GetChildren(entity);
-      const parts = orbits.map((orbit, i) => {
+      const player = shipIndex === 0, native = players.get(entity);
+      const mounts = native ? native.Cranes : engine.Entities.GetChildren(entity);
+      const parts = mounts.map((mount, i) => {
+        const orbit = native ? native.Core : mount;
         let index = 4;
         if(player) index = Math.min(Math.floor(stage / 4) + i, stage, weaponDefinitions.length - 1);
         else if(shipIndex >= 4 && (shipIndex - 2) % 3 === 0 && i === 0)
           index = Math.trunc((shipIndex - 5) / 3) % (weaponDefinitions.length >> 1);
         const def = weaponDefinitions[index], effect = projectileEffects[def.Munition];
-        const module = engine.Entities.GetChildren(orbit)[0], node = nodes[engine.GetRenderNode(module)];
-        const model = partModels.get(def.Type);
-        node.Mesh = model.Mesh;
-        const image = (((shipIndex * partTypeCount + def.Type) * weaponTypeCount + def.Weapon) * loadCount + def.Munition) % 256;
-        if(!skins.has(image)) {
-          const skin = graphics.Skins.Clone(model.Skin);
-          graphics.Skins.Elements[skin].Textures[0] = graphics.Surfaces.Create(buildBandTexture(image), "Ship bands " + image);
-          skins.set(image, skin);
+        const module = native ? mount : engine.Entities.GetChildren(orbit)[0];
+        const node = nodes[engine.GetRenderNode(module)];
+        if(!native) {
+          const model = partModels.get(def.Type);
+          node.Mesh = model.Mesh;
+          const image = (((shipIndex * partTypeCount + def.Type) * weaponTypeCount + def.Weapon) * loadCount + def.Munition) % 256;
+          if(!skins.has(image)) {
+            const skin = graphics.Skins.Clone(model.Skin);
+            graphics.Skins.Elements[skin].Textures[0] = graphics.Surfaces.Create(buildBandTexture(image), "Ship bands " + image);
+            skins.set(image, skin);
+          }
+          node.Skin = skins.get(image);
         }
-        node.Skin = skins.get(image);
         const interval = def.MaxDelay * (player ? 1 : 1 + 2 * i);
         const name = def.Munition === load.Cannonball ? (player ? "Player" : "Enemy") + " cannonball" : effect.Name;
         const count = Math.ceil(def.ShotLifetime / interval) * def.ParticleCount;
         return {Entity: module, Orbit: orbit, Position: n3.create(), Definition: def, Effect: effect,
-          Node: engine.GetRenderNode(module), Exhaust: engine.GetRenderNode(engine.Entities.GetChildren(module)[0]),
-          Health: {Value: def.MaxHealth, Limit: def.MaxHealth}, Interval: interval, Delay: interval * i / orbits.length,
+          Node: engine.GetRenderNode(module), Nodes: native ? native.PartNodes[i]
+            : [engine.GetRenderNode(module), engine.GetRenderNode(engine.Entities.GetChildren(module)[0])],
+          Health: {Value: def.MaxHealth, Limit: def.MaxHealth}, Interval: interval, Delay: interval * i / mounts.length,
           Heat: 0, CoolingDown: false, Sequence: 0,
           Shots: Array.from({length: count}, () => createParticleShot(name))};
       });
-      return {Entity: entity, Team: player ? 0 : 1, Position: n3.create(), Heading: n3.create(), Parts: parts,
+      return {Entity: entity, BodyNodes: native?.BodyNodes ?? [], Team: player ? 0 : 1, Position: n3.create(), Heading: n3.create(), Parts: parts,
         Health: parts.reduce((sum, part) => sum + part.Health.Value, 0)};
     }
     const deathClock = {Age: Infinity};
@@ -501,7 +529,7 @@ const galaxyShip = (() => {
     }
     const phase = Math.PI / 2 + Math.random() * Math.PI;
     const firstChase = makeChase(ships, 0, null);
-    const group = ships.map(ship => engine.Clone(ship, false, false, false));
+    const group = ships.map((ship, i) => i === 0 ? createPlayer() : engine.Clone(ship, false, false, false));
     const starts = group.slice(1).map(() => {
       const angle = Math.random() * 2 * Math.PI, radius = 2 + Math.random() * 6;
       return n3.fromValues(radius * Math.cos(angle), (Math.random() - .5) * 2, radius * Math.sin(angle));
@@ -510,9 +538,9 @@ const galaxyShip = (() => {
     for(const ship of traffic.slice()) {
       traffic.push({...ship, Entity: engine.Clone(ship.Entity, false, false, false), Phase: ship.Phase + Math.PI});
     }
-    const hexShips = [...chases.flatMap(chase => chase.Ships.filter((_, index) => index % (formations.length + 1) === 0)),
+    const hexShips = [...chases.flatMap(chase => chase.Ships.filter((_, index) => index > 0 && index % (formations.length + 1) === 0)),
       ...traffic.filter(ship => ship.Hex).map(ship => ship.Entity)];
-    return {Chases: chases, DeathClock: deathClock, Ships: chases.flatMap(chase => chase.Ships), Traffic: traffic, HexShips: hexShips,
+    return {NativeNodes: nativeNodes, Chases: chases, DeathClock: deathClock, Ships: chases.flatMap(chase => chase.Ships), Traffic: traffic, HexShips: hexShips,
       Shots: chases.flatMap(chase => chase.Combatants.flatMap(ship => ship.Parts.flatMap(part => part.Shots)))};
   }
 
@@ -647,7 +675,7 @@ const galaxyShip = (() => {
     owner.Health -= applied;
     if(hit.Health.Value === 0) {
       const {Flags: flags, BaseTransforms} = engine.Scene.RenderNodes;
-      flags[hit.Node].NoDraw = flags[hit.Exhaust].NoDraw = true;
+      for(const node of hit.Nodes) flags[node].NoDraw = true;
       // Capture this tick's hierarchical pose before the next render-transform update.
       const transform = entity => engine.Integrator.GetTransform(engine.GetRigidBody(entity));
       const pose = m4.multiply(m4.create(), transform(owner.Entity), transform(hit.Orbit));
@@ -655,6 +683,7 @@ const galaxyShip = (() => {
       m4.multiply(pose, pose, BaseTransforms[hit.Node].Model);
       chase.Explosions.push(new galaxyExplosion.ShipBreakup(engine, hit, owner, pose, false, hullScale));
       if(owner.Health === 0) {
+        for(const node of owner.BodyNodes) flags[node].NoDraw = true;
         const core = new galaxyExplosion.ShipBreakup(engine, hit, owner, pose, true, hullScale);
         for(const burst of chase.Explosions)
           if(burst.Ship === owner.Entity) burst.Sink = core.Origin;
@@ -704,10 +733,11 @@ const galaxyShip = (() => {
     const flags = engine.Scene.RenderNodes.Flags;
     for(const ship of chase.Combatants) {
       ship.Health = 0;
+      for(const node of ship.BodyNodes) flags[node].NoDraw = false;
       ship.Parts.forEach((part, i) => {
         part.Health.Value = part.Health.Limit;
         ship.Health += part.Health.Value;
-        flags[part.Node].NoDraw = flags[part.Exhaust].NoDraw = false;
+        for(const node of part.Nodes) flags[node].NoDraw = false;
         part.Delay = part.Interval * i / ship.Parts.length;
         part.Heat = part.Sequence = 0;
         part.CoolingDown = false;

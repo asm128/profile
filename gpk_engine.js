@@ -1,6 +1,6 @@
 "use strict";
 
-// Browser translation of the box creation and resource ownership path in gpk_engine.
+// Scene, resource managers and entity hierarchy shared by the GPK and LLC samples.
 // IDs index parallel manager arrays, as they do in the C++ engine.
 const gpkEngine = (() => {
   const EID_INVALID = 0xFFFFFFFF;
@@ -14,16 +14,29 @@ const gpkEngine = (() => {
   }
 
   class SResourceManager {
-    constructor() {
+    constructor(type = "") {
+      this.Type = type;
       this.Elements = [];
       this.Names = [];
     }
-    Create(value, name = "") {
+    Save() { return llcSceneIO.saveManager(this); }
+    Load(input) { return llcSceneIO.loadManager(this, input); }
+    find(name, offset = 0) { return this.Names.indexOf(name, offset); }
+    get(key) { return this.Elements[typeof key === "string" ? this.find(key) : key]; }
+    Create(value = null, name = "") {
+      if(typeof value === "string" && arguments.length === 1) return this.push_back(null, value);
+      return this.push_back(value, name);
+    }
+    push_back(value, name = "") {
       this.Names.push(name);
       return this.Elements.push(value) - 1;
     }
-    Clone(id) { return this.Create(copy(this.Elements[id]), this.Names[id]); }
+    Clone(id) {
+      if(!Number.isInteger(id) || id < 0 || id >= this.size()) throw new RangeError("Invalid resource ID");
+      return this.push_back(copy(this.Elements[id]), this.Names[id]);
+    }
     Delete(id) {
+      if(!Number.isInteger(id) || id < 0 || id >= this.size()) throw new RangeError("Invalid resource ID");
       const last = this.Elements.length - 1;
       this.Elements[id] = this.Elements[last];
       this.Names[id] = this.Names[last];
@@ -106,17 +119,29 @@ const gpkEngine = (() => {
       this.Cameras[result] = this.Cameras[id];
       return result;
     }
+    Save() { return llcSceneIO.saveNodes(this); }
+    Load(input) { return llcSceneIO.loadNodes(this, input); }
+    Delete(id) {
+      if(!Number.isInteger(id) || id < 0 || id >= this.size()) throw new RangeError("Invalid render node");
+      for(const array of [this.RenderNodes, this.Flags, this.Transforms, this.BaseTransforms, this.Lights, this.Cameras]) {
+        array[id] = array[array.length - 1];
+        array.pop();
+      }
+    }
     size() { return this.RenderNodes.length; }
   }
 
   class SEngineGraphics {
     constructor() {
-      this.Buffers = new SResourceManager();
-      this.Surfaces = new SResourceManager();
-      this.Meshes = new SResourceManager();
-      this.Skins = new SResourceManager();
-      this.Shaders = new SResourceManager();
+      this.Buffers = new SResourceManager("Buffers");
+      this.Surfaces = new SResourceManager("Surfaces");
+      this.Meshes = new SResourceManager("Meshes");
+      this.Skins = new SResourceManager("Skins");
+      this.Shaders = new SResourceManager("Shaders");
+      this.Fonts = new SResourceManager("Fonts");
     }
+    Save() { return llcSceneIO.saveGraphics(this); }
+    Load(input) { return llcSceneIO.loadGraphics(this, input); }
   }
 
   class SEngineScene {
@@ -124,7 +149,27 @@ const gpkEngine = (() => {
       this.Graphics = new SEngineGraphics();
       this.RenderNodes = new SRenderNodeManager();
     }
-    CreateRenderNode(geometry, name, createSkin) {
+    Save() { return llcSceneIO.save(this); }
+    Load(input) { return llcSceneIO.load(this, input); }
+    BuildRenderList(cameraPosition, cameraFront, list, candidates = this.RenderNodes.RenderNodes.keys()) {
+      list.Solid.length = list.Alpha.length = 0;
+      const nodes = this.RenderNodes, graphics = this.Graphics;
+      const depths = new Map(), model = new Float64Array(16);
+      for(const id of candidates) {
+        const node = nodes.RenderNodes[id], skin = graphics.Skins.get(node.Skin);
+        if(nodes.Flags[id].NoDraw || !graphics.Meshes.get(node.Mesh) || !skin) continue;
+        llcMath.m4.multiply(model, nodes.Transforms[id].Model, nodes.BaseTransforms[id].Model);
+        const depth = (model[12] - cameraPosition[0]) * cameraFront[0]
+          + (model[13] - cameraPosition[1]) * cameraFront[1] + (model[14] - cameraPosition[2]) * cameraFront[2];
+        if(depth <= 0) continue;
+        depths.set(id, depth);
+        (skin.Material.Color.Diffuse[3] < 1 ? list.Alpha : list.Solid).push(id);
+      }
+      list.Solid.sort((a, b) => depths.get(a) - depths.get(b));
+      list.Alpha.sort((a, b) => depths.get(b) - depths.get(a));
+      return list;
+    }
+    CreateRenderNode(geometry, name, createSkin, nativeMaterial = true) {
       const graphics = this.Graphics;
       const vertexCount = geometry.Positions.length / 3;
       const indexData = vertexCount <= 255 ? new Uint8Array(geometry.PositionIndices)
@@ -136,7 +181,7 @@ const gpkEngine = (() => {
         graphics.Buffers.Create({Desc: {Usage: "Normal", Format: "Float32x3"}, Data: new Float32Array(geometry.Normals)}),
         graphics.Buffers.Create({Desc: {Usage: "UV", Format: "Float32x2"}, Data: new Float32Array(geometry.TextureCoords)}),
       ];
-      const mesh = {GeometryBuffers: buffers, GeometrySlices: [], Desc: {Mode: "List", Type: "Triangle", NormalMode: "Point"}};
+      const mesh = {GeometryBuffers: buffers, ConstantBuffers: [], GeometrySlices: [], Desc: {Mode: "List", Type: "Triangle", NormalMode: "Point"}};
       const idMesh = graphics.Meshes.Create(mesh, name);
       const idNode = this.RenderNodes.Create();
       const node = this.RenderNodes.RenderNodes[idNode];
@@ -145,6 +190,18 @@ const gpkEngine = (() => {
         const skin = {Material: {Color: {Diffuse: [1, 1, 1, 1]}}, Textures: []};
         node.Skin = graphics.Skins.Create(skin);
         skin.Textures.push(graphics.Surfaces.Create({Desc: {ColorType: "RGBA", Dimensions: [32, 32]}, Data: new Uint8Array(32 * 32 * 4).fill(255)}));
+        if(nativeMaterial) {
+          const half = 128 / 255, ambient = (Math.floor(128 * .1) / 255) * .1;
+          skin.Material = {Color: {Diffuse: [half, half, 0, 1], Ambient: [ambient, ambient, 0, 1], Specular: [1, 1, 1, 1]},
+            Emission: [0, 0, 0], SpecularPower: .5};
+          const surface = graphics.Surfaces.get(skin.Textures[0]), band = Math.floor(Math.random() * 16);
+          const intensity = band < 8 ? 128 : 255;
+          const color = band === 7 ? [192, 192, 192] : band === 8 ? [128, 128, 128]
+            : [band & 4 ? intensity : 0, band & 2 ? intensity : 0, band & 1 ? intensity : 0];
+          surface.Desc.ColorType = "BGRA";
+          const bgra = [color[2], color[1], color[0], 255];
+          for(let pixel = 32 * 10; pixel < 32 * 20; ++pixel) surface.Data.set(bgra, pixel * 4);
+        }
         mesh.GeometrySlices.push({Slice: [0, geometry.PositionIndices.length]});
         node.Slice = 0;
         node.Shader = graphics.Shaders.Create({Name: "psSolid"}, "psSolid");
@@ -154,12 +211,12 @@ const gpkEngine = (() => {
     Clone(idNode, cloneSkin, cloneSurfaces, cloneShaders) {
       const idNew = this.RenderNodes.Clone(idNode);
       const node = this.RenderNodes.RenderNodes[idNew];
-      if(cloneShaders && node.Shader !== EID_INVALID)
+      if(cloneShaders && node.Shader < this.Graphics.Shaders.size())
         node.Shader = this.Graphics.Shaders.Clone(node.Shader);
-      if(cloneSkin && node.Skin !== EID_INVALID) {
+      if(cloneSkin && node.Skin < this.Graphics.Skins.size()) {
         node.Skin = this.Graphics.Skins.Clone(node.Skin);
         const skin = this.Graphics.Skins.Elements[node.Skin];
-        if(cloneSurfaces) skin.Textures = skin.Textures.map(id => this.Graphics.Surfaces.Clone(id));
+        if(cloneSurfaces && skin) skin.Textures = skin.Textures.map(id => this.Graphics.Surfaces.Clone(id));
       }
       return idNew;
     }
@@ -189,7 +246,7 @@ const gpkEngine = (() => {
         const position = corner.map((value, axis) => value * params.HalfSizes[axis] * 2 - params.Origin[axis]);
         llcMath.n3.transformQuat(transformed, position, params.Orientation);
         geometry.Positions.push(...transformed);
-        geometry.Normals.push(...faceNormals[face]);
+        geometry.Normals.push(...llcMath.n3.transformQuat(transformed, faceNormals[face], params.Orientation));
         geometry.TextureCoords.push(vertex & 1, vertex >> 1);
       }
     }
@@ -296,12 +353,13 @@ const gpkEngine = (() => {
       n3.add(frame.AccumulatedForce, frame.AccumulatedForce, force);
       this.Flags[id].Active = true;
     }
-    Integrate(duration) {
+    Integrate(frameDuration) {
       const {quat, n3} = llcMath;
-      const durationHalfSquared = duration * duration * .5;
+
       for(let id = 0; id < this.Flags.length; ++id) {
         const flags = this.Flags[id];
         if(!flags.Active) continue;
+        const duration = frameDuration * (flags.TimeScale ?? 1), durationHalfSquared = duration * duration * .5;
         this.GetTransform(id);
         const frame = this.Frames[id];
         const forces = this.Forces[id];
@@ -339,6 +397,10 @@ const gpkEngine = (() => {
       this.Entities = new SVirtualEntityManager();
       this.Integrator = new SRigidBodyIntegrator();
       this.ParamsBox = [];
+      this.ParamsSphere = [];
+      this.ParamsTube = [];
+      this.ParamsDisc = [];
+      this.ParamsCylinder = [];
     }
     CreateEntity(name = "") {
       const id = this.Entities.Create(name);
@@ -348,26 +410,50 @@ const gpkEngine = (() => {
 
     GetRenderNode(idEntity) { return this.Entities.Entities[idEntity].RenderNode; }
     GetRigidBody(idEntity) { return this.Entities.Entities[idEntity].RigidBody; }
-    CreateEntityFromGeometry(name, halfSizes, createSkin, params, cache, builder) {
+    CreateEntityFromGeometry(name, halfSizes, createSkin, params, cache, builder, nativeMaterial = true) {
       const idEntity = this.CreateEntity(name);
       const entity = this.Entities.Entities[idEntity];
       this.Integrator.SetHalfSizes(entity.RigidBody, halfSizes);
-      const cached = cache.find(entry => entry.Params.Origin.every((value, i) => value === params.Origin[i])
-        && entry.Params.HalfSizes.every((value, i) => value === params.HalfSizes[i]));
+      // SParams equality in llc_geometry.h excludes Orientation.
+      const key = Object.keys(params).filter(field => field !== "Orientation").sort()
+        .map(field => String(params[field])).join("|");
+      const cached = cache.find(entry => entry.Key === key && entry.NativeMaterial === nativeMaterial);
       if(cached) entity.RenderNode = this.Scene.Clone(cached.RenderNode, true, true, true);
       else {
-        entity.RenderNode = this.Scene.CreateRenderNode(builder(params), name, createSkin);
-        cache.push({Params: copy(params), RenderNode: entity.RenderNode});
+        entity.RenderNode = this.Scene.CreateRenderNode(builder(params), name, createSkin, nativeMaterial);
+        cache.push({Key: key, NativeMaterial: nativeMaterial, RenderNode: entity.RenderNode});
       }
       return idEntity;
     }
-    CreateBox(params = {}, name = "Box") {
+    CreateBox(params = {}, name = "Box", nativeMaterial = true) {
       const box = {
         Origin: params.Origin || [.5,.5,.5],
         HalfSizes: params.HalfSizes || [.5,.5,.5],
         Orientation: params.Orientation || [0,0,0,1],
       };
-      return this.CreateEntityFromGeometry(name, box.HalfSizes, true, box, this.ParamsBox, geometryBuildBox);
+      return this.CreateEntityFromGeometry(name, box.HalfSizes, true, box, this.ParamsBox, geometryBuildBox, nativeMaterial);
+    }
+    CreateSphere(params = {}, name = "Sphere") {
+      const p = {...llcGeometry.defaults, CellCount: [32, 32], Reverse: false, Radius: .5, ...params};
+      return this.CreateEntityFromGeometry(name, Array(3).fill(p.Radius), true, p, this.ParamsSphere, llcGeometry.sphere);
+    }
+    CreateDisc(params = {}, name = "Disc") {
+      const p = {...llcGeometry.defaults, Slices: 16, Radius: .5, ...params};
+      return this.CreateEntityFromGeometry(name, [p.Radius, 0, p.Radius], true, p, this.ParamsDisc, llcGeometry.disc);
+    }
+    CreateTube(params = {}, name = "Tube") {
+      const p = {...llcGeometry.defaults, CellCount: [16, 1], Reverse: false, RadiusYMin: [.45, .5], RadiusYMax: [.45, .5], Height: 1, ...params};
+      const radius = Math.max(p.RadiusYMin[1], p.RadiusYMax[1]);
+      return this.CreateEntityFromGeometry(name, Array(3).fill(radius), true, p, this.ParamsTube, llcGeometry.tube);
+    }
+    CreateCylinder(params = {}, name = "Cylinder") {
+      const p = {...llcGeometry.defaults, CellCount: [16, 2], Reverse: false, Radius: [.5, .5], Height: 1, ...params};
+      const radius = Math.max(...p.Radius);
+      return this.CreateEntityFromGeometry(name, [radius, p.Height * .5, radius], true, p, this.ParamsCylinder, llcGeometry.cylinder);
+    }
+    SetColorDiffuse(entity, color) {
+      const node = this.Scene.RenderNodes.RenderNodes[this.GetRenderNode(entity)];
+      this.Scene.Graphics.Skins.get(node.Skin).Material.Color.Diffuse = Array.from(color);
     }
     Clone(idSource, cloneSkin, cloneSurfaces, cloneShaders) {
       const source = this.Entities.Entities[idSource];
