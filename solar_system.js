@@ -6,6 +6,7 @@ const solarSystem = (() => {
   const turn = 2 * Math.PI;
   const orbitColorGain = 2;
   const radians = Math.PI / 180;
+  const fighterLaunchAltitudeKm = 9.144, fighterLaunchMach = 2;
   const atmosphereRadius = 1.16; // Outer edge of the rendered atmospheric shell, in body radii.
   function smoothUnit(value) {
     const t = Math.max(0, Math.min(1, value));
@@ -203,6 +204,7 @@ const solarSystem = (() => {
     }
     const firstFleetEntity = engine.Entities.Entities.length;
     const fleet = galaxyShip.createFleet(engine);
+    fleet.Chases[0].Peaceful = true;
     const fleetNodes = new Set(engine.Entities.Entities.slice(firstFleetEntity)
       .map(entity => entity.RenderNode).filter(id => id !== EID_INVALID));
     const chaseByNode = new Int8Array(scene.RenderNodes.size()).fill(-1);
@@ -240,6 +242,7 @@ const solarSystem = (() => {
       // Allow for the fleet's vertical flight paths and hulls above each pole.
       const clearance = gasGiant || moon ? planetRadius * 1.05 + 3.5 * scale : 0;
       return Array.from({length: groupCount}, (_, index) => ({
+        Name: name,
         IncludesNode: id => chaseByNode[id] < 0 || chaseLocations[chaseByNode[id]] === index,
         PlayerNodes: Array.from(fleet.NativeNodes).filter(id => chaseLocations[chaseByNode[id]] === index),
         Node: node, Scale: scale,
@@ -252,9 +255,22 @@ const solarSystem = (() => {
         Model: new Float64Array(16),
       }));
     });
+    const earthLocation = fleetLocations.find(location => location.Name === "Earth");
+    const launchPlayer = fleet.Chases[0].Players[0];
+    const launchNodes = new Set([...launchPlayer.BodyNodes, ...launchPlayer.Parts.flatMap(part => part.Nodes)]);
+    earthLocation.IncludesNode = id => launchNodes.has(id);
+    earthLocation.PlayerNodes = Array.from(launchNodes);
+    const fighter = jetFighter.create(engine, earthLocation.Scale * galaxyShip.hullScale);
+    const launch = {
+      Active: false,
+      AltitudeScene: fighterLaunchAltitudeKm * kilometersToScene,
+      Carrier: fleet.Chases[0].Players[0].Entity,
+      Fighter: fighter,
+      Location: earthLocation,
+    };
     updateCelestial(0);
     engine.UpdateTransforms();
-    return {Engine: engine, Bodies: bodies, KilometersToScene: kilometersToScene, Fleet: fleet, FleetNodes: fleetNodes, ChaseByNode: chaseByNode, FleetLocations: fleetLocations, PlanetFacts: planets, Clouds: clouds, UpdateCelestial: updateCelestial};
+    return {Engine: engine, Bodies: bodies, KilometersToScene: kilometersToScene, Fleet: fleet, FleetNodes: fleetNodes, ChaseByNode: chaseByNode, FleetLocations: fleetLocations, FighterLaunch: launch, PlanetFacts: planets, Clouds: clouds, UpdateCelestial: updateCelestial};
   }
 
   function createCameraControls(canvas, world, view) {
@@ -263,10 +279,11 @@ const solarSystem = (() => {
     const targets = new Map([["", null]]);
     for(const [name, body] of bodies) targets.set(name, engine.GetRenderNode(body.Body));
     const earth = targets.get("Earth");
+    if(world.FighterLaunch) targets.set("Fighter", earth);
     const earthRadius = earth === undefined ? 0 : nodes.BaseTransforms[earth].NodeSize[0];
     const earthRadiusKm = earthRadius / world.KilometersToScene;
     // Ceilings in km above the terrain: 30,000 ft, 100,000 ft, and the edge of space.
-    const earthFlightBands = [[9.144, 2], [30.48, 5], [100, 15], [Infinity, Infinity]];
+    const earthFlightBands = [[fighterLaunchAltitudeKm, fighterLaunchMach], [30.48, 5], [100, 15], [Infinity, Infinity]];
     const spaceAltitudeKm = earthFlightBands[2][0];
     // Standard-atmosphere layer temperatures.
     const airLayers = [[0, 288.15], [11, 216.65], [20, 216.65], [32, 228.65],
@@ -345,13 +362,29 @@ const solarSystem = (() => {
       timeRate.blur();
     });
     let tracking = true, fast = false, selectedPlanet = planets[0], surface = null;
+    let fighterMode = Boolean(world.FighterLaunch), fighterReleased = false, fighterSeconds = 0;
+    const fighterPosition = new Float64Array(3), fighterHeading = n3.create(), fighterRadial = n3.create();
+    const fighterModelUp = n3.create(), fighterCross = n3.create();
+    const carrierWorld = m4.create(), fighterRotation = quat.create(), fighterRoll = quat.create();
     const approachRadius = 3, eyeHeight = .00002; // In body radii.
     function updateMode() {
+      if(fighterMode) {
+        mode.textContent = fighterReleased ? "Mach 2" : "Docked";
+        mode.title = "Replay the fighter launch from the mothership at 30,000 feet.";
+        mode.setAttribute("aria-pressed", "true");
+        return;
+      }
       mode.textContent = surface ? (surface.height === eyeHeight ? "Landed" : "Approach") : tracking ? "Orbit" : "Free";
       mode.title = surface ? "W to follow the landing approach, S to back up. WASD on the ground. Space to lift off." : "Toggle orbit tracking. Hold W near a solid world to land.";
       mode.setAttribute("aria-pressed", String(tracking));
     }
     function toggleMode() {
+      if(fighterMode) {
+        fighterReleased = false;
+        fighterSeconds = 0;
+        updateMode();
+        return;
+      }
       surface = null;
       tracking = !tracking;
       updateMode();
@@ -369,10 +402,19 @@ const solarSystem = (() => {
     function selectTarget(name) {
       distances.set(select.dataset.target || "", surface ? minimum : distance);
       surface = null;
-      updateMode();
       select.value = name;
       select.dataset.target = name;
-      target = targets.get(name);
+      fighterMode = name === "Fighter" && Boolean(world.FighterLaunch);
+      if(world.FighterLaunch) world.FighterLaunch.Active = fighterMode;
+      target = fighterMode ? earth : targets.get(name);
+      if(fighterMode) {
+        selectedPlanet = "Earth";
+        minimum = world.FighterLaunch.Fighter.Scale;
+        fighterReleased = false;
+        fighterSeconds = 0;
+        updateMode();
+        return;
+      }
       if(planets.includes(name)) selectedPlanet = name;
       const radius = target === null ? 0 : nodes.BaseTransforms[target].NodeSize[0];
       minimum = target === null ? .01 : radius * 2.2;
@@ -397,12 +439,14 @@ const solarSystem = (() => {
         }
       }
       n3.scaleAndAdd(position, targetCenter(), front, -distance);
+      updateMode();
     }
 
     select.addEventListener("change", () => {
       selectTarget(select.value);
       select.blur();
     });
+    if(world.FighterLaunch) selectTarget("Fighter");
     window.addEventListener("wheel", event => {
       if(!event.shiftKey || event.ctrlKey || event.deltaY === 0 || !event.cancelable) return;
       event.preventDefault();
@@ -626,7 +670,51 @@ const solarSystem = (() => {
       n3.scale(delta, delta, allowed / lengthKm);
     }
 
+    function updateFighterView(duration) {
+      const launch = world.FighterLaunch;
+      const carrier = engine.Integrator.GetTransform(engine.GetRigidBody(launch.Carrier));
+      m4.multiply(carrierWorld, launch.Location.Model, carrier);
+      n3.normalize(fighterHeading, carrierWorld.subarray(4, 7));
+      if(!fighterReleased) {
+        n3.set(fighterPosition, carrierWorld[12], carrierWorld[13], carrierWorld[14]);
+        n3.scaleAndAdd(fighterPosition, fighterPosition, fighterHeading, launch.Fighter.Length * .65);
+        fighterSeconds += duration;
+        if(fighterSeconds >= 3) {
+          fighterReleased = true;
+          updateMode();
+        }
+      } else {
+        const simulatedSeconds = duration * timeScale * 60;
+        const speed = fighterLaunchMach * soundSpeedKm(fighterLaunchAltitudeKm) * world.KilometersToScene;
+        n3.scaleAndAdd(fighterPosition, fighterPosition, fighterHeading, speed * simulatedSeconds);
+      }
+      n3.normalize(fighterRadial, n3.subtract(fighterRadial, fighterPosition, targetCenter()));
+      engine.SetPosition(launch.Fighter.Root, fighterPosition);
+      galaxyShip.pointAlong(engine, launch.Fighter.Root, fighterHeading, fighterRotation);
+      n3.transformQuat(fighterModelUp, [0, 0, 1], fighterRotation);
+      const roll = Math.atan2(n3.dot(fighterHeading, n3.cross(fighterCross, fighterModelUp, fighterRadial)),
+        n3.dot(fighterModelUp, fighterRadial));
+      quat.multiply(fighterRotation, fighterRotation, quat.setAxisAngle(fighterRoll, [0, 1, 0], roll));
+      engine.SetOrientation(launch.Fighter.Root, fighterRotation);
+      engine.UpdateTransforms();
+
+      n3.scaleAndAdd(position, fighterPosition, fighterHeading, -launch.Fighter.Length * 3.5);
+      n3.scaleAndAdd(position, position, fighterRadial, launch.Fighter.Length);
+      n3.scaleAndAdd(front, fighterPosition, fighterHeading, launch.Fighter.Length * .8);
+      n3.normalize(front, n3.subtract(front, front, position));
+      n3.normalize(right, n3.cross(right, fighterRadial, front));
+      n3.cross(up, front, right);
+      view.set([
+        right[0], up[0], -front[0], 0,
+        right[1], up[1], -front[1], 0,
+        right[2], up[2], -front[2], 0,
+        -n3.dot(position, right), -n3.dot(position, up), n3.dot(position, front), 1,
+      ]);
+      return launch.Fighter.Scale * .08;
+    }
+
     function updateView(duration) {
+      if(fighterMode) return updateFighterView(duration);
       const inputRate = keyboardSpeed * (fast ? 10 : 1);
       let movementTime = duration * inputRate;
       const step = Math.max(minimum, distance * .25) * movementTime;
@@ -1848,7 +1936,7 @@ const solarSystem = (() => {
     gl.enable(gl.DEPTH_TEST);
     for(const location of locations) gl.enableVertexAttribArray(location);
     let previous;
-    const lightOffset = n3.create();
+    const lightOffset = n3.create(), launchCarrierPosition = n3.create();
     function uploadSunlight(model, blockerNode = EID_INVALID) {
       const sun = nodes.Transforms[sunNode].Model;
       const dx = sun[12] - model[12], dy = sun[13] - model[13], dz = sun[14] - model[14];
@@ -1920,17 +2008,41 @@ const solarSystem = (() => {
         simulationSeconds = nextSimulationSeconds;
         world.UpdateCelestial(simulationSeconds);
         engine.Integrator.Integrate(simulationDelta / 60);
-        galaxyShip.updateFleet(engine, world.Fleet, simulationSeconds, simulationDelta, realSeconds);
+        if(!world.FighterLaunch?.Active)
+          galaxyShip.updateFleet(engine, world.Fleet, simulationSeconds, simulationDelta, realSeconds);
         engine.UpdateTransforms();
       }
-      activeShotLights.length = 0;
-      for(const {Shot, Color} of shotLights) {
-        if(Shot.Flash <= 0) continue;
-        activeShotLights.push({Node: Shot.Node, Position: Shot.FlashPosition, Color, Intensity: Shot.Flash * 1.5});
-        Shot.Flash = Math.max(0, Shot.Flash - elapsedSimulationSeconds / .12);
+      for(const location of world.FleetLocations) {
+        const planet = nodes.Transforms[location.Node].Model, center = location.Center;
+        center[0] = planet[12] + location.SideOffset;
+        center[1] = planet[13] + location.HeightOffset;
+        center[2] = planet[14];
+        m4.fromRotationTranslation(location.Model, location.Rotation, center);
+        for(let i = 0; i < 12; ++i) location.Model[i] *= location.Scale;
       }
-      for(const {Shot, Color} of shotLights)
-        if(!nodes.Flags[Shot.Node].NoDraw) activeShotLights.push({Node: Shot.Node, Position: Shot.Position, Color, Intensity: 1});
+      if(world.FighterLaunch) {
+        const launch = world.FighterLaunch, location = launch.Location;
+        const planet = nodes.Transforms[location.Node].Model;
+        const carrier = engine.Integrator.GetTransform(engine.GetRigidBody(launch.Carrier));
+        n3.transformMat4(launchCarrierPosition, carrier.subarray(12, 15), location.Model);
+        location.Model[12] += planet[12] - launchCarrierPosition[0];
+        location.Model[13] += planet[13] + nodes.BaseTransforms[location.Node].NodeSize[0]
+          + launch.AltitudeScene - launchCarrierPosition[1];
+        location.Model[14] += planet[14] - launchCarrierPosition[2];
+        location.Center[0] = location.Model[12];
+        location.Center[1] = location.Model[13];
+        location.Center[2] = location.Model[14];
+      }
+      activeShotLights.length = 0;
+      if(!world.FighterLaunch?.Active) {
+        for(const {Shot, Color} of shotLights) {
+          if(Shot.Flash <= 0) continue;
+          activeShotLights.push({Node: Shot.Node, Position: Shot.FlashPosition, Color, Intensity: Shot.Flash * 1.5});
+          Shot.Flash = Math.max(0, Shot.Flash - elapsedSimulationSeconds / .12);
+        }
+        for(const {Shot, Color} of shotLights)
+          if(!nodes.Flags[Shot.Node].NoDraw) activeShotLights.push({Node: Shot.Node, Position: Shot.Position, Color, Intensity: 1});
+      }
 
 
       const near = camera.updateView(duration);
@@ -1965,6 +2077,7 @@ const solarSystem = (() => {
       drawSky(elapsed);
       const emissive = [], orbits = [];
       const fleetOpaque = [], fleetEmissive = [];
+      const launchActive = world.FighterLaunch?.Active;
       let passProjection = projection;
       const cornerSlope = Math.hypot(1, 1 / projection[0], 1 / projection[5]);
       // Upper bound on the projected diameter, including the stretch near the edge of the view.
@@ -2064,6 +2177,7 @@ const solarSystem = (() => {
         const type = graphics.Meshes.Elements[mesh].Desc.Type;
         const transparent = type === "Point" || type === "ShotTrail" || type === "Cannonball" || type === "GuidedShot";
         if(world.FleetNodes.has(id)) {
+          if(launchActive && !world.FighterLaunch.Location.IncludesNode(id)) continue;
           if(nodes.Flags[id].NoDraw) continue;
           const base = nodes.BaseTransforms[id].Model, transform = nodes.Transforms[id].Model;
           // Fleet poses are rigid. Mesh size and trail length live in the base scale.
@@ -2080,7 +2194,7 @@ const solarSystem = (() => {
         else if(type === "Orbit") orbits.push(id);
         else drawNode(id);
       }
-      const bursts = world.Fleet.Chases.flatMap(chase => chase.Explosions);
+      const bursts = launchActive ? [] : world.Fleet.Chases.flatMap(chase => chase.Explosions);
       for(const burst of bursts) {
         largestLightRadius = Math.max(largestLightRadius, 2 * galaxyShip.hullScale);
         const mesh = nodes.RenderNodes[burst.Node].Mesh;
@@ -2088,11 +2202,8 @@ const solarSystem = (() => {
         localFleetRadius = Math.max(localFleetRadius, Math.hypot(...burst.Center) + burst.Radius + radius);
       }
       const visibleFleets = world.FleetLocations.filter(location => {
-        const planet = nodes.Transforms[location.Node].Model, center = location.Center;
-        center[0] = planet[12] + location.SideOffset;
-        center[1] = planet[13] + location.HeightOffset;
-        center[2] = planet[14];
-        const [x, y, z] = center;
+        if(launchActive && location !== world.FighterLaunch.Location) return false;
+        const [x, y, z] = location.Center;
         const vx = view[0] * x + view[4] * y + view[8] * z + view[12];
         const vy = view[1] * x + view[5] * y + view[9] * z + view[13];
         const vz = view[2] * x + view[6] * y + view[10] * z + view[14];
@@ -2103,8 +2214,6 @@ const solarSystem = (() => {
         const distanceSquared = vx * vx + vy * vy + vz * vz;
         if(-vz - extent > lightFarPlane || distanceSquared > (location.LightDrawRange + extent) ** 2) return false;
         location.SolidsInRange = -vz - extent <= farPlane && distanceSquared <= (location.DrawRange + extent) ** 2;
-        m4.fromRotationTranslation(location.Model, location.Rotation, center);
-        for(let i = 0; i < 12; ++i) location.Model[i] *= location.Scale;
         location.ReactorLights ??= shipReactors.map(() => ({Light: new Float32Array(4), Axis: new Float32Array(3)}));
         m4.multiply(reactorView, view, location.Model);
         shipReactors.forEach(({core, disc, radius}, i) => {

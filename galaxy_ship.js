@@ -768,7 +768,7 @@ const galaxyShip = (() => {
     for(const chase of fleet.Chases) {
       for(let i = chase.Explosions.length - 1; i >= 0; --i)
         if(!chase.Explosions[i].Update(duration)) chase.Explosions.splice(i, 1);
-      if(!chase.Explosions.length && (!chase.Players[0].Health || !chase.Enemies.some(ship => ship.Health > 0)))
+      if(!chase.Peaceful && !chase.Explosions.length && (!chase.Players[0].Health || !chase.Enemies.some(ship => ship.Health > 0)))
         resetChase(engine, chase, seconds);
       updateChase(engine, chase, (seconds - chase.StartSeconds) * .42, duration, realSeconds);
     }
@@ -872,7 +872,7 @@ const galaxyShip = (() => {
     const offset = n3.create();
     for(const player of chase.Players) {
       let distance = Infinity;
-      for(const enemy of chase.Enemies) if(enemy.Health > 0)
+      for(const enemy of chase.Enemies) if(!chase.Peaceful && enemy.Health > 0)
         distance = Math.min(distance, n3.length(n3.subtract(offset, enemy.Position, player.Position)));
       // Blend between 40 and 70 game units. Opposite tripods trade the forward reach.
       const pressure = Math.max(0, Math.min(1, (70 - distance / shipScale) / 30));
@@ -889,44 +889,46 @@ const galaxyShip = (() => {
         });
       });
     }
-    for(const ship of chase.Combatants)
-      for(const part of ship.Parts)
-        for(const shot of part.Shots)
-          if(shot.Lifetime > 0) n3.copy(shot.Previous, shot.Position);
+    if(!chase.Peaceful) {
+      for(const ship of chase.Combatants)
+        for(const part of ship.Parts)
+          for(const shot of part.Shots)
+            if(shot.Lifetime > 0) n3.copy(shot.Previous, shot.Position);
 
-    // Galaxy Hell caps real-frame catch-up at 150 ms and applies time scale to each 12 ms update.
-    const rate = realSeconds > 0 ? duration / realSeconds : 0, start = n3.create();
-    for(let remaining = Math.min(.15, realSeconds); remaining > 0;) {
-      const tick = Math.min(.012, remaining), step = tick * rate;
-      remaining -= tick;
-      for(const ship of chase.Combatants) {
-        const targets = ship.Team === 0 ? chase.Enemies : chase.Players;
-        for(const part of ship.Parts) {
-          for(const shot of part.Shots) {
-            if(shot.Lifetime <= 0) continue;
-            const travel = Math.min(step, shot.Lifetime);
-            n3.copy(start, shot.Position);
-            n3.scaleAndAdd(shot.Position, start, shot.Direction, shot.Speed * travel);
-            shot.Lifetime -= travel;
-            if(hitModule(engine, chase, targets, part.Definition.Damage, start, shot.Position)) shot.Lifetime = 0;
-            else if(part.Effect.Steering && shot.Lifetime > 0) {
-              const age = part.Definition.ShotLifetime - shot.Lifetime;
-              if(age > seekerDelay) steerShot(shot, targets, part.Effect.Steering, Math.min(travel, age - seekerDelay));
+      // Galaxy Hell caps real-frame catch-up at 150 ms and applies time scale to each 12 ms update.
+      const rate = realSeconds > 0 ? duration / realSeconds : 0, start = n3.create();
+      for(let remaining = Math.min(.15, realSeconds); remaining > 0;) {
+        const tick = Math.min(.012, remaining), step = tick * rate;
+        remaining -= tick;
+        for(const ship of chase.Combatants) {
+          const targets = ship.Team === 0 ? chase.Enemies : chase.Players;
+          for(const part of ship.Parts) {
+            for(const shot of part.Shots) {
+              if(shot.Lifetime <= 0) continue;
+              const travel = Math.min(step, shot.Lifetime);
+              n3.copy(start, shot.Position);
+              n3.scaleAndAdd(shot.Position, start, shot.Direction, shot.Speed * travel);
+              shot.Lifetime -= travel;
+              if(hitModule(engine, chase, targets, part.Definition.Damage, start, shot.Position)) shot.Lifetime = 0;
+              else if(part.Effect.Steering && shot.Lifetime > 0) {
+                const age = part.Definition.ShotLifetime - shot.Lifetime;
+                if(age > seekerDelay) steerShot(shot, targets, part.Effect.Steering, Math.min(travel, age - seekerDelay));
+              }
             }
+            if(part.Health.Value <= 0 || chase.Finished) continue;
+            part.Delay += step;
+            if(part.CoolingDown && part.Heat <= 0) {
+              part.CoolingDown = false;
+              part.Heat = 0;
+            } else part.Heat -= step;
+            if(!part.CoolingDown && part.Delay >= part.Interval) fireModule(engine, part, ship, targets);
           }
-          if(part.Health.Value <= 0 || chase.Finished) continue;
-          part.Delay += step;
-          if(part.CoolingDown && part.Heat <= 0) {
-            part.CoolingDown = false;
-            part.Heat = 0;
-          } else part.Heat -= step;
-          if(!part.CoolingDown && part.Delay >= part.Interval) fireModule(engine, part, ship, targets);
         }
       }
+      for(const ship of chase.Combatants)
+        for(const part of ship.Parts)
+          for(const shot of part.Shots) drawShot(engine, shot, part);
     }
-    for(const ship of chase.Combatants)
-      for(const part of ship.Parts)
-        for(const shot of part.Shots) drawShot(engine, shot, part);
   }
 
   function alignPlayerGrips(engine, fleet) {
@@ -938,5 +940,5 @@ const galaxyShip = (() => {
     }
   }
 
-  return {createFleet, updateFleet, alignPlayerGrips, moduleScale, shipScale, hullScale, modelSizeFactor, plumeCorners};
+  return {createFleet, updateFleet, alignPlayerGrips, pointAlong, moduleScale, shipScale, hullScale, modelSizeFactor, plumeCorners};
 })();
