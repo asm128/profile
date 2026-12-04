@@ -425,7 +425,7 @@ const galaxyShip = (() => {
     const energyCores = new Set(), portalDiscs = new Set();
     function createPlayer() {
       const flight = engine.CreateEntity("Fleeing SSiege player");
-      const ship = ssiegeShip.create(engine);
+      const ship = ssiegeShip.create(engine, undefined, true);
       engine.SetParent(ship.Core, flight);
       function collect(entity, list) {
         const node = engine.GetRenderNode(entity);
@@ -513,8 +513,9 @@ const galaxyShip = (() => {
         const interval = def.MaxDelay * (player ? 1 : 1 + 2 * i);
         const name = def.Munition === load.Cannonball ? (player ? "Player" : "Enemy") + " cannonball" : effect.Name;
         const count = Math.ceil(def.ShotLifetime / interval) * def.ParticleCount;
-        return {Entity: module, Orbit: orbit, Position: n3.create(), Definition: def, Effect: effect,
-          Grips: native?.Grips[i], LaunchDirection: native ? n3.create() : null,
+        const position = n3.create(), grips = native?.Grips[i];
+        return {Entity: module, Orbit: orbit, Position: position, Definition: def, Effect: effect,
+          Grips: grips, Arms: native?.Arms[i], Fold: 0, HitCenters: grips ? [position, ...grips.map(() => n3.create())] : [position],
           Node: engine.GetRenderNode(module), Nodes: native ? native.PartNodes[i]
             : [engine.GetRenderNode(module), engine.GetRenderNode(engine.Entities.GetChildren(module)[0])],
           Health: {Value: def.MaxHealth, Limit: def.MaxHealth}, Interval: interval, Delay: interval * i / mounts.length,
@@ -614,11 +615,11 @@ const galaxyShip = (() => {
   }
 
   const seekerRangeSquared = (100 * shipScale) ** 2;
+  const seekerDelay = 2.5; // seconds of free flight from launch
   const inRangeTargets = [];
   const shipTargetStarts = [];
 
   function steerShot(shot, candidates, steering, step) {
-    if(shot.Lifetime < 2.5) return;
     inRangeTargets.length = 0;
     shipTargetStarts.length = 0;
     const delta = n3.create();
@@ -655,23 +656,27 @@ const galaxyShip = (() => {
     const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
     const lengthSquared = dx * dx + dy * dy + dz * dz;
     if(lengthSquared === 0) return false;
-    const radius = 1.2 * hullScale, bound = 8 * hullScale + radius;
+    const radius = 1.2 * hullScale;
     let first = Infinity, hit, owner;
     for(const ship of targets) {
       if(ship.Health <= 0) continue;
+      const bound = ship.HitRadius ?? (8 * hullScale + radius);
       const [cx, cy, cz] = ship.Position;
       if(cx < Math.min(from[0], to[0]) - bound || cx > Math.max(from[0], to[0]) + bound
         || cy < Math.min(from[1], to[1]) - bound || cy > Math.max(from[1], to[1]) + bound
         || cz < Math.min(from[2], to[2]) - bound || cz > Math.max(from[2], to[2]) + bound) continue;
       for(const part of ship.Parts) {
         if(part.Health.Value <= 0) continue;
-        const x = part.Position[0] - from[0], y = part.Position[1] - from[1], z = part.Position[2] - from[2];
-        const along = x * dx + y * dy + z * dz;
-        const c = x * x + y * y + z * z - radius * radius;
-        const discriminant = along * along - lengthSquared * c;
-        if(discriminant < 0 || (c > 0 && along < 0)) continue;
-        const t = Math.max(0, (along - Math.sqrt(discriminant)) / lengthSquared);
-        if(t <= 1 && t < first) { first = t; hit = part; owner = ship; }
+        for(const center of part.HitCenters) {
+          const r = center === part.Position ? radius : ssiegeShip.gripMax;
+          const x = center[0] - from[0], y = center[1] - from[1], z = center[2] - from[2];
+          const along = x * dx + y * dy + z * dz;
+          const c = x * x + y * y + z * z - r * r;
+          const discriminant = along * along - lengthSquared * c;
+          if(discriminant < 0 || (c > 0 && along < 0)) continue;
+          const t = Math.max(0, (along - Math.sqrt(discriminant)) / lengthSquared);
+          if(t <= 1 && t < first) { first = t; hit = part; owner = ship; }
+        }
       }
     }
     if(!hit) return false;
@@ -745,7 +750,7 @@ const galaxyShip = (() => {
         for(const node of part.Nodes) flags[node].NoDraw = false;
         part.Delay = part.Interval * i / ship.Parts.length;
         part.Heat = part.Sequence = 0;
-        if(part.LaunchDirection) n3.set(part.LaunchDirection, 0, 0, 0);
+        part.Fold = 0;
         part.CoolingDown = false;
         for(const shot of part.Shots) {
           shot.Lifetime = shot.Flash = 0;
@@ -791,9 +796,7 @@ const galaxyShip = (() => {
     const volleyRoll = noise1DBase32(seed) / 2 ** 32;
     for(let i = 0; i < def.ParticleCount; ++i) {
       const shot = part.Shots[first + i];
-      const from = part.Grips
-        ? ssiegeShip.gripCenter(engine, part.Grips[(emitted + i) % part.Grips.length], shot.Position)
-        : part.Position;
+      const from = part.Grips ? part.HitCenters[1 + (emitted + i) % part.Grips.length] : part.Position;
       const to = targetPosition ?? n3.add(aim, from, ship.Heading);
       spawnShot(shot, from, to, def.Speed * shipScale, def.ShotLifetime, part.Grips ? 0 : 7 * hullScale);
       shot.VolleyRoll = volleyRoll;
@@ -801,12 +804,15 @@ const galaxyShip = (() => {
       shot.ModuleRoll = noise1DBase32(seed + i + 1) / 2 ** 32;
       const x = Math.random() * turn, y = Math.random() * turn;
       const random = [Math.sin(x) * Math.sin(y), Math.cos(x), Math.sin(x) * Math.cos(y)];
+      if(part.Grips) n3.copy(aim, shot.Direction);
       n3.scale(shot.Direction, shot.Direction, def.Stability);
       n3.scaleAndAdd(shot.Direction, shot.Direction, random, 1 - def.Stability);
-    }
-    if(part.Grips) {
-      const volleyAxis = targetPosition ? n3.subtract(aim, targetPosition, part.Position) : ship.Heading;
-      n3.normalize(part.LaunchDirection, def.ParticleCount === 1 ? part.Shots[first].Direction : volleyAxis);
+      if(part.Grips && part.Fold < 1) {
+        const speed = n3.length(shot.Direction), focus = 0.75 * (1 - part.Fold);
+        n3.scale(shot.Direction, shot.Direction, 1 - focus);
+        n3.scaleAndAdd(shot.Direction, shot.Direction, aim, focus * speed);
+        n3.scale(shot.Direction, n3.normalize(shot.Direction, shot.Direction), speed);
+      }
     }
     ++part.Sequence;
     part.Delay = 0;
@@ -863,6 +869,26 @@ const galaxyShip = (() => {
         n3.transformMat4(part.Position, part.Position, model);
       }
     }
+    const offset = n3.create();
+    for(const player of chase.Players) {
+      let distance = Infinity;
+      for(const enemy of chase.Enemies) if(enemy.Health > 0)
+        distance = Math.min(distance, n3.length(n3.subtract(offset, enemy.Position, player.Position)));
+      // Blend between 40 and 70 game units. Opposite tripods trade the forward reach.
+      const pressure = Math.max(0, Math.min(1, (70 - distance / shipScale) / 30));
+      const beat = Math.cos(flightSeconds * 5.5 + chase.Phase);
+      player.HitRadius = 8 * hullScale + 1.2 * hullScale;
+      player.Parts.forEach((part, i) => {
+        if(part.Health.Value <= 0) return;
+        const stride = Math.max(0, i % 2 ? -beat : beat);
+        part.Fold = pressure * (1 - stride * stride);
+        ssiegeShip.poseArms(engine, part, i, part.Fold);
+        part.Grips.forEach((grip, index) => {
+          const center = ssiegeShip.gripCenter(engine, grip, part.HitCenters[index + 1]);
+          player.HitRadius = Math.max(player.HitRadius, n3.length(n3.subtract(offset, center, player.Position)) + ssiegeShip.gripMax);
+        });
+      });
+    }
     for(const ship of chase.Combatants)
       for(const part of ship.Parts)
         for(const shot of part.Shots)
@@ -883,7 +909,10 @@ const galaxyShip = (() => {
             n3.scaleAndAdd(shot.Position, start, shot.Direction, shot.Speed * travel);
             shot.Lifetime -= travel;
             if(hitModule(engine, chase, targets, part.Definition.Damage, start, shot.Position)) shot.Lifetime = 0;
-            else if(part.Effect.Steering) steerShot(shot, targets, part.Effect.Steering, travel);
+            else if(part.Effect.Steering && shot.Lifetime > 0) {
+              const age = part.Definition.ShotLifetime - shot.Lifetime;
+              if(age > seekerDelay) steerShot(shot, targets, part.Effect.Steering, Math.min(travel, age - seekerDelay));
+            }
           }
           if(part.Health.Value <= 0 || chase.Finished) continue;
           part.Delay += step;
@@ -904,9 +933,7 @@ const galaxyShip = (() => {
     for(const chase of fleet.Chases) for(const player of chase.Players) {
       for(const part of player.Parts) {
         if(!part.Health.Value) continue;
-        const forwardVolley = part.Definition.ParticleCount > 1 && part.Definition.Weapon !== weaponType.Cannon;
-        const direction = forwardVolley || !part.Sequence ? player.Heading : part.LaunchDirection;
-        ssiegeShip.alignGrips(engine, part.Grips, direction);
+        ssiegeShip.alignGrips(engine, part.Grips, player.Heading);
       }
     }
   }

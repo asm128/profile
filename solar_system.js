@@ -4,7 +4,13 @@ const solarSystem = (() => {
   const {n3, quat, m3a3, m4} = llcMath;
   const {SEngine, EID_INVALID} = gpkEngine;
   const turn = 2 * Math.PI;
+  const orbitColorGain = 2;
   const radians = Math.PI / 180;
+  const atmosphereRadius = 1.16; // Outer edge of the rendered atmospheric shell, in body radii.
+  function smoothUnit(value) {
+    const t = Math.max(0, Math.min(1, value));
+    return t * t * (3 - 2 * t);
+  }
   const diffuse = new Map([
     ["Sun",      [1, .66, .18, 1]],
     ["Mercury",  [.64, .60, .55, 1]],
@@ -51,10 +57,10 @@ const solarSystem = (() => {
 
   // GPK planetarySystemSetup PLANET_COLORS, keyed by body name.
   const orbitColors = new Map([
-    ["Mercury", [1, .647, 0]], ["Venus", [.25, 0, 0]], ["Earth", [0, 1, 0]],
+    ["Mercury", [1, .375, 0]], ["Venus", [.25, 0, 0]], ["Earth", [0, 1, 0]],
     ["Moon", [1, 1, 1]], ["Mars", [1, 0, 0]], ["Jupiter", [.5, .1, 1]],
-    ["Saturn", [0, 0, 1]], ["Uranus", [.20, .70, .75]], ["Neptune", [1, .647, 0]],
-    ["Pluto", [.52, .27, .14]], ["Io", [1, 0, 0]], ["Ganymede", [.5, .1, 1]],
+    ["Saturn", [1, .647, 0]], ["Uranus", [.20, .70, .75]], ["Neptune", [0, 0, 1]],
+    ["Pluto", [.42, .247, .19]], ["Io", [1, 0, 0]], ["Ganymede", [.5, .1, 1]],
   ]);
 
   function orbitRing() {
@@ -174,6 +180,7 @@ const solarSystem = (() => {
         const base = scene.RenderNodes.BaseTransforms[engine.GetRenderNode(orbit)];
         base.OrbitDialHalfWidth = jupiterDialHalfWidth * (radius / distance) / jupiterBodyToOrbit;
         base.OrbitBodyRadius = radius / (distance * 2);
+        base.OrbitSurfaceTintWave = name === "Pluto" ? 1 : 0;
         base.OrbitWaveFrequency = body.type === "moon" ? 1000 : 1;
       }
       const image = body.image_color || (name === "Io" || name === "Ganymede" ? null : name.toLowerCase() + "_color.png");
@@ -247,7 +254,7 @@ const solarSystem = (() => {
     });
     updateCelestial(0);
     engine.UpdateTransforms();
-    return {Engine: engine, Bodies: bodies, Fleet: fleet, FleetNodes: fleetNodes, ChaseByNode: chaseByNode, FleetLocations: fleetLocations, PlanetFacts: planets, Clouds: clouds, UpdateCelestial: updateCelestial};
+    return {Engine: engine, Bodies: bodies, KilometersToScene: kilometersToScene, Fleet: fleet, FleetNodes: fleetNodes, ChaseByNode: chaseByNode, FleetLocations: fleetLocations, PlanetFacts: planets, Clouds: clouds, UpdateCelestial: updateCelestial};
   }
 
   function createCameraControls(canvas, world, view) {
@@ -255,6 +262,45 @@ const solarSystem = (() => {
     const nodes = engine.Scene.RenderNodes;
     const targets = new Map([["", null]]);
     for(const [name, body] of bodies) targets.set(name, engine.GetRenderNode(body.Body));
+    const earth = targets.get("Earth");
+    const earthRadius = earth === undefined ? 0 : nodes.BaseTransforms[earth].NodeSize[0];
+    const earthRadiusKm = earthRadius / world.KilometersToScene;
+    // Ceilings in km above the terrain: 30,000 ft, 100,000 ft, and the edge of space.
+    const earthFlightBands = [[9.144, 2], [30.48, 5], [100, 15], [Infinity, Infinity]];
+    const spaceAltitudeKm = earthFlightBands[2][0];
+    // Standard-atmosphere layer temperatures.
+    const airLayers = [[0, 288.15], [11, 216.65], [20, 216.65], [32, 228.65],
+      [47, 270.65], [51, 270.65], [71, 214.65], [84.852, 186.946]];
+    function soundSpeedKm(altitudeKm) {
+      let temperature = airLayers[airLayers.length - 1][1];
+      for(let i = 1; i < airLayers.length; ++i) {
+        const [top, atTop] = airLayers[i];
+        if(altitudeKm > top) continue;
+        const [base, atBase] = airLayers[i - 1];
+        temperature = atBase + (atTop - atBase) * (Math.max(0, altitudeKm) - base) / (top - base);
+        break;
+      }
+      return Math.sqrt(1.4 * 287.05 * temperature) / 1000;
+    }
+
+    // Spend the available real time in each band the step crosses, in flight order.
+    function flyEarthSegment(budget, lengthKm, fromKm, toKm, commandedSpeed) {
+      const climb = toKm >= fromKm, slope = toKm - fromKm;
+      let band = earthFlightBands.findIndex(([top]) => climb ? fromKm < top : fromKm <= top);
+      let start = 0;
+      while(start < 1 && budget.seconds > 0) {
+        const [top, mach] = earthFlightBands[band];
+        const boundary = climb ? top : (band ? earthFlightBands[band - 1][0] : -Infinity);
+        const end = slope ? Math.min(1, (boundary - fromKm) / slope) : 1;
+        const speed = Math.min(commandedSpeed, mach * soundSpeedKm(fromKm + start * slope));
+        const segment = (end - start) * lengthKm;
+        const seconds = Math.min(budget.seconds, segment / speed);
+        budget.km += seconds * speed;
+        budget.seconds -= seconds;
+        start = end;
+        band += climb ? 1 : -1;
+      }
+    }
     const planets = [...bodies].filter(([, body]) => body.Type === "planet").map(([name]) => name);
     const panel = document.createElement("label");
     panel.className = "solar-camera-controls";
@@ -280,11 +326,15 @@ const solarSystem = (() => {
     const speedupPerSecond = 1.0625;
     canvas.after(panel);
 
-    const overviewFront = n3.normalize(n3.create(), [.45, -.05, .125]);
+    const compactView = canvas.clientWidth <= 700 || (canvas.clientHeight <= 700 && window.matchMedia("(pointer: coarse)").matches);
+    const overviewDistance = compactView ? .8 : 20;
+    // A 45-degree diagonal viewed from 30 degrees above gives the classic 2:1 game angle.
+    const overviewFront = n3.normalize(n3.create(), compactView ? [-1, -Math.sqrt(2 / 3), -1] : [.45, -.05, .125]);
     const front = n3.copy(n3.create(), overviewFront), right = n3.create(), up = n3.create();
-    const position = n3.scale(new Float64Array(3), front, -20), origin = n3.create(), toTarget = n3.create();
+    const position = n3.scale(new Float64Array(3), front, -overviewDistance), origin = n3.create(), toTarget = n3.create();
     const worldUp = [0, 1, 0];
     const distances = new Map();
+    const keyboardSpeed = .25;
     const movementKeys = new Set(["KeyW", "KeyS", "KeyA", "KeyD", "Space", "KeyQ", "KeyC", "KeyZ"]);
     const held = new Set();
     const heldTimeKeys = new Map();
@@ -295,10 +345,10 @@ const solarSystem = (() => {
       timeRate.blur();
     });
     let tracking = true, fast = false, selectedPlanet = planets[0], surface = null;
-    const approachHeight = .3, eyeHeight = .00002; // Fractions of the body's radius.
+    const approachRadius = 3, eyeHeight = .00002; // In body radii.
     function updateMode() {
       mode.textContent = surface ? (surface.height === eyeHeight ? "Landed" : "Approach") : tracking ? "Orbit" : "Free";
-      mode.title = surface ? "W/S to descend or climb. WASD on the ground. Space to lift off." : "Toggle orbit tracking. Hold W near a solid world to land.";
+      mode.title = surface ? "W to follow the landing approach, S to back up. WASD on the ground. Space to lift off." : "Toggle orbit tracking. Hold W near a solid world to land.";
       mode.setAttribute("aria-pressed", String(tracking));
     }
     function toggleMode() {
@@ -311,7 +361,7 @@ const solarSystem = (() => {
       toggleMode();
       mode.blur();
     });
-    let target = null, distance = 20, minimum = .01;
+    let target = null, distance = overviewDistance, minimum = .01;
     function targetCenter() {
       return target === null ? origin : nodes.Transforms[target].Model.subarray(12, 15);
     }
@@ -326,7 +376,7 @@ const solarSystem = (() => {
       if(planets.includes(name)) selectedPlanet = name;
       const radius = target === null ? 0 : nodes.BaseTransforms[target].NodeSize[0];
       minimum = target === null ? .01 : radius * 2.2;
-      distance = distances.get(name) ?? (target === null ? 20 : radius * 6);
+      distance = distances.get(name) ?? (target === null ? overviewDistance : radius * 6);
       if(target === null) n3.copy(front, overviewFront);
       else if(planets.includes(name)) {
         const sun = targets.get("Sun");
@@ -366,6 +416,13 @@ const solarSystem = (() => {
       const currentDistance = n3.length(toTarget);
       if(currentDistance <= 1e-6) return;
       distance = Math.min(200, Math.max(minimum, currentDistance * Math.pow(.85, -event.deltaY / unit)));
+      const radius = landingBodyRadius();
+      if(radius && distance < currentDistance && currentDistance >= approachRadius * radius && distance <= approachRadius * radius) {
+        distance = approachRadius * radius;
+        n3.scaleAndAdd(position, targetCenter(), toTarget, -distance / currentDistance);
+        enterApproach(radius);
+        return;
+      }
       n3.scaleAndAdd(position, position, toTarget, 1 - distance / currentDistance);
     }, {passive: false});
     window.addEventListener("keydown", event => {
@@ -415,10 +472,11 @@ const solarSystem = (() => {
 
     // The shared planet mesh is convex. Cache its face planes so touchdown follows the drawn triangles.
     const facePlanes = [];
-    function groundRadius(direction) {
+    let maxFacePlaneLength = 1;
+    function groundRadius(direction, bodyNode = target) {
       if(!facePlanes.length) {
         const graphics = engine.Scene.Graphics;
-        const mesh = graphics.Meshes.Elements[nodes.RenderNodes[target].Mesh];
+        const mesh = graphics.Meshes.Elements[nodes.RenderNodes[bodyNode].Mesh];
         const [indexBuffer, positionBuffer] = mesh.GeometryBuffers;
         const indices = graphics.Buffers.Elements[indexBuffer].Data, vertices = graphics.Buffers.Elements[positionBuffer].Data;
         const edge = n3.create(), side = n3.create(), normal = n3.create();
@@ -427,7 +485,11 @@ const solarSystem = (() => {
           const a = vertex(i);
           n3.cross(normal, n3.subtract(edge, vertex(i + 1), a), n3.subtract(side, vertex(i + 2), a));
           const offset = n3.dot(normal, a);
-          if(Math.abs(offset) > 1e-10) facePlanes.push(n3.scale(n3.create(), normal, 1 / offset));
+          if(Math.abs(offset) > 1e-10) {
+            const plane = n3.scale(n3.create(), normal, 1 / offset);
+            facePlanes.push(plane);
+            maxFacePlaneLength = Math.max(maxFacePlaneLength, n3.length(plane));
+          }
         }
       }
       let inverseRadius = 0;
@@ -435,69 +497,163 @@ const solarSystem = (() => {
       return 1 / inverseRadius;
     }
 
-    const axes = m3a3.create(), radial = n3.create(), tangent = n3.create(), move = n3.create();
+    const axes = m3a3.create(), radial = new Float64Array(3), tangent = n3.create(), move = n3.create();
     const turnAxis = n3.create(), walkRotation = quat.create();
+    function landingBodyRadius() {
+      const type = bodies.get(select.value)?.Subtype;
+      return tracking && target !== null && (type === "terrestrial" || type === "dwarf") ? nodes.BaseTransforms[target].NodeSize[0] : 0;
+    }
     function enterApproach(radius) {
       const inverse = m3a3.fromMat4(axes, nodes.Transforms[target].ModelInverse);
-      if(distance > 0) n3.scale(radial, toTarget, -1 / distance);
+      if(distance > 0) n3.normalize(radial, n3.subtract(radial, position, targetCenter()));
       else n3.scale(radial, front, -1);
-      const normal = n3.normalize(n3.create(), n3.transformMat3(tangent, radial, inverse));
+      const normal = n3.normalize(new Float64Array(3), n3.transformMat3(tangent, radial, inverse));
       // Tip the nose toward the current screen-up direction as the horizon comes into view.
       const reference = n3.squaredLength(up) > .5 && Math.abs(n3.dot(up, radial)) < .95 ? up : (Math.abs(radial[1]) < .95 ? worldUp : [1, 0, 0]);
       n3.scaleAndAdd(tangent, reference, radial, -n3.dot(reference, radial));
-      const heading = n3.normalize(n3.create(), n3.transformMat3(tangent, tangent, inverse));
+      const heading = n3.normalize(new Float64Array(3), n3.transformMat3(tangent, tangent, inverse));
       const ground = groundRadius(normal);
       surface = {radius, normal, heading, ground, height: Math.max(eyeHeight, distance / radius - ground)};
       updateMode();
     }
 
-    function updateSurface(dt, forward, sideways, vertical) {
+    function moveAlongSurface(s, forward, sideways, angle) {
+      n3.normalize(tangent, n3.cross(tangent, s.normal, s.heading));
+      n3.scale(move, s.heading, forward);
+      n3.normalize(move, n3.scaleAndAdd(move, move, tangent, sideways));
+      n3.normalize(turnAxis, n3.cross(turnAxis, s.normal, move));
+      quat.setAxisAngle(walkRotation, turnAxis, angle);
+      n3.normalize(s.normal, n3.transformQuat(s.normal, s.normal, walkRotation));
+      n3.normalize(s.heading, n3.transformQuat(s.heading, s.heading, walkRotation));
+      s.ground = groundRadius(s.normal);
+    }
+
+    function approachPitch(radiusRatio) {
+      // Turn from the inbound radial heading onto a 24-degree glide toward the limb.
+      return (24 + 66 * smoothUnit((radiusRatio - 2) / (approachRadius - 2))) * radians;
+    }
+
+    function updateSurface(dt, forward, sideways, vertical, inputRate) {
       const s = surface, landed = s.height === eyeHeight;
       if(landed && vertical <= 0 && (forward || sideways)) {
-        n3.normalize(tangent, n3.cross(tangent, s.normal, s.heading));
-        n3.scale(move, s.heading, forward);
-        n3.normalize(move, n3.scaleAndAdd(move, move, tangent, sideways));
-        n3.normalize(turnAxis, n3.cross(turnAxis, s.normal, move));
-        quat.setAxisAngle(walkRotation, turnAxis, .05 * dt);
-        n3.normalize(s.normal, n3.transformQuat(s.normal, s.normal, walkRotation));
-        n3.normalize(s.heading, n3.transformQuat(s.heading, s.heading, walkRotation));
-        s.ground = groundRadius(s.normal);
-      } else {
-        const climb = vertical || -forward;
-        s.height = Math.max(eyeHeight, s.height + climb * (.035 + 1.6 * s.height) * dt);
+        // On a convex unit mesh the longest face-plane normal bounds distance along a facet per radian.
+        const angularSpeed = target === earth ? Math.min(.05, earthFlightBands[0][1] * soundSpeedKm(0) / (earthRadiusKm * inputRate * (maxFacePlaneLength + eyeHeight))) : .05;
+        moveAlongSurface(s, forward, sideways, angularSpeed * dt);
+      } else if(vertical || forward) {
+        // Limit integration steps even during fast flight. Movement stays in the rotating body's frame.
+        for(let remaining = dt; remaining > 0;) {
+          const step = Math.min(remaining, 1 / 30);
+          remaining -= step;
+          const ratio = s.ground + s.height;
+          const speed = Math.min(1.1, .035 + 1.6 * s.height);
+          let travel = speed * step;
+          const nearEarthAir = target === earth && ratio - travel <= atmosphereRadius;
+          const bend = smoothUnit((atmosphereRadius - ratio) / (atmosphereRadius - 1.035));
+          const pitch = approachPitch(ratio) * (1 - bend) + Math.PI / 2 * bend;
+          if(target === earth && (s.height - travel) * earthRadiusKm <= spaceAltitudeKm) {
+            const seconds = step / inputRate, budget = {seconds, km: 0};
+            const fromKm = s.height * earthRadiusKm, lengthKm = travel * earthRadiusKm;
+            const toKm = fromKm + lengthKm * (vertical || -forward * Math.sin(pitch));
+            flyEarthSegment(budget, lengthKm, fromKm, toKm, lengthKm / seconds);
+            travel = budget.km / earthRadiusKm;
+          }
+          if(vertical) {
+            s.height = Math.max(eyeHeight, s.height + vertical * travel);
+          } else {
+            travel = forward > 0 ? Math.min(travel, (s.height - eyeHeight) / Math.sin(pitch)) : -travel;
+            if(bend < 1 && travel) {
+              // Use the outer radius of this step for the arc length, including a reversing climb.
+              const arcRadius = nearEarthAir ? Math.max(ratio, ratio - travel * Math.sin(pitch)) : ratio;
+              moveAlongSurface(s, 1, 0, travel * Math.cos(pitch) / arcRadius);
+              if(nearEarthAir) s.height = ratio - s.ground;
+            }
+            s.height = Math.max(eyeHeight, s.height - travel * Math.sin(pitch));
+          }
+          if(s.height === eyeHeight) break;
+        }
       }
       const basis = m3a3.fromMat4(axes, nodes.Transforms[target].Model);
       n3.normalize(radial, n3.transformMat3(radial, s.normal, basis));
       n3.normalize(tangent, n3.transformMat3(tangent, s.heading, basis));
       distance = (s.ground + s.height) * s.radius;
       n3.scaleAndAdd(position, targetCenter(), radial, distance);
-      const t = Math.min(1, (s.height - eyeHeight) / approachHeight);
-      const pitch = t * t * (3 - 2 * t) * Math.PI / 2;
+      // Level the cockpit as the flight path curves down into a vertical touchdown.
+      const ratio = distance / s.radius;
+      const pitch = approachPitch(ratio) * smoothUnit((ratio - 1.035) / (atmosphereRadius - 1.035));
       n3.scale(front, tangent, Math.cos(pitch));
       n3.normalize(front, n3.scaleAndAdd(front, front, radial, -Math.sin(pitch)));
       n3.normalize(right, n3.cross(right, radial, tangent));
-      if(s.height > approachHeight + eyeHeight && (vertical > 0 || forward < 0)) surface = null;
+      if(ratio > approachRadius && (vertical > 0 || forward < 0)) surface = null;
       if(!surface || landed !== (s.height === eyeHeight)) updateMode();
     }
 
+    function limitEarthFlight(delta, duration) {
+      const travel = n3.length(delta);
+      if(!travel) return;
+      const transform = nodes.Transforms[earth];
+      const x = position[0] - transform.Model[12], y = position[1] - transform.Model[13], z = position[2] - transform.Model[14];
+      const range = Math.hypot(x, y, z), shell = earthRadius + spaceAltitudeKm * world.KilometersToScene;
+      if(range - travel >= shell) return;
+      const along = -(x * delta[0] + y * delta[1] + z * delta[2]) / travel;
+      const chordSquared = shell * shell - (range - along) * (range + along);
+      if(chordSquared <= 0) return;
+      const halfChord = Math.sqrt(chordSquared), unit = world.KilometersToScene;
+      const entry = Math.max(0, along - halfChord) / unit;
+      const exit = Math.min(travel, along + halfChord) / unit;
+      if(entry >= exit) return;
+      const lengthKm = travel / unit, speed = lengthKm / duration;
+      const budget = {seconds: duration - entry / speed, km: entry};
+      const inverse = m3a3.fromMat4(axes, transform.ModelInverse);
+      function altitudeAt(km) {
+        const t = km / lengthKm;
+        n3.set(move, x + delta[0] * t, y + delta[1] * t, z + delta[2] * t);
+        const rangeKm = n3.length(move) / unit;
+        if(!rangeKm) return -earthRadiusKm;
+        n3.normalize(move, n3.transformMat3(move, move, inverse));
+        return rangeKm - groundRadius(move, earth) * earthRadiusKm;
+      }
+      // Follow the drawn facets through a boosted or grazing pass. Skip open space on either end.
+      let fromKm = altitudeAt(entry);
+      for(let at = entry; at < exit && budget.seconds > 0;) {
+        const next = Math.min(exit, at + Math.max(1, (fromKm - spaceAltitudeKm) * .5), at + speed * budget.seconds);
+        if(next <= at) break;
+        const toKm = altitudeAt(next);
+        flyEarthSegment(budget, next - at, fromKm, toKm, speed);
+        at = next;
+        fromKm = toKm;
+      }
+      const allowed = Math.min(lengthKm, budget.km + budget.seconds * speed);
+      n3.scale(delta, delta, allowed / lengthKm);
+    }
+
     function updateView(duration) {
-      const step = Math.max(minimum, distance * .25) * duration * (fast ? 10 : 1);
+      const inputRate = keyboardSpeed * (fast ? 10 : 1);
+      let movementTime = duration * inputRate;
+      const step = Math.max(minimum, distance * .25) * movementTime;
       const planarStep = step * .5;
       const forward = Number(held.has("KeyW")) - Number(held.has("KeyS"));
       const sideways = Number(held.has("KeyD")) - Number(held.has("KeyA"));
       const vertical = Number(held.has("Space") || held.has("KeyQ")) - Number(held.has("KeyC") || held.has("KeyZ"));
-      if(!surface && tracking && target !== null && forward > 0) {
-        const subtype = bodies.get(select.value)?.Subtype;
-        const radius = nodes.BaseTransforms[target].NodeSize[0];
+      if(!surface && forward > 0) {
+        const radius = landingBodyRadius();
         distance = n3.length(n3.subtract(toTarget, targetCenter(), position));
-        if((subtype === "terrestrial" || subtype === "dwarf") && distance - planarStep <= radius * (1 + approachHeight))
+        if(radius && distance - planarStep <= radius * approachRadius) {
+          if(distance > radius * approachRadius) {
+            const inbound = distance - radius * approachRadius;
+            n3.scaleAndAdd(position, position, toTarget, inbound / distance);
+            movementTime *= 1 - inbound / planarStep;
+            distance = radius * approachRadius;
+          }
           enterApproach(radius);
+        }
       }
-      if(surface) updateSurface(duration * (fast ? 10 : 1), forward, sideways, vertical);
+      if(surface) updateSurface(movementTime, forward, sideways, vertical, inputRate);
       else {
-        n3.scaleAndAdd(position, position, front, planarStep * forward);
-        n3.scaleAndAdd(position, position, right, planarStep * sideways);
-        n3.scaleAndAdd(position, position, worldUp, step * vertical);
+        n3.scale(radial, front, planarStep * forward);
+        n3.scaleAndAdd(radial, radial, right, planarStep * sideways);
+        n3.scaleAndAdd(radial, radial, worldUp, step * vertical);
+        if(earthRadius && (forward || sideways || vertical)) limitEarthFlight(radial, duration);
+        n3.add(position, position, radial);
         n3.subtract(toTarget, targetCenter(), position);
         distance = n3.length(toTarget);
         if(tracking && distance > 1e-6) n3.scale(front, toTarget, 1 / distance);
@@ -530,7 +686,10 @@ const solarSystem = (() => {
       }
       return timeScale;
     }
-    return {updateView, updateTimeScale, position, front, get target() { return target; }};
+    return {updateView, updateTimeScale, position, front,
+      get target() { return target; },
+      get surfaceActive() { return surface !== null; },
+    };
   }
 
   function createPlanetReadouts(canvas, world, nodes) {
@@ -552,7 +711,8 @@ const solarSystem = (() => {
     });
 
     const font = new Image();
-    const glyphWidth = 9, glyphHeight = 16;
+    // GPK rasterFontDefaults, indices 7 and 1. Each atlas band has 32 glyphs per row.
+    const nameFont = {width: 8, height: 16, top: 0}, factFont = {width: 5, height: 12, top: 128};
     const leftFields = [
       ["Diameter", "diameter", " km"], ["Mass", "mass", " E24 kg"],
       ["Density", "density", " kg/m3"], ["Gravity", "gravity", " m/s2"],
@@ -574,7 +734,8 @@ const solarSystem = (() => {
       const text = typeof value === "number" ? value + unit : typeof value === "boolean" ? (value ? "Yes" : "No") : value === "unknown" ? "Unknown" : String(value);
       return [label + " " + text];
     });
-    function makePanel(rows) {
+    function makePanel(rows, face, orbitColor) {
+      const {width: glyphWidth, height: glyphHeight, top} = face;
       const panel = document.createElement("canvas");
       panel.width = Math.max(...rows.map(row => row.length)) * glyphWidth + 12;
       panel.height = rows.length * glyphHeight + 8;
@@ -582,10 +743,17 @@ const solarSystem = (() => {
       rows.forEach((row, y) => {
         for(let x = 0; x < row.length; ++x) {
           const code = row[x] === "°" ? 248 : row.charCodeAt(x);
-          pixels.drawImage(font, code % 32 * glyphWidth, (code >> 5) * glyphHeight,
+          pixels.drawImage(font, code % 32 * glyphWidth, top + (code >> 5) * glyphHeight,
             glyphWidth, glyphHeight, 6 + x * glyphWidth, 4 + y * glyphHeight, glyphWidth, glyphHeight);
         }
       });
+      if(orbitColor) {
+        pixels.globalCompositeOperation = "source-in";
+        // Match the orbit and link shader at the base of its brightness wave.
+        const rgb = orbitColor.slice(0, 3).map(c => Math.round(255 * Math.min(1, c * orbitColorGain)));
+        pixels.fillStyle = `rgb(${rgb.join(",")})`;
+        pixels.fillRect(0, 0, panel.width, panel.height);
+      }
       return panel;
     }
 
@@ -596,16 +764,19 @@ const solarSystem = (() => {
     const planets = [];
     font.onload = () => {
       for(const [name, body] of world.PlanetFacts) {
-        const node = world.Engine.GetRenderNode(world.Bodies.get(name).Body);
+        const entities = world.Bodies.get(name);
+        const node = world.Engine.GetRenderNode(entities.Body);
+        const orbit = nodes.RenderNodes[world.Engine.GetRenderNode(entities.Orbit)];
+        const orbitColor = orbit && world.Engine.Scene.Graphics.Skins.Elements[orbit.Skin].Material.Color.Diffuse;
         planets.push({node, radius: nodes.BaseTransforms[node].NodeSize[0],
-          title: makePanel([name]),
-          left: makePanel(makeRows(body, leftFields)),
-          right: makePanel(makeRows(body, rightFields))});
+          title: makePanel([name], nameFont, orbitColor),
+          left: makePanel(makeRows(body, leftFields), factFont),
+          right: makePanel(makeRows(body, rightFields), factFont)});
       }
     };
-    font.src = "data:image/png;base64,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";
+    font.src = "data:image/png;base64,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";
 
-    return (view, projection, near, width, height, target) => {
+    return (view, projection, near, width, height, target, closeUp, heightOpacity) => {
       if(overlay.width !== width || overlay.height !== height) {
         overlay.width = width;
         overlay.height = height;
@@ -636,7 +807,7 @@ const solarSystem = (() => {
           const clearance = body.radius - planet.radius;
           return (bx - along * rayX) ** 2 + (by - along * rayY) ** 2 + (bz - along * rayZ) ** 2 < clearance ** 2;
         });
-        if(!hidden) projected.push({planet, screenX, screenY, radius, distance});
+        projected.push({planet, screenX, screenY, radius, distance, hidden});
       }
 
       function draw(panel, x, y) {
@@ -644,32 +815,66 @@ const solarSystem = (() => {
       }
       let hovered = null;
       for(const entry of projected) {
+        if(entry.hidden) continue;
         const hitRadius = Math.max(6, entry.radius);
         if(Math.hypot(mouseX - entry.screenX, mouseY - entry.screenY) <= hitRadius
           && (!hovered || entry.distance < hovered.distance)) hovered = entry;
       }
       projected.sort((a, b) => a.radius - b.radius);
-      const horizontalHalfFov = Math.atan(1 / projection[0]);
+      const factBounds = [];
       for(const {planet, screenX, screenY, radius, distance} of projected) {
-        const gap = Math.max(5, radius) + 8;
-        const yaw = Math.atan(Math.abs(2 * screenX / width - 1) / projection[0]);
-        context.globalAlpha = .3 + .7 * (1 - yaw / horizontalHalfFov) ** 2;
-        draw(planet.title, screenX - planet.title.width / 2, screenY - gap - planet.title.height);
-        context.globalAlpha = 1;
         const isHovered = planet === hovered?.planet;
         if(planet.node !== target && !isHovered) continue;
-        const left = screenX - gap - planet.left.width;
-        const right = screenX + gap;
-
         // Fade both columns between 15 and 30 planet radii from the center.
         const distanceFade = Math.max(0, Math.min(1, (detailFarRadii - distance / planet.radius) / (detailFarRadii - detailNearRadii)));
         const opacity = isHovered ? 1 : distanceFade * distanceFade * (3 - 2 * distanceFade);
         if(opacity === 0) continue;
         context.globalAlpha = opacity;
-        draw(planet.left, left, screenY - planet.left.height / 2);
-        draw(planet.right, right, screenY - planet.right.height / 2);
-        context.globalAlpha = 1;
+        const gap = Math.max(radius, planet.title.width / 2) + 8;
+        for(const panel of [planet.left, planet.right]) {
+          const x = Math.round(panel === planet.left ? screenX - gap - panel.width : screenX + gap);
+          const y = Math.round(screenY - panel.height / 2);
+          draw(panel, x, y);
+          factBounds.push({left: x, top: y, right: x + panel.width, bottom: y + panel.height});
+        }
       }
+
+      const horizontalHalfFov = Math.atan(1 / projection[0]);
+      for(const {planet, screenX, screenY, radius, hidden} of projected) {
+        const yaw = Math.atan(Math.abs(2 * screenX / width - 1) / projection[0]);
+        const selected = planet.node === target;
+        const sideOpacity = .1 + .9 * (1 - yaw / horizontalHalfFov) ** 2;
+        const fadedOpacity = hidden ? .1 : Math.max(.1, heightOpacity * sideOpacity);
+        context.globalAlpha = selected ? 1 : 1 - closeUp * (1 - fadedOpacity);
+        const title = planet.title;
+        let x = Math.round(screenX - title.width / 2), y = Math.round(screenY - Math.max(5, radius) - 8 - title.height);
+        x = Math.max(0, Math.min(x, width - title.width));
+        y = Math.max(0, Math.min(y, height - title.height));
+        const overlapsFacts = (cx, cy) => factBounds.some(r =>
+          cx < r.right && cx + title.width > r.left && cy < r.bottom && cy + title.height > r.top);
+        if(overlapsFacts(x, y)) {
+          // A neighboring planet's facts may straddle this anchor. Find the nearest clear spot.
+          const xs = [Math.max(0, Math.min(x, width - title.width))];
+          const ys = [Math.max(0, Math.min(y, height - title.height))];
+          for(const r of factBounds) {
+            xs.push(r.left - title.width, r.right);
+            ys.push(r.top - title.height, r.bottom);
+          }
+          const anchorX = x, anchorY = y;
+          let bestArea = -1, bestDistance = Infinity;
+          for(const cx of xs) for(const cy of ys) {
+            if(overlapsFacts(cx, cy)) continue;
+            const visibleWidth = Math.max(0, Math.min(width, cx + title.width) - Math.max(0, cx));
+            const visibleHeight = Math.max(0, Math.min(height, cy + title.height) - Math.max(0, cy));
+            const area = visibleWidth * visibleHeight, distance = (cx - anchorX) ** 2 + (cy - anchorY) ** 2;
+            if(area > bestArea || (area === bestArea && distance < bestDistance)) {
+              bestArea = area; bestDistance = distance; x = cx; y = cy;
+            }
+          }
+        }
+        draw(title, x, y);
+      }
+      context.globalAlpha = 1;
     };
   }
 
@@ -683,7 +888,7 @@ const solarSystem = (() => {
       if(!gl.getShaderParameter(handle, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(handle));
       return handle;
     }
-    const lightCapacity = Math.min(48, Math.floor((gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) - 10) / 2));
+    const lightCapacity = Math.min(48, Math.floor((gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) - 11) / 2));
     const lightRange = 10 * galaxyShip.shipScale;
     const nozzleY = -1.1;
     const orbitPrecision = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT)?.precision ? "highp" : "mediump";
@@ -727,6 +932,7 @@ const solarSystem = (() => {
       uniform mat4 modelView;
       uniform float hullScale;
       uniform float exhaustScale;
+      uniform vec4 reactorLight; // view-space center and inverse portal radius
       uniform mat4 orbitModel;
       uniform highp float orbitDialHalfWidth;
       uniform ${orbitPrecision} float orbitBodyRadius;
@@ -789,10 +995,11 @@ const solarSystem = (() => {
         gl_PointSize = clamp((22.0 - 10.0 * life) / max(1.0, gl_Position.w), 1.4, 5.4);
         viewNormal = normalize(mat3(modelView) * normal);
         // Keep the interpolated eye vector in mediump range for planet-local meshes.
-        hullToEye = effect == 1 || effect == 8 || effect == ${energyEffect.core} || effect == ${energyEffect.halo}
+        hullToEye = effect == 1 || effect == 8 || effect == 10 || effect == ${energyEffect.core} || effect == ${energyEffect.halo}
           ? -(modelView * vec4(vertex, 1.0)).xyz / max(length(modelView[3].xyz), 1e-12)
           : vec3(0.0, 0.0, 1.0);
         hullOffset = effect == 1 ? (mat3(modelView) * vertex) / hullScale : vec3(0.0);
+        if(effect == 10) hullOffset = (reactorLight.xyz - (modelView * vec4(vertex, 1.0)).xyz) * reactorLight.w;
         // In units of the spill radius, relative to the luminous gas just aft of the nozzle.
         toExhaust = vec3(2.0);
         if(effect == 1 && exhaustScale > 0.0) {
@@ -812,11 +1019,13 @@ const solarSystem = (() => {
       uniform vec3 sunDirection;
       uniform float cannonballPulse;
       uniform float reactorPhase;
+      uniform vec3 reactorAxis; // view-space normal to the energy ring
+      uniform vec4 boltState[3]; // bearing, two successive discharge seeds, fractional strike age
       const float sunlightIntensity = 2.0;
       uniform bool textured;
       uniform vec4 shotPosition[${lightCapacity}];
       uniform vec3 shotColor[${lightCapacity}];
-      uniform float orbitDiameter;
+      uniform vec3 orbitParameters; // diameter, link opacity, surface-tinted wave flag
       uniform ${orbitPrecision} float orbitWaveFrequency;
       uniform ${orbitPrecision} float orbitBodyRadius;
       uniform mediump float time;
@@ -887,6 +1096,7 @@ const solarSystem = (() => {
 
       vec4 shadeOrbit() {
         bool link = uv.y >= 2.0;
+        float orbitDiameter = orbitParameters.x;
         // SSiege psOrbit: world-space wave drives alpha, scaled UV wave drives RGB.
         ${orbitPrecision} float radialPhase = link ? uv.x * 31.41593 - time * 4.0 : (length(orbitPosition) * 1200.0) * orbitWaveFrequency + time * 10.0;
         float diffuseFactor = max(0.0, sin(radialPhase));
@@ -895,14 +1105,39 @@ const solarSystem = (() => {
         ${orbitPrecision} float uvPhase = link ? uv.x * 18.84956 - time * 2.0 : (distance(scaledUV, vec2(waveDiameter * 0.5))
           - time * (0.005 / waveDiameter)) * 3.14159 * 100.0;
         float randFactor = max(0.0, sin(uvPhase));
-        vec3 rgb = clamp(clamp(color.rgb * 2.0, 0.0, 1.0) * (1.0 + randFactor), 0.0, 1.0);
+        vec3 base = clamp(color.rgb * ${orbitColorGain.toFixed(1)}, 0.0, 1.0);
+        vec3 rgb = clamp(base * (1.0 + randFactor), 0.0, 1.0);
+        if(orbitParameters.z > 0.0) {
+          // Bring a little pale ice into the crest over Pluto's reddish terrain color.
+          float wave = link ? smoothstep(0.12, 0.95, randFactor) : randFactor;
+          rgb = mix(base, vec3(1.0), 0.30 * wave);
+        }
         if(link) {
           float across = 1.0 - smoothstep(0.2, 0.5, abs(uv.y - 2.5));
-          return vec4(rgb, min(.60, color.a * 1.6) * across * mix(0.65, 1.0, diffuseFactor));
+          return vec4(rgb, min(.60, color.a * 1.6) * across * mix(0.65, 1.0, diffuseFactor) * orbitParameters.y);
         }
         float clearance = smoothstep(orbitBodyRadius, orbitBodyRadius * 1.6, length(orbitBodyOffset));
         float edge = 1.0 - abs(uv.y - 0.5) * 2.0;
         return vec4(rgb, color.a * diffuseFactor * edge * clearance);
+      }
+
+      float boltNoise(float key) {
+        return fract(103.17 * sin(key));
+      }
+
+      float boltPath(float t, float seed) {
+        float knot = t * (5.0 + floor(8.0 * boltNoise(seed + 1.9)));
+        float k = 2.39 * floor(knot) + seed;
+        return mix(boltNoise(k), boltNoise(k + 2.39), fract(knot)) * 2.0 - 1.0;
+      }
+
+      float boltFork(float t, float side, float bend, float seed) {
+        float along = t - (0.23 + 0.40 * boltNoise(seed + 3.1));
+        float span = 0.16 + 0.28 * boltNoise(seed + 4.9);
+        float slope = (0.45 + 0.55 * boltNoise(seed + 8.6)) * sign(boltNoise(seed + 5.2) - 0.5);
+        float fork = abs(side - bend - along * slope);
+        float extent = smoothstep(0.0, 0.035, along) * (1.0 - smoothstep(0.55 * span, span, along));
+        return extent * (1.0 - smoothstep(0.004, 0.019, fork));
       }
 
       vec4 shadePortal(vec2 point) {
@@ -914,23 +1149,19 @@ const solarSystem = (() => {
         float rim = smoothstep(0.88, 0.985, r);
         float filament = 0.0, glow = 0.0;
         for(int i = 0; i < 3; ++i) {
-          float seed = float(i) * 2.0944;
-          float bearing = seed + 0.19 * sin(seed + reactorPhase);
-          vec2 axis = vec2(cos(bearing), sin(bearing));
+          vec4 state = boltState[i];
+          vec2 axis = vec2(cos(state.x), sin(state.x));
           float t = dot(point, axis), side = dot(point, vec2(-axis.y, axis.x));
           if(t <= 0.0) continue;
           // Taper the jagged displacement to zero where the discharge meets the rim and core.
-          float envelope = 4.0 * t * (1.0 - t);
-          float shift = 0.15 * sin(reactorPhase * 4.0 + seed);
-          float coarse = abs(fract(t * 3.1 + shift + seed) - 0.5) * 4.0 - 1.0;
-          float fine = abs(fract(t * 8.2 - shift + seed) - 0.5) * 4.0 - 1.0;
-          float bend = envelope * (0.085 * coarse + 0.037 * fine);
+          float blend = smoothstep(0.0, 1.0, state.w);
+          float bend = 0.88 * t * (1.0 - t) * mix(boltPath(t, state.y), boltPath(t, state.z), blend);
           float gap = abs(side - bend);
-          float fork = abs(side - bend - 0.42 * (t - 0.46));
-          float branch = smoothstep(0.46, 0.51, t) * (1.0 - smoothstep(0.63, 0.80, t));
-          filament = max(filament, max(1.0 - smoothstep(0.006, 0.022, gap),
-            branch * (1.0 - smoothstep(0.003, 0.014, fork))));
-          glow = max(glow, 1.0 - smoothstep(0.008, 0.070, gap));
+          float branch = mix(boltFork(t, side, bend, state.y), boltFork(t, side, bend, state.z), blend);
+          float crest = 0.5 + 0.5 * cos(12.0 * t - 6.2831853 * state.w + state.x);
+          float pulse = 0.74 + 0.26 * crest * crest;
+          filament = max(filament, pulse * max(1.0 - smoothstep(0.009, 0.029, gap), branch));
+          glow = max(glow, pulse * (1.0 - smoothstep(0.012, 0.079, gap)));
         }
         vec3 tint = mix(vec3(0.015, 0.65, 0.88), vec3(0.87, 1.0, 1.0), filament);
         return vec4(tint, min(1.0, field + 0.38 * rim + 0.34 * glow * glow + 0.88 * filament));
@@ -991,9 +1222,31 @@ const solarSystem = (() => {
         if(effect == 10) {
           // The reflected camera basis presents LLC's outside faces clockwise.
           if(gl_FrontFacing) discard;
-          // The native primitive texture has a test stripe. The ship supplies its own material colors.
-          float lighting = .28 + .72 * max(0.0, dot(normalize(viewNormal), sunDirection));
-          gl_FragColor = vec4(color.rgb * lighting, color.a);
+          vec3 n = normalize(viewNormal), eye = normalize(hullToEye);
+          vec3 reflected = reflect(-eye, n);
+          float incidence = max(0.0, dot(n, sunDirection));
+          float sunGlint = max(0.0, dot(reflected, sunDirection));
+          float value = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
+          vec3 steel = mix(vec3(0.14, 0.15, 0.16), vec3(0.32, 0.34, 0.35), value);
+          float edge = pow(1.0 - clamp(dot(n, eye), 0.0, 1.0), 3.0);
+          float distance2 = dot(hullOffset, hullOffset);
+          vec3 toCore = hullOffset * inversesqrt(max(0.0001, distance2));
+          float coreFill = max(0.0, dot(n, toCore)) / (1.0 + distance2);
+          float coreGlint = max(0.0, dot(reflected, toCore));
+          vec3 metal = steel * (0.29 + 0.51 * incidence) + vec3(0.20, 0.22, 0.24) * edge;
+          metal += vec3(1.0) * smoothstep(0.0, 0.22, incidence) * (0.5 * pow(sunGlint, 9.0) + 2.4 * pow(sunGlint, 78.0));
+          metal += vec3(0.68, 0.91, 1.0) * coreFill * (0.12 + 0.65 * pow(coreGlint, 6.0) + 4.0 * pow(coreGlint, 36.0));
+          // Where the reflection ray crosses the actual ring, give the rim a polished highlight.
+          float slope = dot(reflected, reactorAxis);
+          if(distance2 > 0.0 && abs(slope) > 0.001) {
+            float t = dot(hullOffset, reactorAxis) / slope;
+            if(t > 0.0) {
+              float r = length(reflected * t - hullOffset);
+              float rim = 1.0 - smoothstep(0.025, 0.14, abs(r - 1.0));
+              metal += vec3(0.55, 0.84, 0.94) * rim / (1.0 + 0.3 * t * t);
+            }
+          }
+          gl_FragColor = vec4(metal, color.a);
           return;
         }
         if(effect == 8) {
@@ -1056,7 +1309,7 @@ const solarSystem = (() => {
     }));
     const activeShotLights = [];
     const orbitModelLocation = gl.getUniformLocation(program, "orbitModel");
-    const orbitDiameterLocation = gl.getUniformLocation(program, "orbitDiameter");
+    const orbitParametersLocation = gl.getUniformLocation(program, "orbitParameters");
     const orbitWaveFrequencyLocation = gl.getUniformLocation(program, "orbitWaveFrequency");
     const orbitDialHalfWidthLocation = gl.getUniformLocation(program, "orbitDialHalfWidth");
     const orbitBodyRadiusLocation = gl.getUniformLocation(program, "orbitBodyRadius");
@@ -1067,9 +1320,18 @@ const solarSystem = (() => {
     const timeLocation = gl.getUniformLocation(program, "time");
     const cannonballPulseLocation = gl.getUniformLocation(program, "cannonballPulse");
     const reactorPhaseLocation = gl.getUniformLocation(program, "reactorPhase");
+    const reactorLightLocation = gl.getUniformLocation(program, "reactorLight");
+    const reactorAxisLocation = gl.getUniformLocation(program, "reactorAxis");
+    const boltStateLocation = gl.getUniformLocation(program, "boltState[0]");
     const colorLocation = gl.getUniformLocation(program, "color");
     const texturedLocation = gl.getUniformLocation(program, "textured");
     const exhaustByModule = new Map();
+    const exhaustJets = new Map();
+    const jetLength = 1.6 * ssiegeShip.gripHeight, jetRadius = 0.7 * ssiegeShip.gripMin;
+    const gripJet = {offset: -ssiegeShip.gripHeight / 2, length: jetLength, radius: jetRadius, extent: jetLength + jetRadius};
+    for(const chase of world.Fleet.Chases) for(const player of chase.Players)
+      for(const part of player.Parts) for(const grip of part.Grips)
+        exhaustJets.set(engine.GetRenderNode(grip), gripJet);
     const fleetMeshRadii = new Map();
     const fleetNodeRadii = new Float64Array(nodes.size());
     for(const {RenderNode: id, Parent} of engine.Entities.Entities) {
@@ -1078,6 +1340,8 @@ const solarSystem = (() => {
       const mesh = graphics.Meshes.Elements[index];
       if(mesh.Desc.Type === "Point") {
         exhaustByModule.set(engine.GetRenderNode(Parent), id);
+        const size = nodes.BaseTransforms[id].Model[5];
+        exhaustJets.set(id, {offset: nozzleY * size, length: 1.75 * size, radius: 0.24 * size, extent: 2 * size});
         fleetMeshRadii.set(index, Math.abs(nozzleY) + 2);
         continue;
       }
@@ -1088,6 +1352,12 @@ const solarSystem = (() => {
         radiusSquared = Math.max(radiusSquared, positions[i] ** 2 + positions[i + 1] ** 2 + positions[i + 2] ** 2);
       fleetMeshRadii.set(index, Math.sqrt(radiusSquared));
     }
+    const shipReactors = world.Fleet.Chases.map(chase => {
+      const body = chase.Players[0].BodyNodes;
+      const core = body.find(id => energyCores.has(id)), disc = body.find(id => portalDiscs.has(id));
+      return {core, disc, radius: fleetMeshRadii.get(nodes.RenderNodes[disc].Mesh)};
+    });
+    const reactorView = new Float64Array(16), discView = new Float64Array(16);
     if(graphics.Buffers.Elements.some(b => b.Desc.Usage === "Index" && b.Data instanceof Uint32Array)
       && !gl.getExtension("OES_element_index_uint")) throw new Error("32-bit mesh indices require OES_element_index_uint");
     const buffers = graphics.Buffers.Elements.map(({Desc, Data}) => {
@@ -1262,6 +1532,28 @@ const solarSystem = (() => {
       const tint = i % 4 === 0 ? 1 + i % 3 : 0;
       sky.push(radius * Math.cos(azimuth), height, radius * Math.sin(azimuth), 4 + tint + skyRandom() * .999);
     }
+    // Host planets instance the same chase geometry, but each visible portal has its own discharges.
+    const boltState = new Float32Array(12);
+    for(const location of world.FleetLocations) {
+      location.PortalBolts = new Map();
+      for(const id of portalDiscs) if(location.IncludesNode(id))
+        location.PortalBolts.set(id, Array.from({length: 3}, () => ({
+          bearing: skyRandom() * turn, drift: (skyRandom() - 0.5) * 0.9,
+          rate: 3.1 + 4.6 * skyRandom(), offset: 80 * skyRandom(), salt: 49 * skyRandom(),
+        })));
+    }
+    function uploadPortalBolts(location, id, seconds) {
+      location.PortalBolts.get(id).forEach(({bearing, drift, rate, offset, salt}, i) => {
+        const clock = seconds * rate + offset, strike = Math.floor(clock);
+        const slot = 4 * i;
+        boltState[slot] = (bearing + seconds * drift + 0.20 * Math.sin(seconds * rate * 0.37 + offset)) % turn;
+        boltState[slot + 1] = salt + strike % 251;
+        boltState[slot + 2] = salt + (strike + 1) % 251;
+        boltState[slot + 3] = clock - strike;
+      });
+      gl.uniform4fv(boltStateLocation, boltState);
+    }
+
     const starBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, starBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(sky), gl.STATIC_DRAW);
@@ -1303,7 +1595,7 @@ const solarSystem = (() => {
       ${plumeVertex}
       void main() {
         vec4 tail = projection * vec4(nozzle.xyz - jetAxis, 1.0);
-        float radius = 0.24 * nozzle.w * projection[1].y * viewport.y * 0.5;
+        float radius = nozzle.w * projection[1].y * viewport.y * 0.5;
         plumeAlong = corner.z;
         offset = corner.xy;
         gl_Position = expandPlume(tail, projection * vec4(jetAxis, 0.0), offset, plumeAlong, radius, viewport);
@@ -1331,7 +1623,7 @@ const solarSystem = (() => {
     gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(galaxyShip.plumeCorners.flat()), gl.STATIC_DRAW);
     const exhaustBuffer = gl.createBuffer();
-    const exhaustData = new Float32Array(exhaustByModule.size * world.FleetLocations.length * 7);
+    const exhaustData = new Float32Array(exhaustJets.size * world.FleetLocations.length * 7);
     const exhaustView = new Float64Array(16), moduleView = new Float64Array(16);
     gl.bindBuffer(gl.ARRAY_BUFFER, exhaustBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, exhaustData.byteLength, gl.DYNAMIC_DRAW);
@@ -1340,13 +1632,13 @@ const solarSystem = (() => {
       let cursor = 0;
       for(const location of locations) {
         m4.multiply(exhaustView, view, location.Model);
-        for(const id of exhaustByModule.values()) {
+        for(const [id, jet] of exhaustJets) {
           if(nodes.Flags[id].NoDraw || !location.IncludesNode(id)) continue;
           m4.multiply(moduleView, exhaustView, nodes.Transforms[id].Model);
-          const size = nodes.BaseTransforms[id].Model[5];
-          const dx = size * moduleView[4], dy = size * moduleView[5], dz = size * moduleView[6];
-          const vx = moduleView[12] + nozzleY * dx, vy = moduleView[13] + nozzleY * dy, vz = moduleView[14] + nozzleY * dz;
-          const scale = Math.abs(size) * location.Scale, extent = 2 * scale;
+          // The bright end sits at the nozzle. The exhaust extends along local -Y.
+          const dx = moduleView[4], dy = moduleView[5], dz = moduleView[6];
+          const vx = moduleView[12] + jet.offset * dx, vy = moduleView[13] + jet.offset * dy, vz = moduleView[14] + jet.offset * dz;
+          const extent = jet.extent * location.Scale;
           const depth = -vz;
           if(vx * vx + vy * vy + vz * vz > (location.LightDrawRange + extent) ** 2
             || depth + extent < near || depth - extent > lightFarPlane
@@ -1356,10 +1648,10 @@ const solarSystem = (() => {
           exhaustData[cursor++] = vx;
           exhaustData[cursor++] = vy;
           exhaustData[cursor++] = vz;
-          exhaustData[cursor++] = scale;
-          exhaustData[cursor++] = 1.75 * dx;
-          exhaustData[cursor++] = 1.75 * dy;
-          exhaustData[cursor++] = 1.75 * dz;
+          exhaustData[cursor++] = jet.radius * location.Scale;
+          exhaustData[cursor++] = jet.length * dx;
+          exhaustData[cursor++] = jet.length * dy;
+          exhaustData[cursor++] = jet.length * dz;
         }
       }
       if(!cursor) return;
@@ -1415,8 +1707,8 @@ const solarSystem = (() => {
         if(solar > 0.5) {
           alpha = 0.47 * exp(-2.1 * max(0.0, radius - 1.0)) * (1.0 - smoothstep(1.4, 3.5, radius));
         } else {
-          float rim = smoothstep(0.96, 1.015, radius) * (1.0 - smoothstep(1.015, 1.16, radius));
-          float shellDepth = sqrt(max(0.0, 1.16 * 1.16 - radius * radius));
+          float rim = smoothstep(0.96, 1.015, radius) * (1.0 - smoothstep(1.015, ${atmosphereRadius}, radius));
+          float shellDepth = sqrt(max(0.0, ${atmosphereRadius} * ${atmosphereRadius} - radius * radius));
           float surfaceDepth = sqrt(max(0.0, 1.0 - radius * radius));
           float frontDepth = radius < 1.0 ? surfaceDepth : -shellDepth;
           float light = 0.0;
@@ -1472,7 +1764,7 @@ const solarSystem = (() => {
         const distance = Math.hypot(vx, vy, vz);
         const limbRadius = radius / Math.sqrt(1 - (radius / distance) ** 2);
         gl.uniform3f(haloUniforms.center, vx, vy, vz);
-        gl.uniform2f(haloUniforms.radii, limbRadius, solar ? 3.5 : 1.16);
+        gl.uniform2f(haloUniforms.radii, limbRadius, solar ? 3.5 : atmosphereRadius);
         gl.uniform3fv(haloUniforms.tint, tint);
         gl.uniform1f(haloUniforms.solar, solar ? 1 : 0);
         gl.uniform3f(haloUniforms.lightDirection, (view[0] * dx + view[4] * dy + view[8] * dz) / length,
@@ -1551,7 +1843,7 @@ const solarSystem = (() => {
     const camera = createCameraControls(canvas, world, view);
     const drawPlanetReadouts = createPlanetReadouts(canvas, world, nodes);
     let fieldOfView, aspect, nearPlane, solidDepthMax;
-    let elapsed = 0, simulationSeconds = 0;
+    let elapsed = 0, simulationSeconds = 0, dischargeSeconds = 0;
     gl.clearColor(0, 0, 0, 1);
     gl.enable(gl.DEPTH_TEST);
     for(const location of locations) gl.enableVertexAttribArray(location);
@@ -1621,6 +1913,7 @@ const solarSystem = (() => {
       const timeScale = camera.updateTimeScale(realSeconds);
       elapsed += duration * Math.min(1, timeScale);
       const simulationDelta = galaxyExplosion.advanceDeathClock(world.Fleet.DeathClock, realSeconds * timeScale);
+      if(timeScale > 0) dischargeSeconds += Math.max(simulationDelta, realSeconds * 0.5);
       const nextSimulationSeconds = simulationSeconds + simulationDelta;
       const elapsedSimulationSeconds = nextSimulationSeconds - simulationSeconds;
       if(firstFrame || nextSimulationSeconds !== simulationSeconds) {
@@ -1628,7 +1921,6 @@ const solarSystem = (() => {
         world.UpdateCelestial(simulationSeconds);
         engine.Integrator.Integrate(simulationDelta / 60);
         galaxyShip.updateFleet(engine, world.Fleet, simulationSeconds, simulationDelta, realSeconds);
-        galaxyShip.alignPlayerGrips(engine, world.Fleet);
         engine.UpdateTransforms();
       }
       activeShotLights.length = 0;
@@ -1642,6 +1934,22 @@ const solarSystem = (() => {
 
 
       const near = camera.updateView(duration);
+      const focus = camera.target;
+      let closeUp = 0, heightOpacity = 1;
+      if(focus !== null && focus !== sunNode) {
+        const body = nodes.Transforms[focus].Model, radius = nodes.BaseTransforms[focus].NodeSize[0];
+        const dx = body[12] - camera.position[0], dy = body[13] - camera.position[1], dz = body[14] - camera.position[2];
+        const range = Math.hypot(dx, dy, dz);
+        if(range > 0 && range < 10 * radius) {
+          const cosine = (dx * camera.front[0] + dy * camera.front[1] + dz * camera.front[2]) / range;
+          // Ease into a close-up over 10 to 8 body radii and 15 to 10 degrees off-axis.
+          const outerCos = Math.cos(15 * radians), innerCos = Math.cos(10 * radians);
+          const alignment = smoothUnit((cosine - outerCos) / (innerCos - outerCos));
+          closeUp = smoothUnit((10 - range / radius) / 2) * alignment;
+          heightOpacity = .1 + .9 * smoothUnit(Math.min(Math.abs(camera.position[1]), Math.abs(dy)) / (8 * radius));
+        }
+      }
+      const linkOpacity = camera.surfaceActive ? .1 : 1 - closeUp * (1 - heightOpacity);
       if(near !== nearPlane) {
         m4.perspective(projection, fieldOfView, aspect, near, farPlane);
         m4.perspective(lightProjection, fieldOfView, aspect, near, lightFarPlane);
@@ -1719,12 +2027,18 @@ const solarSystem = (() => {
           else if(portalDiscs.has(id)) nativeEffect = energyEffect.portal;
         }
         if(cannonball || (native && nativeEffect === 10)) uploadSunlight(fleetLocation ? fleetModel : model, fleetLocation?.Node);
+        if(native && nativeEffect === 10) {
+          const reactor = fleetLocation.ReactorLights[world.ChaseByNode[id]];
+          gl.uniform4fv(reactorLightLocation, reactor.Light);
+          gl.uniform3fv(reactorAxisLocation, reactor.Axis);
+        }
+        if(nativeEffect === energyEffect.portal) uploadPortalBolts(fleetLocation, id, dischargeSeconds);
         gl.uniform1i(effectLocation, native ? nativeEffect : mesh.Desc.Type === "Orbit" ? 7 : metal ? 1 : sparks ? 2 : mesh.Desc.Type === "ShotTrail" ? 3 : cannonball ? 8 : guidedShot ? 9 : id === cloudNode ? 5 : id === sunNode ? 6 : bodyNodes.has(id) ? 4 : 0);
         if(mesh.Desc.Type === "Orbit") {
           uniformMatrix.set(model);
           gl.uniformMatrix4fv(orbitModelLocation, false, uniformMatrix);
           const base = nodes.BaseTransforms[id];
-          gl.uniform1f(orbitDiameterLocation, base.NodeSize[0]);
+          gl.uniform3f(orbitParametersLocation, base.NodeSize[0], linkOpacity, base.OrbitSurfaceTintWave);
           gl.uniform1f(orbitWaveFrequencyLocation, base.OrbitWaveFrequency);
           gl.uniform1f(orbitDialHalfWidthLocation, base.OrbitDialHalfWidth);
           gl.uniform1f(orbitBodyRadiusLocation, base.OrbitBodyRadius);
@@ -1755,9 +2069,11 @@ const solarSystem = (() => {
           // Fleet poses are rigid. Mesh size and trail length live in the base scale.
           const radius = fleetMeshRadii.get(mesh) * Math.max(Math.abs(base[0]), Math.abs(base[5]), Math.abs(base[10]));
           fleetNodeRadii[id] = radius;
-          if(transparent || portalDiscs.has(id)) largestLightRadius = Math.max(largestLightRadius, radius);
+          const jet = exhaustJets.get(id);
+          const jetBound = jet ? Math.abs(jet.offset) + jet.extent : 0;
+          if(transparent || portalDiscs.has(id) || jet) largestLightRadius = Math.max(largestLightRadius, radius, jetBound);
           if(energyCores.has(id)) largestLightRadius = Math.max(largestLightRadius, radius * coreHaloScale);
-          localFleetRadius = Math.max(localFleetRadius, Math.hypot(transform[12], transform[13], transform[14]) + radius);
+          localFleetRadius = Math.max(localFleetRadius, Math.hypot(transform[12], transform[13], transform[14]) + Math.max(radius, jetBound));
           if(type !== "Point" && !world.Fleet.NativeNodes.has(id)) (transparent ? fleetEmissive : fleetOpaque).push(id);
         }
         else if(transparent) emissive.push(id);
@@ -1789,6 +2105,15 @@ const solarSystem = (() => {
         location.SolidsInRange = -vz - extent <= farPlane && distanceSquared <= (location.DrawRange + extent) ** 2;
         m4.fromRotationTranslation(location.Model, location.Rotation, center);
         for(let i = 0; i < 12; ++i) location.Model[i] *= location.Scale;
+        location.ReactorLights ??= shipReactors.map(() => ({Light: new Float32Array(4), Axis: new Float32Array(3)}));
+        m4.multiply(reactorView, view, location.Model);
+        shipReactors.forEach(({core, disc, radius}, i) => {
+          const {Light: light, Axis: axis} = location.ReactorLights[i];
+          m4.multiply(discView, reactorView, nodes.Transforms[disc].Model);
+          n3.normalize(axis, discView.subarray(4, 7));
+          n3.transformMat4(light, nodes.Transforms[core].Model.subarray(12, 15), reactorView);
+          light[3] = nodes.Flags[core].NoDraw ? 0 : 1 / (radius * location.Scale);
+        });
         location.ShotLights = activeShotLights.filter(light => location.IncludesNode(light.Node));
         return true;
       });
@@ -1834,7 +2159,7 @@ const solarSystem = (() => {
       }
       gl.depthMask(true);
       gl.disable(gl.BLEND);
-      drawPlanetReadouts(view, projection, near, width, height, camera.target);
+      drawPlanetReadouts(view, projection, near, width, height, focus, closeUp, heightOpacity);
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
