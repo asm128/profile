@@ -83,7 +83,8 @@ const solarSystem = (() => {
     return ring;
   }
 
-  const detailNearRadii = 15, detailFarRadii = 30;
+  const detailNearRadii = 15, detailFarRadii = 30, farPlane = 440;
+  const lightFarPlane = 2 * farPlane;
 
   function setup(definition) {
     const engine = new SEngine(true), scene = engine.Scene, graphics = scene.Graphics;
@@ -235,7 +236,7 @@ const solarSystem = (() => {
         ShipSpan: standardModuleSpan * scale * 4,
         HeightOffset: index % 2 === 0 ? clearance : -clearance,
         SideOffset: gasGiant ? (index < 2 ? -9 : 9) * scale : 0,
-        DrawRange: planetRadius * (detailFarRadii - (detailFarRadii - detailNearRadii) * index / groupCount),
+        DrawRange: 2 * planetRadius * (detailFarRadii - (detailFarRadii - detailNearRadii) * index / groupCount),
         Center: [0, 0, 0],
         Rotation: quat.setAxisAngle(quat.create(), [0, 1, 0], phase + index * turn / groupCount),
         Model: new Float64Array(16),
@@ -527,7 +528,7 @@ const solarSystem = (() => {
         const model = nodes.Transforms[planet.node].Model;
         const x = model[12], y = model[13], z = model[14];
         const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
-        if(depth <= Math.max(near, planet.radius) || depth >= 220) continue;
+        if(depth <= Math.max(near, planet.radius) || depth >= farPlane) continue;
         const screenX = width * (.5 + .5 * projection[0] * (view[0] * x + view[4] * y + view[8] * z + view[12]) / depth);
         const screenY = height * (.5 - .5 * projection[5] * (view[1] * x + view[5] * y + view[9] * z + view[13]) / depth);
         const radius = height * .5 * projection[5] * planet.radius / Math.sqrt(depth * depth - planet.radius * planet.radius);
@@ -556,18 +557,22 @@ const solarSystem = (() => {
         if(Math.hypot(mouseX - entry.screenX, mouseY - entry.screenY) <= hitRadius
           && (!hovered || entry.distance < hovered.distance)) hovered = entry;
       }
-      const factsNode = hovered ? hovered.planet.node : target;
       projected.sort((a, b) => a.radius - b.radius);
+      const horizontalHalfFov = Math.atan(1 / projection[0]);
       for(const {planet, screenX, screenY, radius, distance} of projected) {
         const gap = Math.max(5, radius) + 8;
+        const yaw = Math.atan(Math.abs(2 * screenX / width - 1) / projection[0]);
+        context.globalAlpha = .3 + .7 * (1 - yaw / horizontalHalfFov) ** 2;
         draw(planet.title, screenX - planet.title.width / 2, screenY - gap - planet.title.height);
-        if(planet.node !== factsNode) continue;
+        context.globalAlpha = 1;
+        const isHovered = planet === hovered?.planet;
+        if(planet.node !== target && !isHovered) continue;
         const left = screenX - gap - planet.left.width;
         const right = screenX + gap;
 
         // Fade both columns between 15 and 30 planet radii from the center.
         const distanceFade = Math.max(0, Math.min(1, (detailFarRadii - distance / planet.radius) / (detailFarRadii - detailNearRadii)));
-        const opacity = hovered ? 1 : distanceFade * distanceFade * (3 - 2 * distanceFade);
+        const opacity = isHovered ? 1 : distanceFade * distanceFade * (3 - 2 * distanceFade);
         if(opacity === 0) continue;
         context.globalAlpha = opacity;
         draw(planet.left, left, screenY - planet.left.height / 2);
@@ -600,11 +605,13 @@ const solarSystem = (() => {
         float span = length(direction);
         direction = span > 0.0 ? direction / span : vec2(0.0, 1.0);
         vec2 across = vec2(-direction.y, direction.x);
-        const float minPixelRadius = ${(2.2 * galaxyShip.modelSizeFactor).toFixed(2)};
-        float nearWidth = max(radius, minPixelRadius * abs(nearest.w));
+        // Keep the bright core of a resolved jet, then let its width shrink with its projected length.
+        float axisPixels = 0.5 * span / max(1e-20, abs(tail.w * head.w));
+        float coreRadius = min(${(2.2 * galaxyShip.modelSizeFactor).toFixed(2)}, 0.5 * axisPixels);
+        float nearWidth = max(radius, coreRadius * abs(nearest.w));
         float sideView = smoothstep(0.0, 1.0, span / max(1e-20, 4.0 * abs(nearest.w) * nearWidth));
         vec4 center = mix(nearest, tail + along * axis, sideView);
-        float fullWidth = max(radius, minPixelRadius * abs(center.w));
+        float fullWidth = max(radius, coreRadius * abs(center.w));
         along = mix(1.0, along, sideView);
         corner *= mix(0.16, 1.0, along);
         center.xy += (corner.x * across + corner.y * direction) * (2.0 * fullWidth) / viewport;
@@ -1114,6 +1121,7 @@ const solarSystem = (() => {
     }
 
     const projection = m4.create(), view = new Float64Array(16), model = new Float64Array(16), mvp = m4.create();
+    const lightProjection = m4.create();
     const fleetModel = new Float64Array(16), uniformMatrix = new Float32Array(16);
     const exhaustProgram = gl.createProgram();
     gl.attachShader(exhaustProgram, shader(gl.VERTEX_SHADER, `
@@ -1160,9 +1168,8 @@ const solarSystem = (() => {
     gl.bindBuffer(gl.ARRAY_BUFFER, exhaustBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, exhaustData.byteLength, gl.DYNAMIC_DRAW);
 
-    function drawFleetExhaust(locations, near) {
+    function drawFleetExhaust(locations, near, pixelDiameterScale) {
       let cursor = 0;
-      const pixelsPerUnit = projection[5] * gl.drawingBufferHeight * .5;
       for(const location of locations) {
         m4.multiply(exhaustView, view, location.Model);
         for(const id of exhaustByModule.values()) {
@@ -1173,11 +1180,11 @@ const solarSystem = (() => {
           const vx = moduleView[12] + nozzleY * dx, vy = moduleView[13] + nozzleY * dy, vz = moduleView[14] + nozzleY * dz;
           const scale = Math.abs(size) * location.Scale, extent = 2 * scale;
           const depth = -vz;
-          if(vx * vx + vy * vy + vz * vz > (location.DrawRange + extent) ** 2
-            || depth + extent < near || depth - extent > 220
+          if(vx * vx + vy * vy + vz * vz > (location.LightDrawRange + extent) ** 2
+            || depth + extent < near || depth - extent > lightFarPlane
             || Math.abs(vx) * projection[0] > depth + extent * (1 + projection[0])
             || Math.abs(vy) * projection[5] > depth + extent * (1 + projection[5])
-            || scale * pixelsPerUnit < .45 * depth) continue;
+            || extent * pixelDiameterScale < depth - extent) continue;
           exhaustData[cursor++] = vx;
           exhaustData[cursor++] = vy;
           exhaustData[cursor++] = vz;
@@ -1189,7 +1196,7 @@ const solarSystem = (() => {
       }
       if(!cursor) return;
       gl.useProgram(exhaustProgram);
-      gl.uniformMatrix4fv(exhaustProjection, false, projection);
+      gl.uniformMatrix4fv(exhaustProjection, false, lightProjection);
       gl.uniform2f(exhaustViewport, gl.drawingBufferWidth, gl.drawingBufferHeight);
       gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuffer);
       gl.vertexAttribPointer(cornerAttribute, 3, gl.FLOAT, false, 0, 0);
@@ -1278,7 +1285,7 @@ const solarSystem = (() => {
 
     function drawHalos() {
       gl.useProgram(haloProgram);
-      gl.uniformMatrix4fv(haloUniforms.projection, false, projection);
+      gl.uniformMatrix4fv(haloUniforms.projection, false, lightProjection);
       gl.bindBuffer(gl.ARRAY_BUFFER, haloBuffer);
       gl.vertexAttribPointer(haloAttribute, 2, gl.FLOAT, false, 0, 0);
       const sun = nodes.Transforms[sunNode].Model;
@@ -1290,7 +1297,7 @@ const solarSystem = (() => {
         const vy = view[1] * x + view[5] * y + view[9] * z + view[13];
         const vz = view[2] * x + view[6] * y + view[10] * z + view[14];
         const radius = nodes.BaseTransforms[id].NodeSize[0];
-        if(-vz <= radius) continue;
+        if(-vz <= radius || -vz > farPlane) continue;
         const solar = id === sunNode;
         const dx = sun[12] - x, dy = sun[13] - y, dz = sun[14] - z;
         const length = Math.hypot(dx, dy, dz) || 1;
@@ -1308,9 +1315,74 @@ const solarSystem = (() => {
       gl.useProgram(program);
     }
 
+    const debrisProgram = gl.createProgram();
+    gl.attachShader(debrisProgram, shader(gl.VERTEX_SHADER, `
+      attribute vec4 particle;
+      uniform mat4 localView, projection;
+      uniform float radius, pixels, voidSize, brightness;
+      varying mediump float heat, alpha;
+      void main() {
+        gl_Position = projection * localView * vec4(particle.xyz * radius, 1.0);
+        heat = particle.w;
+        float size = pixels / max(1e-8, gl_Position.w);
+        float diameter = heat < 0.0 ? size * 4.0 * voidSize : size * (0.08 + 0.12 * heat);
+        gl_PointSize = clamp(diameter, 1.0, heat < 0.0 ? 96.0 : 6.0);
+        alpha = heat < 0.0 ? min(1.0, diameter) : brightness * min(1.0, size * 0.8);
+      }`));
+    gl.attachShader(debrisProgram, shader(gl.FRAGMENT_SHADER, `
+      precision mediump float;
+      varying float heat, alpha;
+      void main() {
+        float r = length(2.0 * gl_PointCoord - 1.0);
+        if(r >= 1.0) discard;
+        if(heat < 0.0) {
+          float rim = smoothstep(0.60, 0.77, r) * (1.0 - smoothstep(0.77, 1.0, r));
+          gl_FragColor = vec4(mix(vec3(0.006, 0.003, 0.012), vec3(0.55, 0.31, 0.68), rim),
+            alpha * (1.0 - smoothstep(0.80, 1.0, r)));
+        } else {
+          gl_FragColor = vec4(mix(vec3(1.0, 0.34, 0.09), vec3(1.0, 0.86, 0.54), heat),
+            alpha * (1.0 - smoothstep(0.3, 1.0, r)));
+        }
+      }`));
+    const debrisAttribute = locations[0];
+    gl.bindAttribLocation(debrisProgram, debrisAttribute, "particle");
+    gl.linkProgram(debrisProgram);
+    if(!gl.getProgramParameter(debrisProgram, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(debrisProgram));
+    const debrisUniforms = Object.fromEntries(["localView", "projection", "radius", "pixels", "voidSize", "brightness"]
+      .map(name => [name, gl.getUniformLocation(debrisProgram, name)]));
+    const debrisBuffer = gl.createBuffer(), debrisView = new Float64Array(16), debrisCenter = new Float64Array(3);
+    function drawDebris(bursts, visibleFleets, near) {
+      if(!bursts.length) return;
+      gl.useProgram(debrisProgram);
+      gl.uniformMatrix4fv(debrisUniforms.projection, false, lightProjection);
+      gl.bindBuffer(gl.ARRAY_BUFFER, debrisBuffer);
+      gl.vertexAttribPointer(debrisAttribute, 4, gl.FLOAT, false, 0, 0);
+      for(const burst of bursts) {
+        gl.bufferData(gl.ARRAY_BUFFER, burst.Points, gl.STREAM_DRAW);
+        gl.uniform1f(debrisUniforms.radius, burst.Radius);
+        gl.uniform1f(debrisUniforms.voidSize, burst.Void);
+        gl.uniform1f(debrisUniforms.brightness, .8 * Math.sqrt(burst.Scale));
+        for(const location of visibleFleets) {
+          if(!location.IncludesNode(burst.Node)) continue;
+          m4.multiply(debrisView, view, location.Model);
+          n3.transformMat4(debrisCenter, burst.Center, debrisView);
+          const extent = (burst.Radius + 2 * galaxyShip.hullScale) * location.Scale;
+          if(Math.hypot(...debrisCenter) > location.LightDrawRange + extent
+            || -debrisCenter[2] + extent < near || -debrisCenter[2] - extent > lightFarPlane) continue;
+          uniformMatrix.set(debrisView);
+          uniformMatrix.set(debrisCenter, 12);
+          gl.uniformMatrix4fv(debrisUniforms.localView, false, uniformMatrix);
+          gl.uniform1f(debrisUniforms.pixels, galaxyShip.hullScale * location.Scale * projection[5] * gl.drawingBufferHeight);
+          const first = burst.Void > 0 ? 0 : 1;
+          gl.drawArrays(gl.POINTS, first, burst.Points.length / 4 - first);
+        }
+      }
+      gl.useProgram(program);
+    }
+
     const camera = createCameraControls(canvas, world, view);
     const drawPlanetReadouts = createPlanetReadouts(canvas, world, nodes);
-    let fieldOfView, aspect, nearPlane;
+    let fieldOfView, aspect, nearPlane, solidDepthMax;
     let elapsed = 0, simulationSeconds = 0;
     gl.clearColor(0, 0, 0, 1);
     gl.enable(gl.DEPTH_TEST);
@@ -1380,7 +1452,7 @@ const solarSystem = (() => {
       previous = now;
       const timeScale = camera.updateTimeScale(realSeconds);
       elapsed += duration * Math.min(1, timeScale);
-      const simulationDelta = realSeconds * timeScale;
+      const simulationDelta = galaxyExplosion.advanceDeathClock(world.Fleet.DeathClock, realSeconds * timeScale);
       const nextSimulationSeconds = simulationSeconds + simulationDelta;
       const elapsedSimulationSeconds = nextSimulationSeconds - simulationSeconds;
       if(firstFrame || nextSimulationSeconds !== simulationSeconds) {
@@ -1401,36 +1473,47 @@ const solarSystem = (() => {
 
       const near = camera.updateView(duration);
       if(near !== nearPlane) {
-        m4.perspective(projection, fieldOfView, aspect, near, 220);
+        m4.perspective(projection, fieldOfView, aspect, near, farPlane);
+        m4.perspective(lightProjection, fieldOfView, aspect, near, lightFarPlane);
+        // Map the two perspective passes to the same depth buffer for correct hull/planet occlusion.
+        solidDepthMax = (1 - near / farPlane) / (1 - near / lightFarPlane);
         nearPlane = near;
       }
       gl.uniform1f(timeLocation, elapsed);
       gl.uniform1f(cannonballPulseLocation, Math.abs(Math.sin(2 * (simulationSeconds % Math.PI))));
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.depthRange(0, solidDepthMax);
       drawSky(elapsed);
       const emissive = [], orbits = [];
       const fleetOpaque = [], fleetEmissive = [];
-      function drawNode(id, fleetLocation) {
-        if(nodes.Flags[id].NoDraw || (fleetLocation && !fleetLocation.IncludesNode(id))) return;
+      let passProjection = projection;
+      const cornerSlope = Math.hypot(1, 1 / projection[0], 1 / projection[5]);
+      // Upper bound on the projected diameter, including the stretch near the edge of the view.
+      const pixelDiameterScale = projection[5] * height * cornerSlope;
+      function drawNode(id, fleetLocation, shard) {
+        if((!shard && nodes.Flags[id].NoDraw) || (fleetLocation && !fleetLocation.IncludesNode(id))) return;
         const node = nodes.RenderNodes[id];
         const mesh = graphics.Meshes.Elements[node.Mesh];
-        m4.multiply(model, nodes.Transforms[id].Model, nodes.BaseTransforms[id].Model);
+        if(shard) model.set(shard.Model);
+        else m4.multiply(model, nodes.Transforms[id].Model, nodes.BaseTransforms[id].Model);
         if(fleetLocation) {
           m4.multiply(fleetModel, fleetLocation.Model, model);
           m4.multiply(mvp, view, fleetModel);
         } else m4.multiply(mvp, view, model);
         const guidedShot = mesh.Desc.Type === "GuidedShot";
         if(fleetLocation) {
-          const radius = fleetNodeRadii[id] * fleetLocation.Scale;
+          const radius = (shard ? fleetMeshRadii.get(node.Mesh) * Math.hypot(model[0], model[1], model[2]) : fleetNodeRadii[id]) * fleetLocation.Scale;
           const x = mvp[12], y = mvp[13], depth = -mvp[14];
           // Civilian hulls consist of several smaller meshes. Cull detail at ship scale.
           const detailRadius = world.ChaseByNode[id] < 0 && mesh.TangentBuffer !== undefined
             ? Math.max(radius, fleetLocation.ShipSpan * .5) : radius;
-          if(x * x + y * y + depth * depth > (fleetLocation.DrawRange + radius) ** 2
-            || depth + radius < near || depth - radius > 220
+          const light = passProjection === lightProjection;
+          const range = light ? fleetLocation.LightDrawRange : fleetLocation.DrawRange;
+          if(x * x + y * y + depth * depth > (range + radius) ** 2
+            || depth + radius < near || depth - radius > (light ? lightFarPlane : farPlane)
             || Math.abs(x) * projection[0] > depth + radius * Math.hypot(projection[0], 1)
             || Math.abs(y) * projection[5] > depth + radius * Math.hypot(projection[5], 1)
-            || (!guidedShot && detailRadius * projection[5] * height < Math.max(0, depth - radius) * 2)) return;
+            || (light ? radius * pixelDiameterScale : detailRadius * projection[5] * height * .5) < depth - radius) return;
         }
         const skin = graphics.Skins.Elements[node.Skin];
         const texture = textures[skin.Textures[0]];
@@ -1446,7 +1529,7 @@ const solarSystem = (() => {
         gl.uniform1i(texturedLocation, texture?.Ready ? 1 : 0);
         gl.bindTexture(gl.TEXTURE_2D, texture?.Ready ? texture.Texture : white);
         gl.uniformMatrix4fv(modelViewLocation, false, mvp);
-        m4.multiply(mvp, projection, mvp);
+        m4.multiply(mvp, passProjection, mvp);
         gl.uniformMatrix4fv(mvpLocation, false, mvp);
         const [index, ...attributes] = mesh.GeometryBuffers;
         locations.forEach((location, i) => {
@@ -1478,10 +1561,10 @@ const solarSystem = (() => {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[index]);
         const indices = graphics.Buffers.Elements[index].Data;
         const indexType = indices instanceof Uint8Array ? gl.UNSIGNED_BYTE : gl.UNSIGNED_SHORT;
-        const [offset, count] = mesh.GeometrySlices[node.Slice].Slice;
+        const [offset, count] = shard ? shard.Slice : mesh.GeometrySlices[node.Slice].Slice;
         gl.drawElements(sparks ? gl.POINTS : mesh.Desc.Type === "Line" ? gl.LINE_LOOP : gl.TRIANGLES, count, indexType, offset * indices.BYTES_PER_ELEMENT);
       }
-      let localFleetRadius = 0;
+      let localFleetRadius = 0, largestLightRadius = 0;
       for(const {RenderNode: id} of engine.Entities.Entities) {
         if(id === EID_INVALID || id === cloudNode) continue;
         const mesh = nodes.RenderNodes[id].Mesh;
@@ -1493,12 +1576,20 @@ const solarSystem = (() => {
           // Fleet poses are rigid. Mesh size and trail length live in the base scale.
           const radius = fleetMeshRadii.get(mesh) * Math.max(Math.abs(base[0]), Math.abs(base[5]), Math.abs(base[10]));
           fleetNodeRadii[id] = radius;
+          if(transparent) largestLightRadius = Math.max(largestLightRadius, radius);
           localFleetRadius = Math.max(localFleetRadius, Math.hypot(transform[12], transform[13], transform[14]) + radius);
           if(type !== "Point") (transparent ? fleetEmissive : fleetOpaque).push(id);
         }
         else if(transparent) emissive.push(id);
         else if(type === "Orbit") orbits.push(id);
         else drawNode(id);
+      }
+      const bursts = world.Fleet.Chases.flatMap(chase => chase.Explosions);
+      for(const burst of bursts) {
+        largestLightRadius = Math.max(largestLightRadius, 2 * galaxyShip.hullScale);
+        const mesh = nodes.RenderNodes[burst.Node].Mesh;
+        const radius = Math.max(2, fleetMeshRadii.get(mesh)) * galaxyShip.hullScale;
+        localFleetRadius = Math.max(localFleetRadius, Math.hypot(...burst.Center) + burst.Radius + radius);
       }
       const visibleFleets = world.FleetLocations.filter(location => {
         const planet = nodes.Transforms[location.Node].Model, center = location.Center;
@@ -1509,15 +1600,25 @@ const solarSystem = (() => {
         const vx = view[0] * x + view[4] * y + view[8] * z + view[12];
         const vy = view[1] * x + view[5] * y + view[9] * z + view[13];
         const vz = view[2] * x + view[6] * y + view[10] * z + view[14];
-        // Skip the instance only when every active hull, shot, trail and jet is out of range.
-        if(vx * vx + vy * vy + vz * vz > (location.DrawRange + localFleetRadius * location.Scale) ** 2) return false;
+        // Double the local range, and retain longer streaks while they can still cover a pixel.
+        location.LightDrawRange = Math.max(2 * location.DrawRange,
+          largestLightRadius * location.Scale * (1 + pixelDiameterScale) * cornerSlope);
+        const extent = localFleetRadius * location.Scale;
+        const distanceSquared = vx * vx + vy * vy + vz * vz;
+        if(-vz - extent > lightFarPlane || distanceSquared > (location.LightDrawRange + extent) ** 2) return false;
+        location.SolidsInRange = -vz - extent <= farPlane && distanceSquared <= (location.DrawRange + extent) ** 2;
         m4.fromRotationTranslation(location.Model, location.Rotation, center);
         for(let i = 0; i < 12; ++i) location.Model[i] *= location.Scale;
         location.ShotLights = activeShotLights.filter(light => location.IncludesNode(light.Node));
         return true;
       });
-      for(const location of visibleFleets)
+      for(const location of visibleFleets) {
+        if(!location.SolidsInRange) continue;
         for(const id of fleetOpaque) drawNode(id, location);
+        for(const burst of bursts)
+          if(location.IncludesNode(burst.Node))
+            for(const shard of burst.Shards) drawNode(burst.Node, location, shard);
+      }
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
@@ -1527,10 +1628,13 @@ const solarSystem = (() => {
         gl.depthMask(false);
         drawNode(cloudNode);
       }
+      passProjection = lightProjection;
+      gl.depthRange(0, 1);
+      drawDebris(bursts, visibleFleets, near);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       gl.depthMask(false);
       drawHalos();
-      drawFleetExhaust(visibleFleets, near);
+      drawFleetExhaust(visibleFleets, near, pixelDiameterScale);
       for(const id of emissive) drawNode(id);
       for(const location of visibleFleets)
         for(const id of fleetEmissive) drawNode(id, location);

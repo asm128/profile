@@ -492,10 +492,12 @@ const galaxyShip = (() => {
       return {Entity: entity, Team: player ? 0 : 1, Position: n3.create(), Heading: n3.create(), Parts: parts,
         Health: parts.reduce((sum, part) => sum + part.Health.Value, 0)};
     }
+    const deathClock = {Age: Infinity};
     function makeChase(group, phase, starts) {
       const combatants = group.map(initializeShip);
       return {Ships: group, Combatants: combatants, Players: combatants.slice(0, 1), Enemies: combatants.slice(1),
-        StartSeconds: 0, Phase: phase, Starts: starts, InitialStarts: starts?.map(position => position.slice())};
+        DeathClock: deathClock, Explosions: [], Finished: false, StartSeconds: 0, Phase: phase, Starts: starts,
+        InitialStarts: starts?.map(position => position.slice())};
     }
     const phase = Math.PI / 2 + Math.random() * Math.PI;
     const firstChase = makeChase(ships, 0, null);
@@ -510,7 +512,7 @@ const galaxyShip = (() => {
     }
     const hexShips = [...chases.flatMap(chase => chase.Ships.filter((_, index) => index % (formations.length + 1) === 0)),
       ...traffic.filter(ship => ship.Hex).map(ship => ship.Entity)];
-    return {Chases: chases, Ships: chases.flatMap(chase => chase.Ships), Traffic: traffic, HexShips: hexShips,
+    return {Chases: chases, DeathClock: deathClock, Ships: chases.flatMap(chase => chase.Ships), Traffic: traffic, HexShips: hexShips,
       Shots: chases.flatMap(chase => chase.Combatants.flatMap(ship => ship.Parts.flatMap(part => part.Shots)))};
   }
 
@@ -616,7 +618,7 @@ const galaxyShip = (() => {
     n3.normalize(shot.Direction, n3.scaleAndAdd(shot.Direction, shot.Direction, delta, blend));
   }
 
-  function hitModule(engine, targets, damage, from, to) {
+  function hitModule(engine, chase, targets, damage, from, to) {
     const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
     const lengthSquared = dx * dx + dy * dy + dz * dz;
     if(lengthSquared === 0) return false;
@@ -644,8 +646,22 @@ const galaxyShip = (() => {
     hit.Health.Value -= applied;
     owner.Health -= applied;
     if(hit.Health.Value === 0) {
-      const flags = engine.Scene.RenderNodes.Flags;
+      const {Flags: flags, BaseTransforms} = engine.Scene.RenderNodes;
       flags[hit.Node].NoDraw = flags[hit.Exhaust].NoDraw = true;
+      // Capture this tick's hierarchical pose before the next render-transform update.
+      const transform = entity => engine.Integrator.GetTransform(engine.GetRigidBody(entity));
+      const pose = m4.multiply(m4.create(), transform(owner.Entity), transform(hit.Orbit));
+      m4.multiply(pose, pose, transform(hit.Entity));
+      m4.multiply(pose, pose, BaseTransforms[hit.Node].Model);
+      chase.Explosions.push(new galaxyExplosion.ShipBreakup(engine, hit, owner, pose, false, hullScale));
+      if(owner.Health === 0) {
+        const core = new galaxyExplosion.ShipBreakup(engine, hit, owner, pose, true, hullScale);
+        for(const burst of chase.Explosions)
+          if(burst.Ship === owner.Entity) burst.Sink = core.Origin;
+        chase.Explosions.push(core);
+        chase.DeathClock.Age = 0;
+        chase.Finished = !chase.Players[0].Health || !chase.Enemies.some(ship => ship.Health > 0);
+      }
     }
     return true;
   }
@@ -682,6 +698,7 @@ const galaxyShip = (() => {
   }
 
   function resetChase(engine, chase, seconds) {
+    chase.Finished = false;
     chase.StartSeconds = seconds;
     chase.Starts = chase.InitialStarts?.map(position => position.slice());
     const flags = engine.Scene.RenderNodes.Flags;
@@ -708,7 +725,9 @@ const galaxyShip = (() => {
     fleet.HexShips.forEach((ship, index) => updateHexFormation(engine, ship, flightSeconds, index * 1.7));
     updateTraffic(engine, fleet.Traffic, flightSeconds);
     for(const chase of fleet.Chases) {
-      if(!chase.Players[0].Health || !chase.Enemies.some(ship => ship.Health > 0))
+      for(let i = chase.Explosions.length - 1; i >= 0; --i)
+        if(!chase.Explosions[i].Update(duration)) chase.Explosions.splice(i, 1);
+      if(!chase.Explosions.length && (!chase.Players[0].Health || !chase.Enemies.some(ship => ship.Health > 0)))
         resetChase(engine, chase, seconds);
       updateChase(engine, chase, (seconds - chase.StartSeconds) * .42, duration, realSeconds);
     }
@@ -818,10 +837,10 @@ const galaxyShip = (() => {
             n3.copy(start, shot.Position);
             n3.scaleAndAdd(shot.Position, start, shot.Direction, shot.Speed * travel);
             shot.Lifetime -= travel;
-            if(hitModule(engine, targets, part.Definition.Damage, start, shot.Position)) shot.Lifetime = 0;
+            if(hitModule(engine, chase, targets, part.Definition.Damage, start, shot.Position)) shot.Lifetime = 0;
             else if(part.Effect.Steering) steerShot(shot, targets, part.Effect.Steering, travel);
           }
-          if(part.Health.Value <= 0) continue;
+          if(part.Health.Value <= 0 || chase.Finished) continue;
           part.Delay += step;
           if(part.CoolingDown && part.Heat <= 0) {
             part.CoolingDown = false;

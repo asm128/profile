@@ -3,7 +3,7 @@
 // Galaxy Hell explosion behavior represented entirely by gpk_engine resources.
 // The ssiege-style game owner creates and updates this entity/node/skin/body state.
 const galaxyExplosion = (() => {
-  const {m4, n3} = llcMath;
+  const {m4, n3, quat} = llcMath;
   function randomDirection(random, rotateZ = false) {
     const angleX = random() * Math.PI * 2;
     const angleY = random() * Math.PI * 2;
@@ -144,5 +144,78 @@ const galaxyExplosion = (() => {
     }
   }
 
-  return {SExplosion};
+  // Integral of Galaxy Hell's death slowdown: 1 -> .1 at -.35/s, then back at +.45/s.
+  // Integrating the ramp also handles a long frame crossing either turning point.
+  function advanceDeathClock(clock, seconds) {
+    if(clock.Age === Infinity || seconds === 0) return seconds;
+    const down = .9 / .35, up = .9 / .45;
+    function elapsed(age) {
+      const a = Math.min(age, down), b = Math.min(Math.max(0, age - down), up);
+      return a * (1 - .175 * a) + b * (.1 + .225 * b) + Math.max(0, age - down - up);
+    }
+    const end = clock.Age + seconds, delta = elapsed(end) - elapsed(clock.Age);
+    clock.Age = end >= down + up ? Infinity : end;
+    return delta;
+  }
+
+  class ShipBreakup {
+    constructor(engine, part, ship, pose, atCore, unit) {
+      this.Node = part.Node;
+      this.Ship = ship.Entity;
+      this.Core = atCore;
+      this.Origin = n3.copy(n3.create(), atCore ? ship.Position : part.Position);
+      this.Sink = this.Origin;
+      this.Center = n3.copy(n3.create(), this.Origin);
+      this.Age = 0;
+      this.Lifetime = atCore ? 2.8 : 2;
+      this.Speed = (atCore ? 13 : 60) * unit;
+      this.Radius = this.Void = 0;
+      this.Scale = 1;
+      this.Basis = new m4(pose);
+      this.Basis[12] = this.Basis[13] = this.Basis[14] = 0;
+      this.Spin = quat.create();
+      this.Rotation = m4.create();
+      const {Graphics, RenderNodes} = engine.Scene;
+      const node = RenderNodes.RenderNodes[this.Node];
+      const mesh = Graphics.Meshes.Elements[node.Mesh];
+      const [first, count] = mesh.GeometrySlices[node.Slice].Slice;
+      this.Shards = [];
+      for(let offset = first; offset < first + count;) {
+        const size = Math.min(first + count - offset, (1 + Math.floor(Math.random() * 31)) * 3);
+        this.Shards.push({Slice: [offset, size], Model: m4.create(), Direction: randomDirection(Math.random, true),
+          Axis: randomDirection(Math.random), Spin: 2 * (Math.random() < .5 ? -1 : 1)});
+        offset += size;
+      }
+      // One point stream per burst. The first point is the void, the remainder are sparks.
+      this.Points = new Float32Array((1 + (atCore ? 80 : 20)) * 4);
+      this.Points[3] = -1;
+      for(let i = 4; i < this.Points.length; i += 4) {
+        const direction = randomDirection(Math.random);
+        const scatter = .45 + .55 * Math.random();
+        for(let axis = 0; axis < 3; ++axis) this.Points[i + axis] = direction[axis] * scatter;
+        this.Points[i + 3] = scatter;
+      }
+      this.Update(0);
+    }
+    Update(seconds) {
+      this.Age = Math.min(this.Lifetime, this.Age + seconds);
+      const turn = .60 * this.Lifetime, t = Math.min(this.Age, turn);
+      const inward = (this.Age - t) / (this.Lifetime - turn);
+      const pull = inward * inward;
+      this.Radius = this.Speed * t * (1 - .5 * t / turn) * (1 - pull);
+      this.Scale = 1 - pull;
+      this.Void = this.Core ? Math.sin(Math.PI * inward) : 0;
+      for(let i = 0; i < 3; ++i) this.Center[i] = this.Origin[i] + (this.Sink[i] - this.Origin[i]) * pull;
+      for(const shard of this.Shards) {
+        quat.setAxisAngle(this.Spin, shard.Axis, shard.Spin * this.Age);
+        m4.fromRotationTranslation(this.Rotation, this.Spin, this.Center);
+        m4.multiply(shard.Model, this.Rotation, this.Basis);
+        for(let i = 0; i < 12; ++i) shard.Model[i] *= this.Scale;
+        for(let i = 0; i < 3; ++i) shard.Model[12 + i] += shard.Direction[i] * this.Radius;
+      }
+      return this.Age < this.Lifetime;
+    }
+  }
+
+  return {SExplosion, ShipBreakup, advanceDeathClock};
 })();
