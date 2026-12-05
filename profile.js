@@ -18,10 +18,10 @@ const profileJSON = `{
   },
   "site": {
     "metrics": {
-      "navigation_time": {"value": "Measuring…", "description": "Navigation start → profile DOM ready", "comparison": {"value": "Comparing…", "description": "Indicative vs 2.6 s desktop median DOMContentLoaded (Jul 2025)", "source": "https://httparchive.org/reports/loading-speed"}},
-      "render_time": {"value": "Measuring render…", "description": "Profile JSON → rendered DOM", "comparison": {"value": "Comparing…", "description": "Share of this visit’s navigation-to-DOM time"}},
-      "source_size": {"value": "Measuring size…", "description": "Homepage source, uncompressed"},
-      "size_comparison": {"value": "Comparing size…", "description": "Versus 2,862 KB desktop median (2025)"}
+      "navigation_time": {"value": "Measuring…", "description": "Navigation start → profile DOM ready", "compact_description": "Navigation", "comparison": {"value": "Comparing…", "description": "Indicative vs 2.6 s desktop median DOMContentLoaded (Jul 2025)", "source": "https://httparchive.org/reports/loading-speed"}},
+      "render_time": {"value": "Measuring render…", "description": "Profile JSON → rendered DOM", "compact_description": "Render", "comparison": {"value": "Comparing…", "description": "Share of this visit’s navigation-to-DOM time"}},
+      "source_size": {"value": "Measuring size…", "description": "Homepage source, uncompressed", "compact_description": "Source"},
+      "size_comparison": {"value": "Comparing size…", "description": "Versus 2,862 KB desktop median (2025)", "compact_description": "Median"}
     }
   },
   "services": {
@@ -181,6 +181,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const metricDescription = data.source
       ? link(data.description, data.source, "metric-source")
       : element("span", "", data.description);
+    metricDescription.dataset.compactDescription = data.compact_description;
     metricValues[id] = metricValue;
     metricDescriptions[id] = metricDescription;
     metric.append(metricValue, metricDescription);

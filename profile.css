@@ -152,6 +152,13 @@ footer { padding: 16px 0 24px; color: var(--muted); }
   .repository-list { grid-template-columns: 1fr; }
 }
 
+@media (max-width: 850px) and (max-aspect-ratio: 1 / 1) {
+  .site-diagnostics .metric > span,
+  .site-diagnostics .metric > .metric-source { font-size: 0; }
+  .site-diagnostics .metric > span::after,
+  .site-diagnostics .metric > .metric-source::after { content: attr(data-compact-description); font: 700 10px/1.2 Consolas, monospace; text-transform: uppercase; }
+}
+
 @media (max-width: 700px) {
   .hero { grid-template-columns: 1fr; }
   .hero-cube { width: 140px; justify-self: start; }
