@@ -17,7 +17,6 @@ const profileJSON = `{
     ]
   },
   "site": {
-    "title": "This website",
     "metrics": {
       "navigation_time": {"value": "Measuring…", "description": "Navigation start → profile DOM ready", "comparison": {"value": "Comparing…", "description": "Indicative vs 2.6 s desktop median DOMContentLoaded (Jul 2025)", "source": "https://httparchive.org/reports/loading-speed"}},
       "render_time": {"value": "Measuring render…", "description": "Profile JSON → rendered DOM", "comparison": {"value": "Comparing…", "description": "Share of this visit’s navigation-to-DOM time"}},
@@ -171,13 +170,13 @@ document.addEventListener("DOMContentLoaded", () => {
   main.append(hero);
 
   const site = element("section", "site-diagnostics");
-  site.append(element("h2", "", profile.site.title));
   const metrics = element("div", "metrics");
   const metricValues = {};
   const metricDescriptions = {};
   const metricComparisons = {};
   for(const [id, data] of Object.entries(profile.site.metrics)) {
     const metric = element("div", "metric");
+    metric.title = data.description;
     const metricValue = element("strong", "", data.value);
     const metricDescription = data.source
       ? link(data.description, data.source, "metric-source")
@@ -198,7 +197,7 @@ document.addEventListener("DOMContentLoaded", () => {
     metrics.append(metric);
   }
   site.append(metrics);
-  main.append(site);
+  main.prepend(site);
 
   const services = element("section");
   services.id = profile.services.id;
