@@ -45,7 +45,6 @@ const profileJSON = `{
   },
   "studies": {
     "id": "studies",
-    "label": "Technical studies",
     "title": "Architecture, history and evidence",
     "subsections": [
       {
@@ -213,7 +212,7 @@ document.addEventListener("DOMContentLoaded", () => {
   services.append(serviceGrid);
   main.append(services);
 
-  const evidence = element("section");
+  const evidence = element("section", "evidence-section");
   appendSectionHeading(evidence, profile.evidence);
   const repositoryList = element("ul", "repository-list");
   for(const data of Object.values(profile.evidence.repositories)) {
@@ -228,7 +227,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const studies = element("section");
   studies.id = profile.studies.id;
-  appendSectionHeading(studies, profile.studies);
+  studies.append(element("h2", "label studies-title", profile.studies.title));
   const articleColumns = element("div", "articles");
   for(const subsection of profile.studies.subsections) {
     const group = element("details", `article-group ${subsection.layout || ""}`.trim());
