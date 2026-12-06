@@ -419,7 +419,7 @@ const galaxyShip = (() => {
     }
   }
 
-  function createFleet(engine, stage = 28) {
+  function createFleet(engine, stage = 27) {
     const template = create(engine);
     const players = new Map(), nativeNodes = new Set();
     const energyCores = new Set(), portalDiscs = new Set();
@@ -452,7 +452,9 @@ const galaxyShip = (() => {
     }));
     const skins = new Map();
     const ships = [createPlayer(), template];
-    while(ships.length <= pursuitOffsets.length) ships.push(engine.Clone(template, false, false, false));
+    // stageSetup increments Stage before displaying it: Stage 27 is Galaxy Hell level 28.
+    // Its fallback setup creates Stage + 1 enemies, so this chase has the same 28 enemies.
+    while(ships.length <= stage + 1) ships.push(engine.Clone(template, false, false, false));
     const traffic = createTraffic(engine, template);
     const originalTraffic = traffic.slice();
     for(const ship of originalTraffic) {
@@ -465,9 +467,9 @@ const galaxyShip = (() => {
       setFormation(engine, ships[index], formations[(index - 1) % (formations.length + 1)]);
     const cannonballGeometry = buildModuleGeometry("Cannonball");
     const prototypes = {
-      "Player cannonball": createChaseShot(engine, "Player cannonball", cannonballGeometry, [0, 1, 0, 1]),
+      "Player cannonball": createChaseShot(engine, "Player cannonball", cannonballGeometry, [0, 1, 1, 1]),
       "Enemy cannonball": createChaseShot(engine, "Enemy cannonball", cannonballGeometry, [1, .25, .75, 1]),
-      "Player cannonball trail": createChaseShot(engine, "Player cannonball trail", buildShotTrail(), [0, 1, 0, .6]),
+      "Player cannonball trail": createChaseShot(engine, "Player cannonball trail", buildShotTrail(), [0, 1, 1, .6]),
       "Enemy cannonball trail": createChaseShot(engine, "Enemy cannonball trail", buildShotTrail(), [1, .25, .75, .6]),
       Laser: createChaseShot(engine, "Laser", buildShotTrail(), [1, .1, 0, 1]),
       Bullet: createChaseShot(engine, "Bullet", buildShotTrail(), [.25, .25, .25, 1]),
@@ -561,37 +563,28 @@ const galaxyShip = (() => {
     return n3.fromValues(radius * Math.cos(angle), height, radius * Math.sin(angle));
   }
 
-  const pursuitDistanceScale = 4;
   const shipsPerWing = 8;
-  const pursuitOffsets = [
-    [-.48, .30, .40], [.66, -.36, .63], [-.08, .06, .29, true],
-    [.22, .60, .92], [.58, .13, .28], [-.71, -.52, .71],
-    [.88, .42, .80], [-.58, .68, .55],
-    [.22, .08, .20, true], [-.20, -.13, .16, true], [.13, -.19, .23, true],
-    [-.15, .17, .21, true], [.05, .22, .32, true], [.26, -.05, .31, true],
-    [-.86, -.28, .95], [.74, .55, 1.05],
-  ];
 
-  function fleetPosition(index, seconds, phase) {
+  function fleetPosition(index, seconds, shipCount) {
     if(index === 0) return chasePosition(0, seconds);
-    // Vary progress along the chase path by up to 25% around cruise speed.
-    const frequency = .85 + .11 * (index % 5);
-    seconds += .25 / frequency * Math.sin(seconds * frequency + index * 2.399963 + phase);
     const lead = chasePosition(0, seconds);
     const ahead = n3.subtract(n3.create(), chasePosition(0, seconds + .015), lead);
     ahead[1] = 0;
     n3.normalize(ahead, ahead);
     const right = [ahead[2], 0, -ahead[0]];
-    const [side, height, lag, close] = pursuitOffsets[index - 1];
-    const wingSlot = (index - 1) % shipsPerWing + 1;
-    const drift = seconds * (.48 + wingSlot * .17) + index * 1.91 + phase;
-    const trailing = close ? -lag + .035 * Math.sin(drift * .67)
-      : (-lag + .14 * Math.sin(drift * .67)) * pursuitDistanceScale;
-    const sweep = .50 * Math.sin(drift * .42);
-    const cosine = Math.cos(sweep), sine = Math.sin(sweep);
-    n3.scaleAndAdd(lead, lead, ahead, trailing * cosine - side * sine);
-    n3.scaleAndAdd(lead, lead, right, trailing * sine + side * cosine);
-    lead[1] += height + (close ? .045 : .19) * Math.cos(drift * .82);
+    const formationTime = seconds;
+    const side = index % 2
+      ? -Math.cos(index + formationTime) * (shipCount - 1 - index) * 4
+      : Math.sin(index + formationTime) * index * 4;
+    let forwardWave = .1;
+    if(index % 2 === 0) forwardWave = .65;
+    else if(index % 3 === 0 || index % 7 === 0) forwardWave = .8;
+    // Original player X is -30. Map the exact level-28 enemy X/Z formation into
+    // the chase's trailing/side axes while the player continues along the 3D path.
+    const trailing = -(index * 5 - (shipCount - 1) + 40
+      + Math.sin(formationTime * forwardWave * turn) * (index % 2 ? -1 : 1)) * shipScale;
+    n3.scaleAndAdd(lead, lead, ahead, trailing);
+    n3.scaleAndAdd(lead, lead, right, side * shipScale);
     return lead;
   }
 
@@ -847,7 +840,7 @@ const galaxyShip = (() => {
   function updateChase(engine, chase, flightSeconds, duration, realSeconds = duration) {
     function positionAt(index, time) {
       const leadTime = time * (chase.Starts ? 1.22 : 1);
-      const position = fleetPosition(index, leadTime, chase.Phase);
+      const position = fleetPosition(index, leadTime, chase.Ships.length);
       const x = position[0], z = position[2];
       position[0] = x * Math.cos(chase.Phase) - z * Math.sin(chase.Phase);
       position[2] = x * Math.sin(chase.Phase) + z * Math.cos(chase.Phase);

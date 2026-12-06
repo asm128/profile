@@ -10,6 +10,7 @@ const galaxyDraw = (() => {
       if(!location.SolidsInRange || location.Chase < 0) continue;
       const chase = fleet.Chases[location.Chase];
       for(const ship of chase.Combatants) {
+        if(ship.Team !== 0) continue;
         const point = n3.transformMat4(n3.create(), ship.Position, location.Model);
         const depth = -(view[2] * point[0] + view[6] * point[1] + view[10] * point[2] + view[14]);
         if(depth <= near) continue;
@@ -30,7 +31,7 @@ const galaxyDraw = (() => {
           context.fillStyle = `rgb(${Math.round(255 * (1 - ratio))},${Math.round(255 * ratio)},0)`;
           context.fillRect(x + index * segmentWidth, y, Math.max(0, (segmentWidth - 1) * ratio), barHeight);
         });
-        context.strokeStyle = ship.Team === 0 ? "#00ff00" : "#ff40bf";
+        context.strokeStyle = "#00ff00";
         context.strokeRect(x - .5, y - .5, barWidth + 1, barHeight + 1);
       }
       if(!font.complete) continue;
