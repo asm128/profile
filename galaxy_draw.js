@@ -21,19 +21,8 @@ const galaxyDraw = (() => {
         const screenSpan = height * projection[5] * location.ShipSpan / (2 * depth);
         if(screenSpan < 12 || screenX < 0 || screenX >= width || screenY < 0 || screenY >= height) continue;
         if(screenSpan >= 48) ship.Parts.forEach((part, index) => {
-          const partCenter = part.Grips ? part.HitCenters[1] : part.Position;
-          const partPoint = n3.transformMat4(n3.create(), partCenter, location.Model);
-          const partDepth = -(view[2] * partPoint[0] + view[6] * partPoint[1] + view[10] * partPoint[2] + view[14]);
-          if(partDepth <= near) return;
-          const partX = width * (.5 + .5 * projection[0]
-            * (view[0] * partPoint[0] + view[4] * partPoint[1] + view[8] * partPoint[2] + view[12]) / partDepth);
-          const partY = height * (.5 - .5 * projection[5]
-            * (view[1] * partPoint[0] + view[5] * partPoint[1] + view[9] * partPoint[2] + view[13]) / partDepth);
-          const armX = partX - screenX, armY = partY - screenY, armLength = Math.hypot(armX, armY);
           const angle = index * 2 * Math.PI / ship.Parts.length;
-          const radialX = armLength > 1 ? armX / armLength : Math.cos(angle);
-          const radialY = armLength > 1 ? armY / armLength : Math.sin(angle);
-          const left = radialX < 0;
+          const radialX = Math.cos(angle), radialY = Math.sin(angle), left = radialX < 0;
           const labelKeys = [`load:${part.Effect.Name}`, `weapon:${part.WeaponName}`];
           const labels = labelKeys.map((key, labelIndex) => {
             let label = gaugePanels.get(key);
@@ -43,9 +32,9 @@ const galaxyDraw = (() => {
             }
             return label;
           });
-          const gaugeWidth = screenSpan / 5, guiScale = gaugeWidth / 96;
+          const gaugeWidth = screenSpan / 3, guiScale = gaugeWidth / 96;
           const moduleSize = 48 * guiScale, barHeight = 16 * guiScale, barGap = 2 * guiScale;
-          const clusterRadius = Math.max(screenSpan * .72, armLength + moduleSize * 1.25);
+          const clusterRadius = screenSpan * .55 + moduleSize / 2;
           const moduleX = screenX + radialX * clusterRadius;
           const centerY = screenY + radialY * clusterRadius;
           const direction = left ? -1 : 1;
@@ -60,18 +49,27 @@ const galaxyDraw = (() => {
             : `rgb(${Math.round(255 - 127 * (2 * health - 1))},255,${Math.round(128 * (2 * health - 1))})`;
           const delayColor = `rgb(${Math.round(64 + 191 * delay)},${Math.round(64 + 191 * delay)},${Math.round(64 * (1 - delay))})`;
           const heatColor = `rgb(${Math.round(255 * heat)},${Math.round(64 + 18 * heat)},${Math.round(255 * (1 - heat))})`;
+          const partCenter = part.Grips ? part.HitCenters[1] : part.Position;
+          const partPoint = n3.transformMat4(n3.create(), partCenter, location.Model);
+          const partDepth = -(view[2] * partPoint[0] + view[6] * partPoint[1] + view[10] * partPoint[2] + view[14]);
           context.save();
           context.globalAlpha = .75;
-          const sourceSize = screenSpan / 3;
-          context.save();
-          context.beginPath();
-          context.arc(moduleX, centerY, moduleSize / 2, 0, 2 * Math.PI);
-          context.clip();
-          context.fillStyle = "black";
-          context.fillRect(moduleX - moduleSize / 2, centerY - moduleSize / 2, moduleSize, moduleSize);
-          context.drawImage(source, partX - sourceSize / 2, partY - sourceSize / 2, sourceSize, sourceSize,
-            moduleX - moduleSize / 2, centerY - moduleSize / 2, moduleSize, moduleSize);
-          context.restore();
+          if(partDepth > near) {
+            const partX = width * (.5 + .5 * projection[0]
+              * (view[0] * partPoint[0] + view[4] * partPoint[1] + view[8] * partPoint[2] + view[12]) / partDepth);
+            const partY = height * (.5 - .5 * projection[5]
+              * (view[1] * partPoint[0] + view[5] * partPoint[1] + view[9] * partPoint[2] + view[13]) / partDepth);
+            const sourceSize = screenSpan / 3;
+            context.save();
+            context.beginPath();
+            context.arc(moduleX, centerY, moduleSize / 2, 0, 2 * Math.PI);
+            context.clip();
+            context.fillStyle = "black";
+            context.fillRect(moduleX - moduleSize / 2, centerY - moduleSize / 2, moduleSize, moduleSize);
+            context.drawImage(source, partX - sourceSize / 2, partY - sourceSize / 2, sourceSize, sourceSize,
+              moduleX - moduleSize / 2, centerY - moduleSize / 2, moduleSize, moduleSize);
+            context.restore();
+          }
           context.lineCap = "round";
           [[health, healthColor, 22]].forEach(([ratio, color, radius]) => {
             context.lineWidth = 6 * guiScale;
