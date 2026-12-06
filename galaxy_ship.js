@@ -525,7 +525,9 @@ const galaxyShip = (() => {
           Heat: 0, CoolingDown: false, Aiming: false, Thrusting: false, Sequence: 0,
           Shots: Array.from({length: count}, () => createParticleShot(name))};
       });
-      return {Entity: entity, BodyNodes: native?.BodyNodes ?? [], Team: player ? 0 : 1, Position: n3.create(), Heading: n3.create(), Parts: parts,
+      const heading = n3.create();
+      return {Entity: entity, BodyNodes: native?.BodyNodes ?? [], Team: player ? 0 : 1, Position: n3.create(), Heading: heading, Direction: heading,
+        VolleyRoll: 0, VolleySlot: 0, ModuleRoll: 0, Parts: parts,
         Health: parts.reduce((sum, part) => sum + part.Health.Value, 0)};
     }
     const deathClock = {Age: Infinity};
@@ -851,6 +853,7 @@ const galaxyShip = (() => {
     const rotation = quat.create();
     for(let index = 0; index < chase.Ships.length; ++index) {
       const entity = chase.Ships[index];
+      const ship = chase.Combatants[index];
       const position = positions[index];
       const spawn = chase.Starts?.[index - 1];
       const direction = index === 0 ? n3.copy(n3.create(), escapeHeading)
@@ -869,6 +872,12 @@ const galaxyShip = (() => {
           n3.scaleAndAdd(spawn, spawn, direction, step / remaining);
           n3.copy(position, spawn);
         }
+      }
+      if(index > 0 && chase.Players[0].Health > 0) {
+        n3.copy(ship.Position, position);
+        if(n3.squaredLength(ship.Heading) <= 1e-6) n3.normalize(ship.Heading, direction);
+        steerShot(ship, chase.Players, projectileEffects[load.Rocket].Steering, duration);
+        n3.copy(direction, ship.Heading);
       }
       engine.SetPosition(entity, position);
       if(n3.length(direction) > 1e-6) pointAlong(engine, entity, n3.normalize(direction, direction), rotation);
