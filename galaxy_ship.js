@@ -520,7 +520,7 @@ const galaxyShip = (() => {
           Node: engine.GetRenderNode(module), Nodes: native ? native.PartNodes[i]
             : [engine.GetRenderNode(module), engine.GetRenderNode(engine.Entities.GetChildren(module)[0])],
           Health: {Value: def.MaxHealth, Limit: def.MaxHealth}, Interval: interval, Delay: interval * i / mounts.length,
-          Heat: 0, CoolingDown: false, Sequence: 0,
+          Heat: 0, CoolingDown: false, Aiming: false, Thrusting: false, Sequence: 0,
           Shots: Array.from({length: count}, () => createParticleShot(name))};
       });
       return {Entity: entity, BodyNodes: native?.BodyNodes ?? [], Team: player ? 0 : 1, Position: n3.create(), Heading: n3.create(), Parts: parts,
@@ -751,7 +751,7 @@ const galaxyShip = (() => {
         for(const node of part.Nodes) flags[node].NoDraw = false;
         part.Delay = part.Interval * i / ship.Parts.length;
         part.Heat = part.Sequence = 0;
-        part.CoolingDown = false;
+        part.CoolingDown = part.Aiming = part.Thrusting = false;
         for(const shot of part.Shots) {
           shot.Lifetime = shot.Flash = 0;
           flags[shot.Node].NoDraw = true;
@@ -776,41 +776,60 @@ const galaxyShip = (() => {
 
   function fireModule(engine, part, ship, targets) {
     const def = part.Definition, seed = noise1DBase32(ship.Entity + part.Entity) + part.Sequence;
-    const aim = n3.create();
+    const aim = n3.create(), bore = part.Grips ? n3.create() : null;
+    const aimThreshold = Math.min(.999, Math.max(Math.sqrt(3) * .5, def.Stability));
     let targetPosition;
-    if(def.Weapon === weaponType.Cannon) {
+    if(part.Grips && !part.Aiming) {
+      if(ship.Parts.filter(candidate => candidate.Aiming).length >= ship.Parts.length / 2) return;
+      const thrusting = ship.Parts.filter(candidate => candidate !== part && candidate.Thrusting);
+      if(thrusting.length < 2) return;
+    }
+    if(part.Grips || def.Weapon === weaponType.Cannon) {
       const eligible = [];
       const delta = n3.create(), rangeSquared = (def.Speed * shipScale * def.ShotLifetime) ** 2;
       for(const target of targets) {
         if(target.Health <= 0) continue;
         for(const enemyPart of target.Parts) {
           if(enemyPart.Health.Value <= 0) continue;
-          const distance = n3.squaredLength(n3.subtract(delta, enemyPart.Position, part.Position));
-          if(distance > shipScale ** 2 && distance <= rangeSquared) eligible.push(enemyPart.Position);
+          const from = part.Grips ? part.HitCenters[1] : part.Position;
+          const distance = n3.squaredLength(n3.subtract(delta, enemyPart.Position, from));
+          if(distance > shipScale ** 2 && distance <= rangeSquared
+            && (!part.Grips || ssiegeShip.gripReach(engine, part.Grips[0], delta) >= aimThreshold))
+            eligible.push(enemyPart.Position);
         }
       }
-      if(!eligible.length) return;
+      if(!eligible.length) {
+        part.Aiming = false;
+        return;
+      }
       targetPosition = eligible[Math.floor(noise1DBase32(seed) / 2 ** 32 * eligible.length)];
+      if(part.Grips) {
+        n3.normalize(part.LaunchDirection, n3.subtract(aim, targetPosition, part.HitCenters[1]));
+        part.Aiming = true;
+        part.Thrusting = false;
+        ssiegeShip.gripDirection(engine, part.Grips[0], bore);
+        if(n3.dot(bore, part.LaunchDirection) < aimThreshold) return;
+      }
     }
     const emitted = part.Sequence * def.ParticleCount, first = emitted % part.Shots.length;
     const volleyRoll = noise1DBase32(seed) / 2 ** 32;
     for(let i = 0; i < def.ParticleCount; ++i) {
       const shot = part.Shots[first + i];
       const from = part.Grips ? part.HitCenters[1 + (emitted + i) % part.Grips.length] : part.Position;
-      const to = targetPosition ?? n3.add(aim, from, ship.Heading);
+      const to = part.Grips ? n3.add(aim, from, bore) : targetPosition ?? n3.add(aim, from, ship.Heading);
       spawnShot(shot, from, to, def.Speed * shipScale, def.ShotLifetime, part.Grips ? 0 : 7 * hullScale);
       shot.VolleyRoll = volleyRoll;
       shot.VolleySlot = i;
       shot.ModuleRoll = noise1DBase32(seed + i + 1) / 2 ** 32;
-      const x = Math.random() * turn, y = Math.random() * turn;
-      const random = [Math.sin(x) * Math.sin(y), Math.cos(x), Math.sin(x) * Math.cos(y)];
-      n3.scale(shot.Direction, shot.Direction, def.Stability);
-      n3.scaleAndAdd(shot.Direction, shot.Direction, random, 1 - def.Stability);
+      if(!part.Grips || def.ParticleCount > 1) {
+        const x = Math.random() * turn, y = Math.random() * turn;
+        const random = [Math.sin(x) * Math.sin(y), Math.cos(x), Math.sin(x) * Math.cos(y)];
+        const stability = part.Grips ? Math.max(aimThreshold, def.Stability) : def.Stability;
+        n3.scale(shot.Direction, shot.Direction, stability);
+        n3.scaleAndAdd(shot.Direction, shot.Direction, random, 1 - stability);
+      }
     }
-    if(part.Grips) {
-      const volleyAxis = targetPosition ? n3.subtract(aim, targetPosition, part.Position) : ship.Heading;
-      n3.normalize(part.LaunchDirection, def.ParticleCount === 1 ? part.Shots[first].Direction : volleyAxis);
-    }
+    part.Aiming = false;
     ++part.Sequence;
     part.Delay = 0;
     part.Heat += def.OverheatPerShot;
@@ -918,12 +937,15 @@ const galaxyShip = (() => {
   }
 
   function alignPlayerGrips(engine, fleet) {
+    const bore = n3.create();
     for(const chase of fleet.Chases) for(const player of chase.Players) {
       for(const part of player.Parts) {
         if(!part.Health.Value) continue;
-        const forwardVolley = part.Definition.ParticleCount > 1 && part.Definition.Weapon !== weaponType.Cannon;
-        const direction = forwardVolley || !part.Sequence ? player.Heading : part.LaunchDirection;
+        const direction = part.Aiming ? part.LaunchDirection : player.Heading;
         ssiegeShip.alignGrips(engine, part.Grips, direction);
+        ssiegeShip.gripDirection(engine, part.Grips[0], bore);
+        const thrustThreshold = part.Thrusting ? .75 : Math.sqrt(3) * .5;
+        part.Thrusting = !part.Aiming && n3.dot(bore, player.Heading) >= thrustThreshold;
       }
     }
   }

@@ -1395,7 +1395,7 @@ const solarSystem = (() => {
     const gripJet = {offset: -ssiegeShip.gripHeight / 2, length: jetLength, radius: jetRadius, extent: jetLength + jetRadius};
     for(const chase of world.Fleet.Chases) for(const player of chase.Players)
       for(const part of player.Parts) for(const grip of part.Grips)
-        exhaustJets.set(engine.GetRenderNode(grip), gripJet);
+        exhaustJets.set(engine.GetRenderNode(grip), {...gripJet, part});
     const fleetMeshRadii = new Map();
     const fleetNodeRadii = new Float64Array(nodes.size());
     for(const {RenderNode: id, Parent} of engine.Entities.Entities) {
@@ -1697,7 +1697,7 @@ const solarSystem = (() => {
       for(const location of locations) {
         m4.multiply(exhaustView, view, location.Model);
         for(const [id, jet] of exhaustJets) {
-          if(nodes.Flags[id].NoDraw || !location.IncludesNode(id)) continue;
+          if(nodes.Flags[id].NoDraw || (jet.part && !jet.part.Thrusting) || !location.IncludesNode(id)) continue;
           m4.multiply(moduleView, exhaustView, nodes.Transforms[id].Model);
           // The bright end sits at the nozzle. The exhaust extends along local -Y.
           const dx = moduleView[4], dy = moduleView[5], dz = moduleView[6];

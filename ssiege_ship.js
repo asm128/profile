@@ -97,27 +97,50 @@ const ssiegeShip = (() => {
     return out;
   }
 
+  function worldRotation(engine, entity, out) {
+    const {quat} = llcMath, entities = engine.Entities.Entities, centers = engine.Integrator.Centers;
+    quat.copy(out, centers[entities[entity].RigidBody].Orientation);
+    for(let id = entities[entity].Parent; id !== gpkEngine.EID_INVALID; id = entities[id].Parent)
+      quat.multiply(out, centers[entities[id].RigidBody].Orientation, out);
+    return quat.normalize(out, out);
+  }
+
+  function directionInParent(engine, grip, direction, out) {
+    const {n3, quat} = llcMath, parent = engine.Entities.Entities[grip].Parent;
+    const inverse = worldRotation(engine, parent, quat.create());
+    quat.set(inverse, -inverse[0], -inverse[1], -inverse[2], inverse[3]);
+    return n3.transformQuat(out, direction, inverse);
+  }
+
+  function gripDirection(engine, grip, out) {
+    const {n3, quat} = llcMath;
+    return n3.transformQuat(out, [0, 1, 0], worldRotation(engine, grip, quat.create()));
+  }
+
+  function gripReach(engine, grip, direction) {
+    const local = directionInParent(engine, grip, direction, llcMath.n3.create());
+    const length = llcMath.n3.length(local);
+    return length ? Math.hypot(local[0], local[1]) / length : 0;
+  }
+
   function alignGrips(engine, grips, direction) {
-    const {n3, quat} = llcMath, entities = engine.Entities.Entities, centers = engine.Integrator.Centers;
-    const rotation = quat.create(), local = n3.create();
+    const {n3} = llcMath, entities = engine.Entities.Entities, centers = engine.Integrator.Centers;
+    const current = n3.create(), target = n3.create();
     for(const grip of grips) {
       const orientation = centers[entities[grip].RigidBody].Orientation;
-      quat.copy(rotation, orientation);
-      for(let id = entities[grip].Parent; id !== gpkEngine.EID_INVALID; id = entities[id].Parent)
-        quat.multiply(rotation, centers[entities[id].RigidBody].Orientation, rotation);
-      // Express the launch direction in the moving tube's frame. Its bore is local +Y.
-      quat.set(rotation, -rotation[0], -rotation[1], -rotation[2], rotation[3]);
-      n3.transformQuat(local, direction, quat.normalize(rotation, rotation));
-      const radial = Math.hypot(local[0], local[2]);
-      if(radial > 1e-7) {
-        const angle = Math.atan2(radial, local[1]);
-        quat.setAxisAngle(rotation, n3.set(local, local[2] / radial, 0, -local[0] / radial), angle);
-      } else if(local[1] < 0) quat.set(rotation, 1, 0, 0, 0);
-      else continue;
-      // Swing from the integrated pose, retaining the grip's roll around its bore.
-      quat.multiply(rotation, orientation, rotation);
-      engine.SetOrientation(grip, quat.normalize(rotation, rotation));
+      directionInParent(engine, grip, direction, target);
+      n3.transformQuat(current, [0, 1, 0], orientation);
+      const targetLength = Math.hypot(target[0], target[1]);
+      const currentLength = Math.hypot(current[0], current[1]);
+      if(targetLength < 1e-7 || currentLength < 1e-7) continue;
+      const cross = (current[0] * target[1] - current[1] * target[0]) / (currentLength * targetLength);
+      const dot = (current[0] * target[0] + current[1] * target[1]) / (currentLength * targetLength);
+      const correction = Math.atan2(cross, dot);
+      // SSiege advances the wheel on local Z while the grip counters on the same hinge.
+      // Retain the ring's roll around its current bore and steer only through that original Z joint.
+      const hingeSpeed = Math.max(-2 * ringSpin, Math.min(2 * ringSpin, -spin + 2 * correction));
+      engine.SetRotation(grip, [current[0] * ringSpin, current[1] * ringSpin, current[2] * ringSpin + hingeSpeed]);
     }
   }
-  return {create, gripCenter, alignGrips, gripHeight, gripMin, gripMax};
+  return {create, gripCenter, gripDirection, gripReach, alignGrips, gripHeight, gripMin, gripMax};
 })();
