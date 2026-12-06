@@ -130,7 +130,7 @@ const ssiegeShip = (() => {
     return Math.abs(outward) <= 2 * jointTargetLimit ? Math.hypot(local[0], local[1]) / length : 0;
   }
 
-  function alignGrips(engine, grips, direction) {
+  function alignGrips(engine, grips, direction, folded = false) {
     const {n3, quat} = llcMath, entities = engine.Entities.Entities, centers = engine.Integrator.Centers;
     const current = n3.create(), target = n3.create(), relative = quat.create();
     for(const grip of grips) {
@@ -140,7 +140,8 @@ const ssiegeShip = (() => {
       const wheelAngle = Math.atan2(Math.sin(2 * Math.atan2(relative[2], relative[3])), Math.cos(2 * Math.atan2(relative[2], relative[3])));
       directionInParent(engine, wheel, direction, target);
       const requestedWheel = Math.atan2(target[0], -target[1]);
-      const wheelTarget = Math.max(wheelCenter - jointTargetLimit, Math.min(wheelCenter + jointTargetLimit, requestedWheel));
+      const wheelTarget = folded ? wheelCenter
+        : Math.max(wheelCenter - jointTargetLimit, Math.min(wheelCenter + jointTargetLimit, requestedWheel));
       const wheelCorrection = Math.atan2(Math.sin(wheelTarget - wheelAngle), Math.cos(wheelTarget - wheelAngle));
       engine.SetRotation(wheel, [0, 0, Math.max(-2 * ringSpin, Math.min(2 * ringSpin, 2 * wheelCorrection))]);
 
@@ -149,7 +150,11 @@ const ssiegeShip = (() => {
       n3.transformQuat(current, [0, 1, 0], orientation);
       const gripAngle = Math.atan2(-current[0], current[1]);
       const requestedGrip = Math.atan2(-target[0], target[1]);
-      const gripTarget = Math.max(-jointTargetLimit, Math.min(jointTargetLimit, requestedGrip));
+      const foldedCenter = requestedGrip < 0 ? -Math.PI : Math.PI;
+      const foldedLimit = 2 * jointTargetLimit;
+      const gripTarget = folded
+        ? Math.max(foldedCenter - foldedLimit, Math.min(foldedCenter + foldedLimit, requestedGrip))
+        : Math.max(-jointTargetLimit, Math.min(jointTargetLimit, requestedGrip));
       const correction = Math.atan2(Math.sin(gripTarget - gripAngle), Math.cos(gripTarget - gripAngle));
       // The original SSiege wheel and grip are counter-rotating same-axis joints. Keep both within
       // their outward crane sector, while retaining the grip ring's roll around its own bore.

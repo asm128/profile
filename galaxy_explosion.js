@@ -15,6 +15,28 @@ const galaxyExplosion = (() => {
     return n3.fromValues(x * Math.cos(angleZ) - y * Math.sin(angleZ), x * Math.sin(angleZ) + y * Math.cos(angleZ), z);
   }
 
+  // Direct web counterpart of Galaxy Hell's SScoreParticles decoration state.
+  class SScoreParticles {
+    constructor(unit) {
+      this.Unit = unit;
+      this.Scores = [];
+    }
+    Create(position, direction, weaponDamage, score, brightness) {
+      this.Scores.push({Score: score, Brightness: brightness, Position: n3.copy(n3.create(), position),
+        Direction: n3.scale(n3.create(), direction, 1 + score * .0001),
+        Speed: this.Unit * (10 + weaponDamage * .001)});
+    }
+    Update(seconds) {
+      for(let index = this.Scores.length - 1; index >= 0; --index) {
+        const particle = this.Scores[index];
+        n3.scaleAndAdd(particle.Position, particle.Position, particle.Direction, particle.Speed * seconds);
+        particle.Brightness -= seconds;
+        if(particle.Brightness <= 0 || particle.Speed <= 0) this.Scores.splice(index, 1);
+        else particle.Speed -= this.Unit * seconds;
+      }
+    }
+  }
+
   class SExplosion {
     constructor(engine, source, random = Math.random) {
       this.Source = source;
@@ -217,5 +239,5 @@ const galaxyExplosion = (() => {
     }
   }
 
-  return {SExplosion, ShipBreakup, advanceDeathClock};
+  return {SExplosion, SScoreParticles, ShipBreakup, advanceDeathClock};
 })();
