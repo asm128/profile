@@ -95,8 +95,9 @@ const solarSystem = (() => {
   function setup(definition) {
     const engine = new SEngine(true), scene = engine.Scene, graphics = scene.Graphics;
     const entries = Object.entries(definition);
-    // This epoch separates the nine planet tracks by at least 28 degrees in orbital phase.
+    // Retain the established display phase only for bodies without an absolute orbit epoch.
     const startupDays = 38011;
+    const j2000Centuries = (Date.now() - Date.UTC(2000, 0, 1, 12)) / (86400000 * 36525);
     const furthest = Math.max(...entries.map(([, body]) => body.distance_from_sun || 0));
     const distanceScale = 10 / furthest;
     // Orbit distances are stored in millions of kilometers; body sizes are in kilometers.
@@ -137,11 +138,51 @@ const solarSystem = (() => {
     }
 
     const celestialRotations = [];
-    const localY = [0, 1, 0];
-    const rotation = quat.create();
+    const localX = [1, 0, 0], localY = [0, 1, 0];
+    const rotation = quat.create(), inclinationRotation = quat.create();
+    const perihelionRotation = quat.create(), orbitOrientation = quat.create();
     function updateCelestial(seconds) {
       const days = seconds / 86400;
-      for(const {entity, tilt, period, phaseDays} of celestialRotations) {
+      const centuries = j2000Centuries + days / 36525;
+      for(const motion of celestialRotations) {
+        if(motion.center !== undefined) {
+          const epoch = motion.epoch;
+          let meanAnomaly;
+          if(epoch) {
+            const perihelion = epoch.longitude_perihelion + epoch.longitude_perihelion_rate * centuries;
+            const node = epoch.longitude_ascending_node + epoch.longitude_ascending_node_rate * centuries;
+            const inclination = (epoch.inclination + epoch.inclination_rate * centuries) * radians;
+            const correctionAngle = (epoch.anomaly_f || 0) * centuries * radians;
+            const meanAnomalyDegrees = epoch.mean_longitude + epoch.mean_longitude_rate * centuries - perihelion
+              + (epoch.anomaly_b || 0) * centuries * centuries
+              + (epoch.anomaly_c || 0) * Math.cos(correctionAngle)
+              + (epoch.anomaly_s || 0) * Math.sin(correctionAngle);
+            meanAnomaly = ((((meanAnomalyDegrees + 180) % 360) + 360) % 360 - 180) * radians;
+            quat.setAxisAngle(rotation, localY, node * radians);
+            quat.setAxisAngle(inclinationRotation, localX, inclination);
+            quat.setAxisAngle(perihelionRotation, localY, (perihelion - node) * radians);
+            quat.multiply(orbitOrientation, inclinationRotation, perihelionRotation);
+            quat.multiply(orbitOrientation, rotation, orbitOrientation);
+            engine.SetOrientation(motion.orbit, orbitOrientation);
+          } else {
+            meanAnomaly = -turn * (((motion.phaseDays + days) % motion.period) / motion.period);
+          }
+          let eccentricAnomaly = meanAnomaly + motion.eccentricity * Math.sin(meanAnomaly);
+          eccentricAnomaly -= (eccentricAnomaly - motion.eccentricity * Math.sin(eccentricAnomaly) - meanAnomaly)
+            / (1 - motion.eccentricity * Math.cos(eccentricAnomaly));
+          eccentricAnomaly -= (eccentricAnomaly - motion.eccentricity * Math.sin(eccentricAnomaly) - meanAnomaly)
+            / (1 - motion.eccentricity * Math.cos(eccentricAnomaly));
+          eccentricAnomaly -= (eccentricAnomaly - motion.eccentricity * Math.sin(eccentricAnomaly) - meanAnomaly)
+            / (1 - motion.eccentricity * Math.cos(eccentricAnomaly));
+          const cosine = Math.cos(eccentricAnomaly), sine = Math.sin(eccentricAnomaly);
+          motion.position[0] = motion.semiMajor * (cosine - motion.eccentricity);
+          motion.position[2] = -motion.semiMinor * sine;
+          motion.base.OrbitBodyPosition[0] = .5 * cosine;
+          motion.base.OrbitBodyPosition[1] = -.5 * sine;
+          engine.SetPosition(motion.center, motion.position);
+          continue;
+        }
+        const {entity, tilt, period, phaseDays} = motion;
         const phase = -turn * (((phaseDays + days) % period) / period);
         quat.setAxisAngle(rotation, localY, phase);
         quat.multiply(rotation, tilt, rotation);
@@ -160,28 +201,39 @@ const solarSystem = (() => {
       const star = body.type === "star";
       const bodyColor = diffuse.get(name) || [.72, .77, .83, 1];
       const radius = bodyRadius(body);
-      const distance = body.parent ? body.distance_from_sun * distanceScale : 0;
-      const inclination = (body.orbital_inclination || 0) * radians;
+      const perihelion = body.parent ? (body.perihelion ?? body.distance_from_sun) * distanceScale : 0;
+      const aphelion = body.parent ? (body.aphelion ?? body.distance_from_sun) * distanceScale : 0;
+      const semiMajor = (perihelion + aphelion) * .5;
+      const eccentricity = body.orbital_eccentricity || 0;
+      const semiMinor = semiMajor * Math.sqrt(1 - eccentricity * eccentricity);
+      const epoch = body.orbit_epoch_j2000;
+      const inclination = (epoch?.inclination ?? body.orbital_inclination ?? 0) * radians;
       const tilt = (body.obliquity_to_orbit || 0) * radians;
       const inclinationQuat = quat.setAxisAngle(quat.create(), [1, 0, 0], inclination);
       // Match LLC initOrbiterOrbit/initOrbiterBody.
       const axialOrientation = quat.setAxisAngle(quat.create(), [1, 0, 0], tilt);
       engine.SetOrientation(orbit, inclinationQuat);
-      engine.SetPosition(center, [distance, 0, 0]);
+      engine.SetPosition(center, [semiMajor, 0, 0]);
       engine.SetOrientation(entity, axialOrientation);
-      if(body.orbital_period)
-        celestialRotations.push({entity: orbit, tilt: inclinationQuat, period: body.orbital_period, phaseDays: startupDays});
       if(body.rotation_period)
         celestialRotations.push({entity, tilt: axialOrientation, period: body.rotation_period / 24, phaseDays: 0});
-      if(distance) {
+      if(semiMajor) {
         const opacity = Math.max(.27, Math.min(.62, .27 * Math.sqrt(bodyRadius(jupiter) / radius)));
         const orbitColor = orbitColors.get(name) || bodyColor.slice(0, 3);
-        attach(orbit, orbitNode, name + " orbit", distance * 2, [...orbitColor, opacity]);
+        attach(orbit, orbitNode, name + " orbit", semiMajor * 2, [...orbitColor, opacity]);
         const base = scene.RenderNodes.BaseTransforms[engine.GetRenderNode(orbit)];
-        base.OrbitDialHalfWidth = jupiterDialHalfWidth * (radius / distance) / jupiterBodyToOrbit;
-        base.OrbitBodyRadius = radius / (distance * 2);
+        base.NodeSize[2] = semiMinor * 2;
+        m4.fromScaling(base.Model, base.NodeSize);
+        base.Model[12] = -semiMajor * eccentricity;
+        base.OrbitDialHalfWidth = jupiterDialHalfWidth * (radius / semiMajor) / jupiterBodyToOrbit;
+        base.OrbitBodyRadius = radius / (semiMajor * 2);
+        base.OrbitBodyPosition = new Float32Array([.5, 0]);
+        base.OrbitEccentricity = eccentricity;
         base.OrbitSurfaceTintWave = name === "Pluto" ? 1 : 0;
         base.OrbitWaveFrequency = body.type === "moon" ? 1000 : 1;
+        if(body.orbital_period)
+          celestialRotations.push({orbit, center, base, semiMajor, semiMinor, eccentricity,
+            epoch, period: body.orbital_period, phaseDays: startupDays, position: [semiMajor, 0, 0]});
       }
       const image = body.image_color || (name === "Io" || name === "Ganymede" ? null : name.toLowerCase() + "_color.png");
       attach(entity, sphereNode, name, radius, bodyColor, image);
@@ -936,6 +988,8 @@ const solarSystem = (() => {
       uniform mat4 orbitModel;
       uniform highp float orbitDialHalfWidth;
       uniform ${orbitPrecision} float orbitBodyRadius;
+      uniform ${orbitPrecision} vec2 orbitBodyPosition;
+      uniform ${orbitPrecision} float orbitEccentricity;
       uniform mediump int effect;
       uniform mediump float time;
       varying mediump vec3 viewNormal;
@@ -956,12 +1010,16 @@ const solarSystem = (() => {
         uv = texCoord;
         orbitBodyOffset = vec2(0.0);
         if(effect == 7) {
+          vec2 orbitFocus = vec2(orbitEccentricity * 0.5, 0.0);
           if(texCoord.y >= 2.0) {
-            vertex.z = (texCoord.y - 2.5) * 1.57079633 * orbitDialHalfWidth;
+            vec2 linkDirection = orbitBodyPosition - orbitFocus;
+            vec2 linkNormal = normalize(vec2(-linkDirection.y, linkDirection.x));
+            vertex.xz = mix(orbitFocus, orbitBodyPosition, texCoord.x)
+              + linkNormal * (texCoord.y - 2.5) * 1.57079633 * orbitDialHalfWidth;
           } else {
             // Keep the outer edge on the orbit and make the band one body diameter wide.
             vertex.xz = normalize(vertex.xz) * (0.5 - texCoord.y * 2.0 * orbitBodyRadius);
-            orbitBodyOffset = vertex.xz - vec2(0.5, 0.0);
+            orbitBodyOffset = vertex.xz - orbitBodyPosition;
           }
         }
         life = fract(time * (0.7 + texCoord.y * 0.6) + texCoord.x);
@@ -977,8 +1035,12 @@ const solarSystem = (() => {
           gl_Position = expandPlume(mvp[3], 2.0 * mvp[1], uv, plumeAlong, radius, linkViewport);
         }
         if(effect == 7 && texCoord.y >= 2.0) {
-          vec4 center = mvp * vec4(vertex.xy, 0.0, 1.0);
-          vec2 direction = (mvp[0].xy * center.w - center.xy * mvp[0].w) * linkViewport;
+          vec2 orbitFocus = vec2(orbitEccentricity * 0.5, 0.0);
+          vec2 linkCenter = mix(orbitFocus, orbitBodyPosition, texCoord.x);
+          vec4 center = mvp * vec4(linkCenter.x, vertex.y, linkCenter.y, 1.0);
+          vec4 focus = mvp * vec4(orbitFocus.x, vertex.y, orbitFocus.y, 1.0);
+          vec4 body = mvp * vec4(orbitBodyPosition.x, vertex.y, orbitBodyPosition.y, 1.0);
+          vec2 direction = (body.xy * focus.w - focus.xy * body.w) * linkViewport;
           float directionLength = length(direction);
           if(center.w > 0.0 && gl_Position.w > 0.0 && directionLength > 0.0) {
             vec2 across = vec2(-direction.y, direction.x) / directionLength;
@@ -1313,6 +1375,8 @@ const solarSystem = (() => {
     const orbitWaveFrequencyLocation = gl.getUniformLocation(program, "orbitWaveFrequency");
     const orbitDialHalfWidthLocation = gl.getUniformLocation(program, "orbitDialHalfWidth");
     const orbitBodyRadiusLocation = gl.getUniformLocation(program, "orbitBodyRadius");
+    const orbitBodyPositionLocation = gl.getUniformLocation(program, "orbitBodyPosition");
+    const orbitEccentricityLocation = gl.getUniformLocation(program, "orbitEccentricity");
     const modelViewLocation = gl.getUniformLocation(program, "modelView");
     const hullScaleLocation = gl.getUniformLocation(program, "hullScale");
     const exhaustScaleLocation = gl.getUniformLocation(program, "exhaustScale");
@@ -2042,6 +2106,8 @@ const solarSystem = (() => {
           gl.uniform1f(orbitWaveFrequencyLocation, base.OrbitWaveFrequency);
           gl.uniform1f(orbitDialHalfWidthLocation, base.OrbitDialHalfWidth);
           gl.uniform1f(orbitBodyRadiusLocation, base.OrbitBodyRadius);
+          gl.uniform2fv(orbitBodyPositionLocation, base.OrbitBodyPosition);
+          gl.uniform1f(orbitEccentricityLocation, base.OrbitEccentricity);
         }
         if(metal) {
           uploadSunlight(fleetLocation ? fleetModel : model, fleetLocation?.Node);
