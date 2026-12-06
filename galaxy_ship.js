@@ -426,7 +426,7 @@ const galaxyShip = (() => {
     const energyCores = new Set(), portalDiscs = new Set();
     function createPlayer() {
       const flight = engine.CreateEntity("Fleeing SSiege player");
-      const ship = ssiegeShip.create(engine);
+      const ship = ssiegeShip.create(engine, undefined, true);
       engine.SetParent(ship.Core, flight);
       function collect(entity, list) {
         const node = engine.GetRenderNode(entity);
@@ -531,7 +531,7 @@ const galaxyShip = (() => {
         const count = Math.ceil(def.ShotLifetime / interval) * def.ParticleCount;
         const position = n3.create(), grips = native?.Grips[i];
         return {Entity: module, WeaponEntity: weapon, Orbit: orbit, Position: position, Definition: def, Effect: effect, WeaponName: weaponNames[def.Weapon],
-          Grips: grips, LaunchDirection: native ? n3.create() : null,
+          Grips: grips, Arms: native?.Arms[i], Fold: 0, LaunchDirection: native ? n3.create() : null,
           HitCenters: grips ? [position, ...grips.map(() => n3.create())] : [position],
           Node: engine.GetRenderNode(module), Nodes: native ? [...native.PartNodes[i], ...weaponNodes]
             : [engine.GetRenderNode(module), engine.GetRenderNode(engine.Entities.GetChildren(module)[0])],
@@ -767,6 +767,7 @@ const galaxyShip = (() => {
         for(const node of part.Nodes) flags[node].NoDraw = false;
         part.Delay = part.Interval * i / ship.Parts.length;
         part.Heat = part.Sequence = 0;
+        part.Fold = 0;
         part.CoolingDown = part.Aiming = part.Thrusting = false;
         for(const shot of part.Shots) {
           shot.Lifetime = shot.Flash = 0;
@@ -810,18 +811,14 @@ const galaxyShip = (() => {
             eligible.push(enemyPart.Position);
         }
       }
-      if(!eligible.length) {
-        part.Aiming = false;
-        return;
-      }
-      targetPosition = eligible[Math.floor(noise1DBase32(seed) / 2 ** 32 * eligible.length)];
-      if(part.Grips) {
+      if(eligible.length)
+        targetPosition = eligible[Math.floor(noise1DBase32(seed) / 2 ** 32 * eligible.length)];
+      if(part.Grips && targetPosition) {
         n3.normalize(part.LaunchDirection, n3.subtract(aim, targetPosition, part.HitCenters[1]));
         part.Aiming = true;
         part.Thrusting = false;
-        ssiegeShip.gripDirection(engine, part.Grips[0], bore);
-        if(n3.dot(bore, part.LaunchDirection) < aimThreshold) return;
-      }
+      } else part.Aiming = false;
+      if(part.Grips) ssiegeShip.gripDirection(engine, part.Grips[0], bore);
     }
     const emitted = part.Sequence * def.ParticleCount, first = emitted % part.Shots.length;
     const volleyRoll = noise1DBase32(seed) / 2 ** 32;
@@ -859,7 +856,7 @@ const galaxyShip = (() => {
     }
     const positions = chase.Ships.map((_, index) => positionAt(index, flightSeconds));
     const escapeHeading = n3.normalize(n3.create(), n3.subtract(n3.create(), positionAt(0, flightSeconds + .015), positions[0]));
-    const rotation = quat.create();
+    const rotation = quat.create(), roll = quat.create();
     for(let index = 0; index < chase.Ships.length; ++index) {
       const entity = chase.Ships[index];
       const ship = chase.Combatants[index];
@@ -889,7 +886,13 @@ const galaxyShip = (() => {
         n3.copy(direction, ship.Heading);
       }
       engine.SetPosition(entity, position);
-      if(n3.length(direction) > 1e-6) pointAlong(engine, entity, n3.normalize(direction, direction), rotation);
+      if(n3.length(direction) > 1e-6) {
+        pointAlong(engine, entity, n3.normalize(direction, direction), rotation);
+        if(index === 0) {
+          quat.setAxisAngle(roll, [0, 1, 0], flightSeconds * ssiegeShip.ringSpin);
+          engine.SetOrientation(entity, quat.multiply(rotation, rotation, roll));
+        }
+      }
     }
 
     const integrator = engine.Integrator;
@@ -907,8 +910,14 @@ const galaxyShip = (() => {
     const offset = n3.create();
     for(const player of chase.Players) {
       player.HitRadius = 8 * hullScale + 1.2 * hullScale;
-      player.Parts.forEach(part => {
+      player.Parts.forEach((part, index) => {
         if(part.Health.Value <= 0) return;
+        n3.subtract(offset, part.Position, player.Position);
+        const folded = !part.Aiming && (part.CoolingDown || part.Delay < part.Interval
+          || n3.dot(offset, player.Heading) > 0);
+        const step = Math.min(1, duration * 3);
+        part.Fold += Math.max(-step, Math.min(step, Number(folded) - part.Fold));
+        ssiegeShip.poseArms(engine, part, index, part.Fold);
         part.Grips.forEach((grip, index) => {
           const center = ssiegeShip.gripCenter(engine, grip, part.HitCenters[index + 1]);
           player.HitRadius = Math.max(player.HitRadius, n3.length(n3.subtract(offset, center, player.Position)) + ssiegeShip.gripMax);
@@ -942,11 +951,13 @@ const galaxyShip = (() => {
           }
           if(part.Health.Value <= 0 || chase.Finished) continue;
           part.Delay += step;
-          if(part.CoolingDown && part.Heat <= 0) {
-            part.CoolingDown = false;
+          if(part.Heat <= 0 && part.CoolingDown) {
             part.Heat = 0;
+            part.CoolingDown = false;
           } else part.Heat -= step;
-          if(!part.CoolingDown && part.Delay >= part.Interval) fireModule(engine, part, ship, targets);
+          const busy = part.CoolingDown ? Math.max(part.Interval - part.Delay, part.Heat)
+            : part.Delay < part.Interval ? part.Interval - part.Delay : 0;
+          if(!busy) fireModule(engine, part, ship, targets);
         }
       }
     }
@@ -962,11 +973,10 @@ const galaxyShip = (() => {
         if(!part.Health.Value) continue;
         const direction = part.Aiming ? part.LaunchDirection : player.Heading;
         n3.subtract(radial, part.HitCenters[1], player.Position);
-        const folded = !part.Aiming && n3.dot(radial, player.Heading) < 0;
-        ssiegeShip.alignGrips(engine, part.Grips, direction, folded);
+        if(part.Fold < .5) ssiegeShip.alignGrips(engine, part.Grips, direction);
         ssiegeShip.gripDirection(engine, part.Grips[0], bore);
         const thrustThreshold = part.Thrusting ? .75 : Math.sqrt(3) * .5;
-        part.Thrusting = !part.Aiming && n3.dot(bore, player.Heading) >= thrustThreshold
+        part.Thrusting = part.Fold < .5 && !part.Aiming && n3.dot(bore, player.Heading) >= thrustThreshold
           && n3.dot(bore, radial) < 0;
       }
     }

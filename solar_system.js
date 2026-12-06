@@ -1183,11 +1183,11 @@ const solarSystem = (() => {
         }
         if(link) {
           float across = 1.0 - smoothstep(0.2, 0.5, abs(uv.y - 2.5));
-          return vec4(rgb, min(.60, color.a * 1.6) * across * mix(0.65, 1.0, diffuseFactor) * orbitParameters.y);
+          return vec4(rgb, min(.50, color.a * 1.6) * across * mix(0.65, 1.0, diffuseFactor) * orbitParameters.y);
         }
         float clearance = smoothstep(orbitBodyRadius, orbitBodyRadius * 1.6, length(orbitBodyOffset));
         float edge = 1.0 - abs(uv.y - 0.5) * 2.0;
-        return vec4(rgb, color.a * diffuseFactor * edge * clearance);
+        return vec4(rgb, min(.50, color.a * diffuseFactor * edge * clearance));
       }
 
       float boltNoise(float key) {

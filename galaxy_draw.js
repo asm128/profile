@@ -95,7 +95,7 @@ const galaxyDraw = (() => {
           });
           [[delay, delayColor, labels[0], centerY - barGap / 2 - barHeight],
             [heat, heatColor, labels[1], centerY + barGap / 2]].forEach(([ratio, color, label, barY]) => {
-            context.fillStyle = "rgba(0,0,0,.82)";
+            context.fillStyle = "rgba(16,16,16,.92)";
             context.fillRect(barX, barY, gaugeWidth, barHeight);
             const fill = gaugeWidth * ratio;
             const barGradient = context.createLinearGradient(0, barY, 0, barY + barHeight);
@@ -105,7 +105,7 @@ const galaxyDraw = (() => {
             context.fillStyle = barGradient;
             context.fillRect(left ? barInner - fill : barInner, barY, fill, barHeight);
             context.lineWidth = guiScale;
-            context.strokeStyle = "rgba(255,255,255,.22)";
+            context.strokeStyle = "rgba(255,255,255,.38)";
             context.strokeRect(barX, barY, gaugeWidth, barHeight);
             if(!label) return;
             const textScale = Math.min(guiScale * .8, (barHeight - 2 * guiScale) / label.height);
