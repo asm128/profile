@@ -286,8 +286,8 @@ const solarSystem = (() => {
       const node = engine.GetRenderNode(bodies.get(name).Body);
       const phase = Math.random() * turn;
       const gasGiant = body.subtype === "gas_giant";
-      const groupCount = gasGiant ? 4 : moon ? 2 : 1;
-      const chaseLocations = gasGiant || body.subtype === "ice_giant" ? [0, groupCount - 1] : [0];
+      const groupCount = 2 * (gasGiant ? 4 : moon ? 2 : 1);
+      const chaseLocations = [0, groupCount - 1];
       const planetRadius = scene.RenderNodes.BaseTransforms[node].NodeSize[0];
       // Allow for the fleet's vertical flight paths and hulls above each pole.
       const clearance = gasGiant || moon ? planetRadius * 1.05 + 3.5 * scale : 0;
