@@ -40,11 +40,12 @@ const ssiegeShip = (() => {
     return box;
   }
 
-  function createCrane(engine, grips, arms) {
+  function createCrane(engine, grips) {
     const crane = engine.CreateSphere({Radius: coreRadius}, "Ship Crane");
     engine.SetColorDiffuse(crane, [.25, 1, 1, .5]);
     engine.SetParent(createBox(engine), crane);
     for(const side of [-1, 1]) {
+      if(side < 0) continue;
       const label = side < 0 ? " Left" : " Right";
       const wheel = engine.CreateCylinder({Radius: [wheelRadius, wheelRadius], Height: wheelRadius}, "Ship Crane Wheel" + label);
       engine.SetOrientation(wheel, quarterX);
@@ -52,45 +53,31 @@ const ssiegeShip = (() => {
       engine.SetRotation(wheel, [0, 0, spin]);
       engine.SetParent(wheel, crane);
 
-      const length = arms ? armLength / 2 : armLength;
-      const link = {Radius: [armRadius, armRadius], Height: length};
-      const bar = engine.CreateCylinder(link, "Ship Crane Bar" + label);
-      engine.SetOrientation(bar, arms ? [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] : quarterX);
+      const bar = engine.CreateCylinder({Radius: [armRadius, armRadius], Height: armLength}, "Ship Crane Bar" + label);
+      engine.SetOrientation(bar, quarterX);
       engine.SetPosition(bar, [0, wheelRadius * .5, 0]);
       engine.SetParent(bar, wheel);
       const {ring: grip} = createRing(engine, "Ship Crane Grip" + label, gripMin, gripMax, gripHeight, [0, ringSpin, -spin]);
-      if(arms) {
-        const elbow = engine.CreateCylinder(link, "Ship Crane Forearm" + label);
-        engine.SetPosition(elbow, [0, length, 0]);
-        engine.SetParent(elbow, bar);
-        engine.SetPosition(grip, [0, length, side * gripMax]);
-        engine.SetParent(grip, elbow);
-        engine.SetRotation(wheel, [0, 0, 0]);
-        engine.SetRotation(grip, [0, 0, 0]);
-        arms.push({wheel, elbow, grip});
-      } else {
-        engine.SetPosition(grip, [gripMax, armLength, side * corner]);
-        engine.SetParent(grip, bar);
-      }
+      engine.SetPosition(grip, [gripMax, armLength, side * corner]);
+      engine.SetParent(grip, bar);
       grips.push(grip);
     }
     return crane;
   }
 
-  function create(engine, cameraPosition, articulated = false) {
+  function create(engine, cameraPosition) {
     const {quat} = llcMath;
     const core = engine.CreateSphere({Radius: coreRadius}, "Ship Core");
     engine.SetRotation(core, [0, 0, spin]);
     const {ring, disc} = createRing(engine, "Ship Ring", ringMin, ringMax, ringHeight, [0, ringSpin, 0]);
-    const cranes = [], grips = [], arms = [], radius = (ringMin + ringMax) / 2;
+    const cranes = [], grips = [], radius = (ringMin + ringMax) / 2;
     for(let i = 0; i < 6; ++i) {
-      const pair = [], links = [], crane = createCrane(engine, pair, articulated ? links : null), angle = Math.PI * 2 * i / 6;
+      const pair = [], crane = createCrane(engine, pair), angle = Math.PI * 2 * i / 6;
       engine.SetPosition(crane, [radius * Math.cos(angle), 0, radius * Math.sin(angle)]);
       engine.SetOrientation(crane, quat.setAxisAngle(quat.create(), [0, 1, 0], -angle));
       engine.SetParent(crane, core);
       cranes.push(crane);
       grips.push(pair);
-      arms.push(links);
     }
     if(cameraPosition) engine.SetPosition(core, [cameraPosition[0] * .95 - .005, cameraPosition[1] * .95, cameraPosition[2] * .95]);
     const x = quat.setAxisAngle(quat.create(), [1, 0, 0], Math.PI / 4);
@@ -98,29 +85,7 @@ const ssiegeShip = (() => {
     const z = quat.setAxisAngle(quat.create(), [0, 0, 1], Math.PI / 2);
     engine.SetOrientation(core, quat.multiply(z, quat.multiply(z, z, y), x));
     engine.SetParent(ring, core);
-    return {Core: core, Ring: ring, RingDisc: disc, Cranes: cranes, Grips: grips, Arms: arms};
-  }
-
-  function poseArms(engine, part, slot, fold) {
-    const {quat} = llcMath, centers = engine.Integrator.Centers;
-    const core = centers[engine.GetRigidBody(part.Orbit)].Orientation;
-    const crane = centers[engine.GetRigidBody(part.Entity)].Orientation;
-    const mount = quat.multiply(quat.create(), core, crane);
-    quat.set(mount, -mount[0], -mount[1], -mount[2], mount[3]);
-    const lane = 2 * Math.atan2(core[1], core[3]) - slot * Math.PI / 3;
-    const yaw = quat.setAxisAngle(quat.create(), [0, 1, 0], lane);
-    // Both links point forward at full reach. The folded upper link points back and out.
-    const upper = fold * Math.PI * 0.70, lower = fold * Math.PI * 0.22;
-    const pitch = quat.setAxisAngle(quat.create(), [0, 0, 1], -upper);
-    const wheel = quat.multiply(mount, mount, yaw);
-    quat.multiply(wheel, quat.multiply(wheel, wheel, pitch), quarterX);
-    const elbow = quat.setAxisAngle(quat.create(), [0, 0, 1], upper - lower);
-    const grip = quat.setAxisAngle(quat.create(), [0, 0, 1], lower);
-    for(const arm of part.Arms) {
-      engine.SetOrientation(arm.wheel, wheel);
-      engine.SetOrientation(arm.elbow, elbow);
-      engine.SetOrientation(arm.grip, grip);
-    }
+    return {Core: core, Ring: ring, RingDisc: disc, Cranes: cranes, Grips: grips};
   }
 
   function gripCenter(engine, grip, out) {
@@ -154,5 +119,5 @@ const ssiegeShip = (() => {
       engine.SetOrientation(grip, quat.normalize(rotation, rotation));
     }
   }
-  return {create, gripCenter, alignGrips, poseArms, gripHeight, gripMin, gripMax};
+  return {create, gripCenter, alignGrips, gripHeight, gripMin, gripMax};
 })();

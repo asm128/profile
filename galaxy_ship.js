@@ -331,20 +331,20 @@ const galaxyShip = (() => {
     orbiter(partType.Wafer, 128, weaponType.Gun, .24, 0.99, load.Ray, 480, 30, 1, 1, 0.5, 1, damageType.Pierce | damageType.Burn),
     orbiter(partType.ShotgunWafer, 128, weaponType.Shotgun, .32, 0.98, load.Ray, 640, 15, 6, 1, 0.5, 0.6, damageType.Pierce | damageType.Burn),
     orbiter(partType.Cannon, 160, weaponType.Cannon, 2, 1.00, load.Cannonball, 48, 156, 1, 0, 0, 10, damageType.Impact),
-    orbiter(partType.Cannon, 128, weaponType.Cannon, 2, 0.90, load.Rocket, 64, 80, 1, 0, 0, 5, damageType.Impact | damageType.Burn | damageType.Wave),
+    orbiter(partType.Cannon, 128, weaponType.Cannon, 2, 0.90, load.Rocket, 72, 80, 1, 0, 0, 5, damageType.Impact | damageType.Burn | damageType.Wave),
     orbiter(partType.Cannon, 128, weaponType.Cannon, 2.5, 0.80, load.Missile, 72, 112, 1, 0, 0, 5, damageType.Burn | damageType.Wave),
     orbiter(partType.Shotgun, 160, weaponType.Shotgun, 3, 0.95, load.Cannonball, 72, 112, 7, 0, 0, 5, damageType.Impact),
-    orbiter(partType.Shotgun, 128, weaponType.Shotgun, 3, 0.75, load.Rocket, 80, 80, 6, 0, 0, 5, damageType.Pierce | damageType.Burn | damageType.Wave),
+    orbiter(partType.Shotgun, 128, weaponType.Shotgun, 3, 0.75, load.Rocket, 88, 80, 6, 0, 0, 5, damageType.Pierce | damageType.Burn | damageType.Wave),
     orbiter(partType.Shotgun, 128, weaponType.Shotgun, 3.5, 0.50, load.Missile, 88, 128, 5, 0, 0, 7.5, damageType.Burn | damageType.Wave),
     orbiter(partType.Gun, 128, weaponType.Gun, .12, 0.98, load.Cannonball, 160, 128, 1, 1, 0.25, 5, damageType.Impact),
-    orbiter(partType.Gun, 128, weaponType.Gun, .12, 0.75, load.Rocket, 160, 80, 1, 1, 0.25, 5, damageType.Pierce | damageType.Burn | damageType.Wave),
+    orbiter(partType.Gun, 128, weaponType.Gun, .12, 0.75, load.Rocket, 176, 80, 1, 1, 0.25, 5, damageType.Pierce | damageType.Burn | damageType.Wave),
     orbiter(partType.Gun, 128, weaponType.Gun, .12, 0.50, load.Missile, 160, 112, 1, 1, 0.25, 5, damageType.Burn | damageType.Wave),
   ];
   const projectileEffects = {
     [load.Bullet]: {Name: "Bullet", Width: .0027, Length: 0, Steering: 0},
     [load.Ray]: {Name: "Laser", Width: .004, Length: 0, Steering: 0},
     [load.Cannonball]: {Name: "cannonball", Width: .035, Length: .035, Steering: 0},
-    [load.Rocket]: {Name: "Rocket", Width: .035, Length: .025, Steering: 2},
+    [load.Rocket]: {Name: "Rocket", Width: .035, Length: .025, Steering: 2.4},
     [load.Missile]: {Name: "Missile", Width: .03, Length: .031, Steering: 1},
   };
 
@@ -425,7 +425,7 @@ const galaxyShip = (() => {
     const energyCores = new Set(), portalDiscs = new Set();
     function createPlayer() {
       const flight = engine.CreateEntity("Fleeing SSiege player");
-      const ship = ssiegeShip.create(engine, undefined, true);
+      const ship = ssiegeShip.create(engine);
       engine.SetParent(ship.Core, flight);
       function collect(entity, list) {
         const node = engine.GetRenderNode(entity);
@@ -515,7 +515,7 @@ const galaxyShip = (() => {
         const count = Math.ceil(def.ShotLifetime / interval) * def.ParticleCount;
         const position = n3.create(), grips = native?.Grips[i];
         return {Entity: module, Orbit: orbit, Position: position, Definition: def, Effect: effect,
-          Grips: grips, Arms: native?.Arms[i], Fold: 0, HitCenters: grips ? [position, ...grips.map(() => n3.create())] : [position],
+          Grips: grips, HitCenters: grips ? [position, ...grips.map(() => n3.create())] : [position],
           Node: engine.GetRenderNode(module), Nodes: native ? native.PartNodes[i]
             : [engine.GetRenderNode(module), engine.GetRenderNode(engine.Entities.GetChildren(module)[0])],
           Health: {Value: def.MaxHealth, Limit: def.MaxHealth}, Interval: interval, Delay: interval * i / mounts.length,
@@ -750,7 +750,6 @@ const galaxyShip = (() => {
         for(const node of part.Nodes) flags[node].NoDraw = false;
         part.Delay = part.Interval * i / ship.Parts.length;
         part.Heat = part.Sequence = 0;
-        part.Fold = 0;
         part.CoolingDown = false;
         for(const shot of part.Shots) {
           shot.Lifetime = shot.Flash = 0;
@@ -807,12 +806,6 @@ const galaxyShip = (() => {
       if(part.Grips) n3.copy(aim, shot.Direction);
       n3.scale(shot.Direction, shot.Direction, def.Stability);
       n3.scaleAndAdd(shot.Direction, shot.Direction, random, 1 - def.Stability);
-      if(part.Grips && part.Fold < 1) {
-        const speed = n3.length(shot.Direction), focus = 0.75 * (1 - part.Fold);
-        n3.scale(shot.Direction, shot.Direction, 1 - focus);
-        n3.scaleAndAdd(shot.Direction, shot.Direction, aim, focus * speed);
-        n3.scale(shot.Direction, n3.normalize(shot.Direction, shot.Direction), speed);
-      }
     }
     ++part.Sequence;
     part.Delay = 0;
@@ -871,18 +864,9 @@ const galaxyShip = (() => {
     }
     const offset = n3.create();
     for(const player of chase.Players) {
-      let distance = Infinity;
-      for(const enemy of chase.Enemies) if(enemy.Health > 0)
-        distance = Math.min(distance, n3.length(n3.subtract(offset, enemy.Position, player.Position)));
-      // Blend between 40 and 70 game units. Opposite tripods trade the forward reach.
-      const pressure = Math.max(0, Math.min(1, (70 - distance / shipScale) / 30));
-      const beat = Math.cos(flightSeconds * 5.5 + chase.Phase);
       player.HitRadius = 8 * hullScale + 1.2 * hullScale;
-      player.Parts.forEach((part, i) => {
+      player.Parts.forEach(part => {
         if(part.Health.Value <= 0) return;
-        const stride = Math.max(0, i % 2 ? -beat : beat);
-        part.Fold = pressure * (1 - stride * stride);
-        ssiegeShip.poseArms(engine, part, i, part.Fold);
         part.Grips.forEach((grip, index) => {
           const center = ssiegeShip.gripCenter(engine, grip, part.HitCenters[index + 1]);
           player.HitRadius = Math.max(player.HitRadius, n3.length(n3.subtract(offset, center, player.Position)) + ssiegeShip.gripMax);
