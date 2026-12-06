@@ -745,7 +745,7 @@ const solarSystem = (() => {
     };
   }
 
-  function createPlanetReadouts(canvas, world, nodes) {
+  function createPlanetReadouts(canvas, world, nodes, drawPanel) {
     const overlay = document.createElement("canvas");
     const context = overlay.getContext("2d");
     if(!context) return () => {};
@@ -830,12 +830,17 @@ const solarSystem = (() => {
     };
     font.src = "data:image/png;base64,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";
 
-    return (view, projection, near, width, height, target, closeUp, heightOpacity, fleetLocations) => {
-      if(overlay.width !== width || overlay.height !== height) {
-        overlay.width = width;
-        overlay.height = height;
+    return (view, projection, near, width, height, target, closeUp, heightOpacity, fleetLocations, facts) => {
+      if(!facts) {
+        if(overlay.width !== width || overlay.height !== height) {
+          overlay.width = width;
+          overlay.height = height;
+        }
+        context.clearRect(0, 0, width, height);
+        galaxyDraw.drawCombatReadouts(context, canvas, font, nameFont, factFont, makePanel, scorePanels, gaugePanels, scoreTint, scorePixels,
+          view, projection, near, width, height, fleetLocations, world.Fleet);
+        return;
       }
-      context.clearRect(0, 0, width, height);
       const cameraX = -(view[0] * view[12] + view[1] * view[13] + view[2] * view[14]);
       const cameraY = -(view[4] * view[12] + view[5] * view[13] + view[6] * view[14]);
       const cameraZ = -(view[8] * view[12] + view[9] * view[13] + view[10] * view[14]);
@@ -864,41 +869,8 @@ const solarSystem = (() => {
         projected.push({planet, screenX, screenY, radius, depth, distance, hidden});
       }
 
-      const fleetOccluders = fleetLocations.flatMap(location => {
-        if(!location.SolidsInRange || location.Chase < 0) return [];
-        return world.Fleet.Chases[location.Chase].Combatants.flatMap(ship => {
-          if(ship.Health <= 0) return [];
-          const point = n3.transformMat4(n3.create(), ship.Position, location.Model);
-          const depth = -(view[2] * point[0] + view[6] * point[1] + view[10] * point[2] + view[14]);
-          const physicalRadius = Math.max(location.ShipSpan / 2, (ship.HitRadius ?? 0) * location.Scale);
-          if(depth <= Math.max(near, physicalRadius) || depth >= farPlane) return [];
-          const screenX = width * (.5 + .5 * projection[0]
-            * (view[0] * point[0] + view[4] * point[1] + view[8] * point[2] + view[12]) / depth);
-          const screenY = height * (.5 - .5 * projection[5]
-            * (view[1] * point[0] + view[5] * point[1] + view[9] * point[2] + view[13]) / depth);
-          const radius = height * .5 * projection[5] * physicalRadius
-            / Math.sqrt(depth * depth - physicalRadius * physicalRadius);
-          return [{screenX, screenY, radius, depth: depth - physicalRadius}];
-        });
-      });
-      const occluders = [...projected.map(entry => ({screenX: entry.screenX, screenY: entry.screenY,
-        radius: entry.radius, depth: entry.depth - entry.planet.radius, node: entry.planet.node})), ...fleetOccluders];
       function draw(panel, x, y, depth = -Infinity, node = EID_INVALID) {
-        const blockers = occluders.filter(blocker => blocker.node !== node && blocker.depth < depth
-          && blocker.screenX + blocker.radius > x && blocker.screenX - blocker.radius < x + panel.width
-          && blocker.screenY + blocker.radius > y && blocker.screenY - blocker.radius < y + panel.height);
-        context.save();
-        if(blockers.length) {
-          context.beginPath();
-          context.rect(x, y, panel.width, panel.height);
-          blockers.forEach(blocker => {
-            context.moveTo(blocker.screenX + blocker.radius, blocker.screenY);
-            context.arc(blocker.screenX, blocker.screenY, blocker.radius, 0, 2 * Math.PI);
-          });
-          context.clip("evenodd");
-        }
-        context.drawImage(panel, Math.round(x), Math.round(y));
-        context.restore();
+        drawPanel(panel, Math.round(x), Math.round(y), depth, context.globalAlpha, width, height);
       }
       let hovered = null;
       for(const entry of projected) {
@@ -921,7 +893,7 @@ const solarSystem = (() => {
         for(const panel of [planet.left, planet.right]) {
           const x = Math.round(panel === planet.left ? screenX - gap - panel.width : screenX + gap);
           const y = Math.round(screenY - panel.height / 2);
-          draw(panel, x, y, depth - planet.radius, planet.node);
+          draw(panel, x, y, depth, planet.node);
           factBounds.push({left: x, top: y, right: x + panel.width, bottom: y + panel.height});
         }
       }
@@ -959,11 +931,9 @@ const solarSystem = (() => {
             }
           }
         }
-        draw(title, x, y, depth - planet.radius, planet.node);
+        draw(title, x, y, depth, planet.node);
       }
       context.globalAlpha = 1;
-      galaxyDraw.drawCombatReadouts(context, canvas, font, nameFont, factFont, makePanel, scorePanels, gaugePanels, scoreTint, scorePixels,
-        view, projection, near, width, height, fleetLocations, world.Fleet);
     };
   }
 
@@ -1941,8 +1911,70 @@ const solarSystem = (() => {
       gl.useProgram(program);
     }
 
+    const panelProgram = gl.createProgram();
+    gl.attachShader(panelProgram, shader(gl.VERTEX_SHADER, `
+      attribute vec2 corner;
+      uniform vec4 rectangle;
+      uniform vec2 viewport;
+      uniform float clipDepth;
+      varying vec2 panelUV;
+      void main() {
+        vec2 pixel = rectangle.xy + corner * rectangle.zw;
+        gl_Position = vec4(2.0 * pixel.x / viewport.x - 1.0,
+          1.0 - 2.0 * pixel.y / viewport.y, clipDepth, 1.0);
+        panelUV = corner;
+      }
+    `));
+    gl.attachShader(panelProgram, shader(gl.FRAGMENT_SHADER, `
+      precision mediump float;
+      uniform sampler2D panelTexture;
+      uniform float opacity;
+      varying vec2 panelUV;
+      void main() {
+        vec4 sampleColor = texture2D(panelTexture, panelUV);
+        if(sampleColor.a <= 0.0) discard;
+        gl_FragColor = vec4(sampleColor.rgb, sampleColor.a * opacity);
+      }
+    `));
+    const panelAttribute = locations[0];
+    gl.bindAttribLocation(panelProgram, panelAttribute, "corner");
+    gl.linkProgram(panelProgram);
+    if(!gl.getProgramParameter(panelProgram, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(panelProgram));
+    const panelRectangle = gl.getUniformLocation(panelProgram, "rectangle");
+    const panelViewport = gl.getUniformLocation(panelProgram, "viewport");
+    const panelDepth = gl.getUniformLocation(panelProgram, "clipDepth");
+    const panelOpacity = gl.getUniformLocation(panelProgram, "opacity");
+    const panelTexture = gl.getUniformLocation(panelProgram, "panelTexture");
+    const panelBuffer = gl.createBuffer(), panelTextures = new Map();
+    gl.bindBuffer(gl.ARRAY_BUFFER, panelBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    function drawPanel(panel, x, y, depth, opacity, width, height) {
+      let texture = panelTextures.get(panel);
+      if(!texture) {
+        texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, panel);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        panelTextures.set(panel, texture);
+      }
+      gl.useProgram(panelProgram);
+      gl.bindBuffer(gl.ARRAY_BUFFER, panelBuffer);
+      gl.vertexAttribPointer(panelAttribute, 2, gl.FLOAT, false, 0, 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.uniform1i(panelTexture, 0);
+      gl.uniform4f(panelRectangle, x, y, panel.width, panel.height);
+      gl.uniform2f(panelViewport, width, height);
+      gl.uniform1f(panelDepth, (-projection[10] * depth + projection[14]) / depth);
+      gl.uniform1f(panelOpacity, opacity);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+
     const camera = createCameraControls(canvas, world, view);
-    const drawPlanetReadouts = createPlanetReadouts(canvas, world, nodes);
+    const drawPlanetReadouts = createPlanetReadouts(canvas, world, nodes, drawPanel);
     let fieldOfView, aspect, nearPlane, solidDepthMax;
     let elapsed = 0, simulationSeconds = 0, dischargeSeconds = 0;
     gl.clearColor(0, 0, 0, 1);
@@ -2239,6 +2271,13 @@ const solarSystem = (() => {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
+      drawPlanetReadouts(view, projection, near, width, height, focus, closeUp, heightOpacity, visibleFleets, true);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.useProgram(program);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
       for(const location of visibleFleets)
         if(location.SolidsInRange)
           for(const id of location.PlayerList.Alpha) if(!portalDiscs.has(id)) drawNode(id, location);
@@ -2263,7 +2302,7 @@ const solarSystem = (() => {
       }
       gl.depthMask(true);
       gl.disable(gl.BLEND);
-      drawPlanetReadouts(view, projection, near, width, height, focus, closeUp, heightOpacity, visibleFleets);
+      drawPlanetReadouts(view, projection, near, width, height, focus, closeUp, heightOpacity, visibleFleets, false);
       requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);

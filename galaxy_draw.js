@@ -29,10 +29,8 @@ const galaxyDraw = (() => {
             * (view[0] * partPoint[0] + view[4] * partPoint[1] + view[8] * partPoint[2] + view[12]) / partDepth);
           const partY = height * (.5 - .5 * projection[5]
             * (view[1] * partPoint[0] + view[5] * partPoint[1] + view[9] * partPoint[2] + view[13]) / partDepth);
-          const armX = partX - screenX, armY = partY - screenY, armLength = Math.hypot(armX, armY);
           const angle = index * 2 * Math.PI / ship.Parts.length;
-          const radialX = armLength > 1 ? armX / armLength : Math.cos(angle);
-          const radialY = armLength > 1 ? armY / armLength : Math.sin(angle);
+          const radialX = Math.cos(angle), radialY = Math.sin(angle);
           const left = radialX < 0;
           const labelKeys = [`load:${part.Effect.Name}`, `weapon:${part.WeaponName}`];
           const labels = labelKeys.map((key, labelIndex) => {
@@ -45,7 +43,7 @@ const galaxyDraw = (() => {
           });
           const gaugeWidth = screenSpan / 5, guiScale = gaugeWidth / 96;
           const moduleSize = 48 * guiScale, barHeight = 16 * guiScale, barGap = 2 * guiScale;
-          const clusterRadius = Math.max(screenSpan * .72, armLength + moduleSize * 1.25);
+          const clusterRadius = screenSpan + moduleSize * 1.25;
           const moduleX = screenX + radialX * clusterRadius;
           const centerY = screenY + radialY * clusterRadius;
           const direction = left ? -1 : 1;
