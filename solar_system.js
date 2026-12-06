@@ -1985,6 +1985,7 @@ const solarSystem = (() => {
         world.UpdateCelestial(simulationSeconds);
         engine.Integrator.Integrate(simulationDelta / 60);
         galaxyShip.updateFleet(engine, world.Fleet, simulationSeconds, simulationDelta, realSeconds);
+        galaxyShip.alignPlayerGrips(engine, world.Fleet);
         engine.UpdateTransforms();
       }
       activeShotLights.length = 0;

@@ -515,7 +515,8 @@ const galaxyShip = (() => {
         const count = Math.ceil(def.ShotLifetime / interval) * def.ParticleCount;
         const position = n3.create(), grips = native?.Grips[i];
         return {Entity: module, Orbit: orbit, Position: position, Definition: def, Effect: effect,
-          Grips: grips, HitCenters: grips ? [position, ...grips.map(() => n3.create())] : [position],
+          Grips: grips, LaunchDirection: native ? n3.create() : null,
+          HitCenters: grips ? [position, ...grips.map(() => n3.create())] : [position],
           Node: engine.GetRenderNode(module), Nodes: native ? native.PartNodes[i]
             : [engine.GetRenderNode(module), engine.GetRenderNode(engine.Entities.GetChildren(module)[0])],
           Health: {Value: def.MaxHealth, Limit: def.MaxHealth}, Interval: interval, Delay: interval * i / mounts.length,
@@ -803,9 +804,12 @@ const galaxyShip = (() => {
       shot.ModuleRoll = noise1DBase32(seed + i + 1) / 2 ** 32;
       const x = Math.random() * turn, y = Math.random() * turn;
       const random = [Math.sin(x) * Math.sin(y), Math.cos(x), Math.sin(x) * Math.cos(y)];
-      if(part.Grips) n3.copy(aim, shot.Direction);
       n3.scale(shot.Direction, shot.Direction, def.Stability);
       n3.scaleAndAdd(shot.Direction, shot.Direction, random, 1 - def.Stability);
+    }
+    if(part.Grips) {
+      const volleyAxis = targetPosition ? n3.subtract(aim, targetPosition, part.Position) : ship.Heading;
+      n3.normalize(part.LaunchDirection, def.ParticleCount === 1 ? part.Shots[first].Direction : volleyAxis);
     }
     ++part.Sequence;
     part.Delay = 0;
@@ -823,7 +827,7 @@ const galaxyShip = (() => {
       return position;
     }
     const positions = chase.Ships.map((_, index) => positionAt(index, flightSeconds));
-    const escapeHeading = n3.normalize(n3.create(), n3.subtract(n3.create(), positions[0], positionAt(0, flightSeconds + .015)));
+    const escapeHeading = n3.normalize(n3.create(), n3.subtract(n3.create(), positionAt(0, flightSeconds + .015), positions[0]));
     const rotation = quat.create();
     for(let index = 0; index < chase.Ships.length; ++index) {
       const entity = chase.Ships[index];
@@ -917,7 +921,9 @@ const galaxyShip = (() => {
     for(const chase of fleet.Chases) for(const player of chase.Players) {
       for(const part of player.Parts) {
         if(!part.Health.Value) continue;
-        ssiegeShip.alignGrips(engine, part.Grips, player.Heading);
+        const forwardVolley = part.Definition.ParticleCount > 1 && part.Definition.Weapon !== weaponType.Cannon;
+        const direction = forwardVolley || !part.Sequence ? player.Heading : part.LaunchDirection;
+        ssiegeShip.alignGrips(engine, part.Grips, direction);
       }
     }
   }
