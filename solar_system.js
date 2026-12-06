@@ -861,11 +861,44 @@ const solarSystem = (() => {
           const clearance = body.radius - planet.radius;
           return (bx - along * rayX) ** 2 + (by - along * rayY) ** 2 + (bz - along * rayZ) ** 2 < clearance ** 2;
         });
-        projected.push({planet, screenX, screenY, radius, distance, hidden});
+        projected.push({planet, screenX, screenY, radius, depth, distance, hidden});
       }
 
-      function draw(panel, x, y) {
+      const fleetOccluders = fleetLocations.flatMap(location => {
+        if(!location.SolidsInRange || location.Chase < 0) return [];
+        return world.Fleet.Chases[location.Chase].Combatants.flatMap(ship => {
+          if(ship.Health <= 0) return [];
+          const point = n3.transformMat4(n3.create(), ship.Position, location.Model);
+          const depth = -(view[2] * point[0] + view[6] * point[1] + view[10] * point[2] + view[14]);
+          const physicalRadius = Math.max(location.ShipSpan / 2, (ship.HitRadius ?? 0) * location.Scale);
+          if(depth <= Math.max(near, physicalRadius) || depth >= farPlane) return [];
+          const screenX = width * (.5 + .5 * projection[0]
+            * (view[0] * point[0] + view[4] * point[1] + view[8] * point[2] + view[12]) / depth);
+          const screenY = height * (.5 - .5 * projection[5]
+            * (view[1] * point[0] + view[5] * point[1] + view[9] * point[2] + view[13]) / depth);
+          const radius = height * .5 * projection[5] * physicalRadius
+            / Math.sqrt(depth * depth - physicalRadius * physicalRadius);
+          return [{screenX, screenY, radius, depth: depth - physicalRadius}];
+        });
+      });
+      const occluders = [...projected.map(entry => ({screenX: entry.screenX, screenY: entry.screenY,
+        radius: entry.radius, depth: entry.depth - entry.planet.radius, node: entry.planet.node})), ...fleetOccluders];
+      function draw(panel, x, y, depth = -Infinity, node = EID_INVALID) {
+        const blockers = occluders.filter(blocker => blocker.node !== node && blocker.depth < depth
+          && blocker.screenX + blocker.radius > x && blocker.screenX - blocker.radius < x + panel.width
+          && blocker.screenY + blocker.radius > y && blocker.screenY - blocker.radius < y + panel.height);
+        context.save();
+        if(blockers.length) {
+          context.beginPath();
+          context.rect(x, y, panel.width, panel.height);
+          blockers.forEach(blocker => {
+            context.moveTo(blocker.screenX + blocker.radius, blocker.screenY);
+            context.arc(blocker.screenX, blocker.screenY, blocker.radius, 0, 2 * Math.PI);
+          });
+          context.clip("evenodd");
+        }
         context.drawImage(panel, Math.round(x), Math.round(y));
+        context.restore();
       }
       let hovered = null;
       for(const entry of projected) {
@@ -876,7 +909,7 @@ const solarSystem = (() => {
       }
       projected.sort((a, b) => a.radius - b.radius);
       const factBounds = [];
-      for(const {planet, screenX, screenY, radius, distance} of projected) {
+      for(const {planet, screenX, screenY, radius, depth, distance} of projected) {
         const isHovered = planet === hovered?.planet;
         if(planet.node !== target && !isHovered) continue;
         // Fade both columns between 15 and 30 planet radii from the center.
@@ -888,13 +921,13 @@ const solarSystem = (() => {
         for(const panel of [planet.left, planet.right]) {
           const x = Math.round(panel === planet.left ? screenX - gap - panel.width : screenX + gap);
           const y = Math.round(screenY - panel.height / 2);
-          draw(panel, x, y);
+          draw(panel, x, y, depth - planet.radius, planet.node);
           factBounds.push({left: x, top: y, right: x + panel.width, bottom: y + panel.height});
         }
       }
 
       const horizontalHalfFov = Math.atan(1 / projection[0]);
-      for(const {planet, screenX, screenY, radius, hidden} of projected) {
+      for(const {planet, screenX, screenY, radius, depth, hidden} of projected) {
         const yaw = Math.atan(Math.abs(2 * screenX / width - 1) / projection[0]);
         const selected = planet.node === target;
         const sideOpacity = .1 + .9 * (1 - yaw / horizontalHalfFov) ** 2;
@@ -926,10 +959,10 @@ const solarSystem = (() => {
             }
           }
         }
-        draw(title, x, y);
+        draw(title, x, y, depth - planet.radius, planet.node);
       }
       context.globalAlpha = 1;
-      galaxyDraw.drawCombatReadouts(context, font, nameFont, factFont, makePanel, scorePanels, gaugePanels, scoreTint, scorePixels,
+      galaxyDraw.drawCombatReadouts(context, canvas, font, nameFont, factFont, makePanel, scorePanels, gaugePanels, scoreTint, scorePixels,
         view, projection, near, width, height, fleetLocations, world.Fleet);
     };
   }

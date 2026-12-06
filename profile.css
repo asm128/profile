@@ -239,7 +239,7 @@ footer { padding: 16px 0 24px; color: var(--muted); }
 
 .solar-camera-controls {
   position: fixed;
-  right: max(.75rem, env(safe-area-inset-right));
+  left: max(.75rem, env(safe-area-inset-left));
   bottom: max(.75rem, env(safe-area-inset-bottom));
   z-index: 2;
   padding: .38rem .55rem;
@@ -247,6 +247,7 @@ footer { padding: 16px 0 24px; color: var(--muted); }
   border: 1px solid rgba(97, 208, 149, .35);
   color: var(--text);
   font: 12px/1.4 Consolas, monospace;
+  text-align: left;
 }
 
 .solar-camera-controls select {

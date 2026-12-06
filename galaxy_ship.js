@@ -449,7 +449,7 @@ const galaxyShip = (() => {
     const graphics = engine.Scene.Graphics, nodes = engine.Scene.RenderNodes.RenderNodes;
     const partModels = new Map(engine.Entities.GetChildren(template).map((orbit, i) => {
       const entity = engine.Entities.GetChildren(orbit)[0];
-      return [modules[i][1], {...nodes[engine.GetRenderNode(entity)]}];
+      return [modules[i][1], {Entity: entity, ...nodes[engine.GetRenderNode(entity)]}];
     }));
     const skins = new Map();
     const ships = [createPlayer(), template];
@@ -502,25 +502,38 @@ const galaxyShip = (() => {
         const def = weaponDefinitions[index], effect = projectileEffects[def.Munition];
         const module = native ? mount : engine.Entities.GetChildren(orbit)[0];
         const node = nodes[engine.GetRenderNode(module)];
-        if(!native) {
-          const model = partModels.get(def.Type);
+        const model = partModels.get(def.Type);
+        const image = (((shipIndex * partTypeCount + def.Type) * weaponTypeCount + def.Weapon) * loadCount + def.Munition) % 256;
+        if(!skins.has(image)) {
+          const skin = graphics.Skins.Clone(model.Skin);
+          graphics.Skins.Elements[skin].Textures[0] = graphics.Surfaces.Create(buildBandTexture(image), "Ship bands " + image);
+          skins.set(image, skin);
+        }
+        let weapon = null, weaponNodes = [];
+        if(native) {
+          weapon = engine.Clone(model.Entity, false, false, false);
+          engine.SetPosition(weapon, [0, 0, 0]);
+          engine.SetParent(weapon, native.Grips[i][0]);
+          scaleModule(engine, weapon, Math.min(ssiegeShip.gripMin, ssiegeShip.gripHeight / 2));
+          weaponNodes = [weapon, ...engine.Entities.GetChildren(weapon)].map(entity => {
+            engine.Integrator.Flags[engine.GetRigidBody(entity)].TimeScale = 60;
+            const weaponNode = engine.GetRenderNode(entity);
+            nativeNodes.add(weaponNode);
+            return weaponNode;
+          });
+          nodes[engine.GetRenderNode(weapon)].Skin = skins.get(image);
+        } else {
           node.Mesh = model.Mesh;
-          const image = (((shipIndex * partTypeCount + def.Type) * weaponTypeCount + def.Weapon) * loadCount + def.Munition) % 256;
-          if(!skins.has(image)) {
-            const skin = graphics.Skins.Clone(model.Skin);
-            graphics.Skins.Elements[skin].Textures[0] = graphics.Surfaces.Create(buildBandTexture(image), "Ship bands " + image);
-            skins.set(image, skin);
-          }
           node.Skin = skins.get(image);
         }
         const interval = def.MaxDelay * (player ? 1 : 1 + 2 * i);
         const name = def.Munition === load.Cannonball ? (player ? "Player" : "Enemy") + " cannonball" : effect.Name;
         const count = Math.ceil(def.ShotLifetime / interval) * def.ParticleCount;
         const position = n3.create(), grips = native?.Grips[i];
-        return {Entity: module, Orbit: orbit, Position: position, Definition: def, Effect: effect, WeaponName: weaponNames[def.Weapon],
+        return {Entity: module, WeaponEntity: weapon, Orbit: orbit, Position: position, Definition: def, Effect: effect, WeaponName: weaponNames[def.Weapon],
           Grips: grips, LaunchDirection: native ? n3.create() : null,
           HitCenters: grips ? [position, ...grips.map(() => n3.create())] : [position],
-          Node: engine.GetRenderNode(module), Nodes: native ? native.PartNodes[i]
+          Node: engine.GetRenderNode(module), Nodes: native ? [...native.PartNodes[i], ...weaponNodes]
             : [engine.GetRenderNode(module), engine.GetRenderNode(engine.Entities.GetChildren(module)[0])],
           Health: {Value: def.MaxHealth, Limit: def.MaxHealth}, Interval: interval, Delay: interval * i / mounts.length,
           Heat: 0, CoolingDown: false, Aiming: false, Thrusting: false, Sequence: 0,
