@@ -815,7 +815,7 @@ const solarSystem = (() => {
       return {node, radius: nodes.BaseTransforms[node].NodeSize[0]};
     });
     const planets = [];
-    const scorePanels = new Map(), scoreTint = document.createElement("canvas"), scorePixels = scoreTint.getContext("2d");
+    const scorePanels = new Map(), gaugePanels = new Map(), scoreTint = document.createElement("canvas"), scorePixels = scoreTint.getContext("2d");
     font.onload = () => {
       for(const [name, body] of world.PlanetFacts) {
         const entities = world.Bodies.get(name);
@@ -929,7 +929,7 @@ const solarSystem = (() => {
         draw(title, x, y);
       }
       context.globalAlpha = 1;
-      galaxyDraw.drawCombatReadouts(context, font, nameFont, makePanel, scorePanels, scoreTint, scorePixels,
+      galaxyDraw.drawCombatReadouts(context, font, nameFont, factFont, makePanel, scorePanels, gaugePanels, scoreTint, scorePixels,
         view, projection, near, width, height, fleetLocations, world.Fleet);
     };
   }

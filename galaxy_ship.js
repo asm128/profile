@@ -317,6 +317,7 @@ const galaxyShip = (() => {
     Coil: 6, Shield: 7, Silo: 8, Tractor: 9};
   const weaponType = {Gun: 0, Cannon: 1, Rocket: 2, Missile: 3, Torpedo: 4, Shotgun: 5,
     Battery: 6, Mothership: 7, Shield: 8};
+  const weaponNames = Object.keys(weaponType);
   const damageType = {Pierce: 0, Impact: 1, Wave: 2, Burn: 4};
   const loadCount = Object.keys(load).length, weaponTypeCount = Object.keys(weaponType).length;
   const partTypeCount = Object.keys(partType).length;
@@ -516,7 +517,7 @@ const galaxyShip = (() => {
         const name = def.Munition === load.Cannonball ? (player ? "Player" : "Enemy") + " cannonball" : effect.Name;
         const count = Math.ceil(def.ShotLifetime / interval) * def.ParticleCount;
         const position = n3.create(), grips = native?.Grips[i];
-        return {Entity: module, Orbit: orbit, Position: position, Definition: def, Effect: effect,
+        return {Entity: module, Orbit: orbit, Position: position, Definition: def, Effect: effect, WeaponName: weaponNames[def.Weapon],
           Grips: grips, LaunchDirection: native ? n3.create() : null,
           HitCenters: grips ? [position, ...grips.map(() => n3.create())] : [position],
           Node: engine.GetRenderNode(module), Nodes: native ? native.PartNodes[i]
@@ -784,8 +785,6 @@ const galaxyShip = (() => {
     let targetPosition;
     if(part.Grips && !part.Aiming) {
       if(ship.Parts.filter(candidate => candidate.Aiming).length >= ship.Parts.length / 2) return;
-      const thrusting = ship.Parts.filter(candidate => candidate !== part && candidate.Thrusting);
-      if(thrusting.length < 2) return;
     }
     if(part.Grips || def.Weapon === weaponType.Cannon) {
       const eligible = [];
