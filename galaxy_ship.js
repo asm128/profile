@@ -796,9 +796,6 @@ const galaxyShip = (() => {
     const aim = n3.create(), bore = part.Grips ? n3.create() : null;
     const aimThreshold = Math.min(.999, Math.max(Math.sqrt(3) * .5, def.Stability));
     let targetPosition;
-    if(part.Grips && !part.Aiming) {
-      if(ship.Parts.filter(candidate => candidate.Aiming).length >= ship.Parts.length / 2) return;
-    }
     if(part.Grips || def.Weapon === weaponType.Cannon) {
       const eligible = [];
       const delta = n3.create(), rangeSquared = (def.Speed * shipScale * def.ShotLifetime) ** 2;
