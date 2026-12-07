@@ -7,7 +7,7 @@
 			this.VertexBuffer = []; this.IndexBuffer = []; this.InputLayout = []; this.VertexShader = []; this.PixelShader = []; this.ConstantBuffer = []; this.SamplerStates = []; this.ShaderResourceView = [];
 			this.BlendState = []; this.RasterizerState = []; this.DepthStencilState = []; this.BoundShaderResourceCount = 0;
 			this.ConstantBufferScene = new llc.SEngineSceneConstants(); this.TotalSecondsElapsed = 0;
-			this.LinkedPrograms = []; this.DepthClamp = null; this.RenderCache = new llc.SEngineRenderCache(); this.LightBuffer = null; this.LightHeight = 0; this.LightData = new Float32Array(24); this.FragmentClip = false; this.FragmentVertexBuffer = [];
+			this.LinkedPrograms = []; this.DepthClamp = null; this.RenderCache = new llc.SEngineRenderCache(); this.LightBuffer = null; this.LightHeight = 0; this.LightData = new Float32Array(24); this.FragmentClip = false; this.FragmentVertexBuffer = []; this.CannonballMode = 0;
 		}
 		Initialize(deviceResources) {
 			this.DeviceResources = deviceResources;
@@ -29,10 +29,13 @@
 				for (const texture of this.ShaderResourceView) device.deleteTexture(texture);
 				for (const program of this.LinkedPrograms) if (program) device.deleteProgram(program);
 				if (this.LightBuffer) device.deleteTexture(this.LightBuffer);
+				if (this.CannonballProducts) device.deleteTexture(this.CannonballProducts); if (this.CannonballTarget) device.deleteTexture(this.CannonballTarget);
 			}
 			this.VertexBuffer.length = 0; this.IndexBuffer.length = 0; this.InputLayout.length = 0; this.VertexShader.length = 0; this.PixelShader.length = 0; this.ConstantBuffer.length = 0; this.SamplerStates.length = 0; this.ShaderResourceView.length = 0;
 			this.BlendState.length = 0; this.RasterizerState.length = 0; this.DepthStencilState.length = 0; this.LinkedPrograms.length = 0; this.BoundShaderResourceCount = 0;
 			this.LightBuffer = null; this.LightHeight = 0; this.FragmentVertexBuffer.length = 0; this.FragmentClip = false;
+			this.CannonballProducts = this.CannonballTarget = null; this.CannonballWidth = this.CannonballHeight = 0; this.CannonballProductData = null;
+			this.CannonballBoundsData = this.CannonballBounds = null; this.CannonballCopiedPixels = 0;
 		}
 		CreateDeviceResources(device) {
 			this.ReleaseDeviceResources();
@@ -126,11 +129,12 @@
 				if (sceneBlock !== device.INVALID_INDEX) device.uniformBlockBinding(program, sceneBlock, 1);
 				device.useProgram(program);
 				device.uniform1i(device.getUniformLocation(program, "texDiffuse"), 0); device.uniform1i(device.getUniformLocation(program, "texAuxiliary"), 1);
-				program.EngineLights = device.getUniformLocation(program,"EngineLights"); program.EngineLightCount = device.getUniformLocation(program,"EngineLightCount"); program.FragmentClip = device.getUniformLocation(program,"FragmentClip"); device.uniform1i(program.EngineLights,2);
+				program.EngineLights = device.getUniformLocation(program,"EngineLights"); program.EngineLightCount = device.getUniformLocation(program,"EngineLightCount"); program.FragmentClip = device.getUniformLocation(program,"FragmentClip"); program.CannonballMode = device.getUniformLocation(program,"CannonballMode"); program.CannonballProducts = device.getUniformLocation(program,"CannonballProducts"); device.uniform1i(program.EngineLights,2); device.uniform1i(program.CannonballProducts,3);
 				this.LinkedPrograms[programIndex] = program;
 			}
 			else device.useProgram(program);
 			device.uniform1i(program.FragmentClip,this.FragmentClip ? 1 : 0);
+			device.uniform1i(program.CannonballMode,this.CannonballMode);
 			device.bindBufferBase(device.UNIFORM_BUFFER, 0, this.ConstantBuffer[0]); device.bindBufferBase(device.UNIFORM_BUFFER, 1, this.ConstantBuffer[1]);
 			const resourceCount = llc.max(iTextures.length, this.BoundShaderResourceCount);
 			for (let iTexture = 0; iTexture < resourceCount; ++iTexture) {
