@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>LLC source translation test</title>
+</head>
+<body>
+	<pre id="result">running</pre>
+	<script src="llc_eval.js"></script>
+	<script src="llc_math.js"></script>
+	<script src="llc_axis.js"></script>
+	<script>
+		(function () {
+			"use strict";
+			const checks = [];
+			const check = function check(name, condition, actual) {
+				checks.push({name: name, pass: Boolean(condition), actual: actual});
+			};
+
+			check("min", llc.min(7, -2) === -2, llc.min(7, -2));
+			check("max", llc.max(7, -2) === 7, llc.max(7, -2));
+			check("clamped-low", llc.clamped(-3, 0, 2) === 0, llc.clamped(-3, 0, 2));
+			check("clamped-high", llc.clamped(8, 0, 2) === 2, llc.clamped(8, 0, 2));
+			check("in-range-start", llc.in_range(4, 4, 9) === true, llc.in_range(4, 4, 9));
+			check("in-range-stop-exclusive", llc.in_range(9, 4, 9) === false, llc.in_range(9, 4, 9));
+			check("round-up-u32", llc.round_up(17, 8) === 3, llc.round_up(17, 8));
+			check("round-up-u64", llc.round_up(17n, 8n) === 3n, String(llc.round_up(17n, 8n)));
+
+			const floatBits = new Uint32Array([0x7fc00001, 0x3f800000]);
+			const equalFloatBits = new Float32Array(floatBits.buffer.slice(0));
+			const otherFloatBits = new Float32Array(floatBits.buffer.slice(0));
+			check("equal-float-memcmp", llc.equal(equalFloatBits, otherFloatBits, 2) === true, llc.equal(equalFloatBits, otherFloatBits, 2));
+			new Uint32Array(otherFloatBits.buffer)[0] = 0x7fc00002;
+			check("unequal-float-memcmp", llc.equal(equalFloatBits, otherFloatBits, 2) === false, llc.equal(equalFloatBits, otherFloatBits, 2));
+
+			check("powui-zero", llc.powui(77, 0) === 1n, String(llc.powui(77, 0)));
+			check("powui-u64-wrap", llc.powui(0xffffffff, 2) === 0xfffffffe00000001n, llc.powui(0xffffffff, 2).toString(16));
+			check("sqrt-safe-zero", llc.sqrt_safe(0) === 0, llc.sqrt_safe(0));
+			check("sqrt-safe", llc.sqrt_safe(81) === 9, llc.sqrt_safe(81));
+			check("interpolate-linear", llc.interpolate_linear(10, 30, 0.25) === 15, llc.interpolate_linear(10, 30, 0.25));
+			check("interpolate-linear-f32", llc.interpolate_linear(0.1, 0.2, 0.3, Math.fround) === Math.fround(0.13), llc.interpolate_linear(0.1, 0.2, 0.3, Math.fround));
+			const sinCos = llc.getSinCos(llc.math_pi_2);
+			check("sincos-sin", sinCos.Sin === 1, sinCos.Sin);
+			check("sincos-cos", Math.abs(sinCos.Cos) < 1e-15, sinCos.Cos);
+			check("determinant", llc.determinant(4, 7, 2, 6) === 10, llc.determinant(4, 7, 2, 6));
+
+			check("axis-bits", llc.AXIS.Z_POSITIVE === 0x20, llc.AXIS.Z_POSITIVE);
+			check("direction-alias", llc.DIRECTION.FRONT === llc.AXIS.X_POSITIVE, llc.DIRECTION.FRONT);
+			check("align-center", llc.ALIGN.CENTER === 0x0f, llc.ALIGN.CENTER);
+			check("align-depth-center", llc.ALIGN.DCENTER === 0x30, llc.ALIGN.DCENTER);
+
+			const failures = checks.filter(function (entry) { return !entry.pass; });
+			const result = {pass: failures.length === 0, count: checks.length, failures: failures};
+			document.body.dataset.pass = result.pass ? "true" : "false";
+			document.getElementById("result").textContent = JSON.stringify(result, null, 2);
+		})();
+	</script>
+</body>
+</html>
