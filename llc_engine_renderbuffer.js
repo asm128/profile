@@ -5,10 +5,10 @@
 	llc.ELEMENT_FREQUENCY = Object.freeze({Element: 0, Instance: 1, Bitfield: 2, BitfieldSizeMask: 12});
 
 	llc.SRenderBufferDescription = class SRenderBufferDescription {
-		constructor() { this.Format = new llc.SDataTypeID(); this.Usage = llc.BUFFER_USAGE.Position; this.PitchStride = 0; this.PitchRow = 0; this.Frequency = 0; }
+		constructor(other) { this.Format = other ? new llc.SDataTypeID(other.Format.operatorDATA_TYPE()) : new llc.SDataTypeID(); this.Usage = other ? other.Usage : llc.BUFFER_USAGE.Position; this.PitchStride = other ? other.PitchStride : 0; this.PitchRow = other ? other.PitchRow : 0; this.Frequency = other ? other.Frequency : 0; }
 	};
 	llc.SRenderBuffer = class SRenderBuffer {
-		constructor() { this.Desc = new llc.SRenderBufferDescription(); this.Data = []; }
+		constructor(other) { this.Desc = new llc.SRenderBufferDescription(other ? other.Desc : undefined); this.Data = other ? other.Data.slice() : []; }
 	};
 	llc.createBuffers = function createBuffers(vertexCount, pIndicesVertex, pVertices, pNormals, pUV) {
 		pVertices.Desc.Format = new llc.SDataTypeID(llc.DATA_TYPE_FLOAT32_3);
@@ -21,5 +21,5 @@
 		pIndicesVertex.Desc.Format = new llc.SDataTypeID(vertexCount > 0xffff ? llc.DATA_TYPE_UINT32 : vertexCount > 0xff ? llc.DATA_TYPE_UINT16 : llc.DATA_TYPE_UINT8);
 		return 0;
 	};
-	llc.SRenderBufferManager = class SRenderBufferManager extends llc.llc_linear_map_pobj {};
+	llc.SRenderBufferManager = class SRenderBufferManager extends llc.llc_linear_map_pobj { constructor() { super(llc.SRenderBuffer); } };
 })(globalThis.llc || (globalThis.llc = {}));

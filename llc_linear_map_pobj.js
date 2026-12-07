@@ -2,7 +2,7 @@
 	"use strict";
 
 	llc.llc_linear_map_pobj = class llc_linear_map_pobj {
-		constructor() { this.Elements = []; this.Names = []; }
+		constructor(elementType) { this.ElementType = elementType; this.Elements = []; this.Names = []; }
 		operatorIndex(indexOrKey) { return this.Elements[typeof indexOrKey === "number" ? indexOrKey : this.Names.indexOf(indexOrKey)]; }
 		get size() { return this.Names.length; }
 		find(key, offset) { return this.Names.indexOf(key, offset === undefined ? 0 : offset); }
@@ -11,7 +11,7 @@
 			this.Elements.push(instance);
 			return this.Names.length - 1;
 		}
-		Create(name) { return this.push_back(null, name); }
+		Create(name) { return this.push_back(this.ElementType ? new this.ElementType() : null, name); }
 		Delete(index) {
 			if (index >= this.size) return -1;
 			const indexLast = this.size - 1;
@@ -25,7 +25,7 @@
 			if (index >= this.size) return -1;
 			const indexNew = this.Create(this.Names[index]);
 			const source = this.Elements[index];
-			if (source) this.Elements[indexNew] = Object.assign(new source.constructor(), source);
+			if (source) this.Elements[indexNew] = new source.constructor(source);
 			return indexNew;
 		}
 	};

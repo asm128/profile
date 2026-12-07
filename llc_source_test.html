@@ -30,6 +30,7 @@
 	<script src="llc_engine_renderbuffer.js"></script>
 	<script src="llc_engine_rendermesh.js"></script>
 	<script src="llc_engine_rendersurface.js"></script>
+	<script src="llc_engine_scene.js"></script>
 	<script src="llc_rigid_body.js"></script>
 	<script src="llc_orbit.js"></script>
 	<script src="llc_engine_orbit.js"></script>
@@ -59,8 +60,9 @@
 			podMap.push_back("second", 22); podMap.push_back("third", 33);
 			check("linear-map-pod-delete-unordered", podMap.Delete("second") === 2 && podMap.Keys[1] === "third" && podMap.Values[1] === 33, podMap.Keys);
 			check("linear-map-pod-clone", podMap.Clone("clone", 0) === 2 && podMap.operatorIndex("clone") === 11, podMap.Values);
-			const pobjMap = new llc.llc_linear_map_pobj();
-			check("linear-map-pobj-push", pobjMap.push_back({value: 7}, "item") === 0 && pobjMap.operatorIndex("item").value === 7, pobjMap.Elements);
+			class PObjFixture { constructor(other) { this.value = other ? other.value : 0; } }
+			const pobjMap = new llc.llc_linear_map_pobj(PObjFixture);
+			check("linear-map-pobj-push", pobjMap.push_back(new PObjFixture({value: 7}), "item") === 0 && pobjMap.operatorIndex("item").value === 7, pobjMap.Elements);
 			check("linear-map-pobj-clone", pobjMap.Clone(0) === 1 && pobjMap.Elements[1] !== pobjMap.Elements[0] && pobjMap.Elements[1].value === 7, pobjMap.Elements);
 			check("color-type-rgba", llc.COLOR_TYPE.RGBA === 6 && llc.COLOR_TYPE.FILE === 255, llc.COLOR_TYPE);
 			const geometryBuffers = new llc.SGeometryBuffers();
@@ -83,6 +85,38 @@
 			check("render-mesh-source-uninitialized-description", geometryMesh.Desc.Type === undefined && geometryMesh.Desc.Mode === undefined && geometryMesh.Desc.NormalMode === undefined && geometryMesh.GeometryBuffers.length === 0, geometryMesh);
 			const surface = new llc.SSurface();
 			check("render-surface-defaults", surface.Desc.ColorType === llc.COLOR_TYPE.GRAYSCALE && surface.Desc.Dimensions.operatorEquals(new llc.n2(0, 0, llc.u1_t)), surface.Desc);
+			const scene = new llc.SEngineScene();
+			const meshID = scene.Graphics.Meshes.Create("mesh");
+			const solidSkinID = scene.Graphics.Skins.Create("solid");
+			const alphaSkinID = scene.Graphics.Skins.Create("alpha");
+			scene.Graphics.Skins.Elements[solidSkinID].Material.Color.Diffuse.a = 1;
+			scene.Graphics.Skins.Elements[alphaSkinID].Material.Color.Diffuse.a = 0.5;
+			const nodeFar = scene.RenderNodes.Create();
+			scene.RenderNodes.RenderNodes[nodeFar].Mesh = meshID; scene.RenderNodes.RenderNodes[nodeFar].Skin = solidSkinID;
+			scene.RenderNodes.Transforms[nodeFar].Model.SetTranslation(new llc.n3(9, 0, 0, llc.f2_t), false);
+			const nodeNear = scene.RenderNodes.Create();
+			scene.RenderNodes.RenderNodes[nodeNear].Mesh = meshID; scene.RenderNodes.RenderNodes[nodeNear].Skin = solidSkinID;
+			scene.RenderNodes.Transforms[nodeNear].Model.SetTranslation(new llc.n3(3, 0, 0, llc.f2_t), false);
+			const nodeAlpha = scene.RenderNodes.Create();
+			scene.RenderNodes.RenderNodes[nodeAlpha].Mesh = meshID; scene.RenderNodes.RenderNodes[nodeAlpha].Skin = alphaSkinID;
+			scene.RenderNodes.Transforms[nodeAlpha].Model.SetTranslation(new llc.n3(6, 0, 0, llc.f2_t), false);
+			const renderList = new llc.SRenderNodeList();
+			check("engine-scene-build-render-list", scene.BuildRenderList(new llc.n3(0, 0, 0, llc.f2_t), new llc.n3(1, 0, 0, llc.f2_t), renderList) === 0, renderList);
+			check("engine-scene-solid-near-to-far", renderList.Solid.length === 2 && renderList.Solid[0] === nodeNear && renderList.Solid[1] === nodeFar, renderList.Solid);
+			check("engine-scene-alpha-list", renderList.Alpha.length === 1 && renderList.Alpha[0] === nodeAlpha, renderList.Alpha);
+			const surfaceID = scene.Graphics.Surfaces.Create("surface");
+			scene.Graphics.Surfaces.Elements[surfaceID].Data.push(17, 23);
+			scene.Graphics.Skins.Elements[solidSkinID].Textures.push(surfaceID);
+			const shader = function shader() { return 0; };
+			const shaderID = scene.Graphics.Shaders.push_back(shader, "shader");
+			scene.RenderNodes.RenderNodes[nodeFar].Shader = shaderID;
+			const cloneNodeID = scene.Clone(nodeFar, true, true, true);
+			const cloneSkinID = scene.RenderNodes.RenderNodes[cloneNodeID].Skin;
+			const cloneSurfaceID = scene.Graphics.Skins.Elements[cloneSkinID].Textures[0];
+			check("engine-scene-clone-node", cloneNodeID === 3 && scene.RenderNodes.RenderNodes[cloneNodeID] !== scene.RenderNodes.RenderNodes[nodeFar] && scene.RenderNodes.RenderNodes[cloneNodeID].Mesh === meshID, scene.RenderNodes.RenderNodes[cloneNodeID]);
+			check("engine-scene-clone-shader", scene.RenderNodes.RenderNodes[cloneNodeID].Shader !== shaderID && scene.Graphics.Shaders.Elements[scene.RenderNodes.RenderNodes[cloneNodeID].Shader] === shader, scene.RenderNodes.RenderNodes[cloneNodeID].Shader);
+			check("engine-scene-clone-skin", cloneSkinID !== solidSkinID && scene.Graphics.Skins.Elements[cloneSkinID] !== scene.Graphics.Skins.Elements[solidSkinID], cloneSkinID);
+			check("engine-scene-clone-surface", cloneSurfaceID !== surfaceID && scene.Graphics.Surfaces.Elements[cloneSurfaceID] !== scene.Graphics.Surfaces.Elements[surfaceID] && scene.Graphics.Surfaces.Elements[cloneSurfaceID].Data[1] === 23, cloneSurfaceID);
 			check("round-up-u32", llc.round_up(17, 8) === 3, llc.round_up(17, 8));
 			check("round-up-u64", llc.round_up(17n, 8n) === 3n, String(llc.round_up(17n, 8n)));
 			check("u0-cast", llc.u0_t(511) === 255, llc.u0_t(511));
