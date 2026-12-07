@@ -1,0 +1,27 @@
+(function(llc){"use strict";
+// llc_event_input.h: preserve each native POD payload width.
+llc.EVENT_TEXT=Object.freeze({Char:0,Position:1,Cursor:2});
+llc.EVENT_KEYBOARD=Object.freeze({Up:0,Down:1,SysUp:2,SysDown:3});
+llc.EVENT_MOUSE=Object.freeze({Position:0,Up:1,Down:2,DoubleClick:3,Wheel:4});
+llc.EVENT_TOUCH=Object.freeze({Begin:0,End:1,Update:2,Ownership:3});
+llc.EVENT_JOYPAD=Object.freeze({Move:0,Button_up:1,Button_down:2,ZMove:3});
+["EVENT_TEXT","EVENT_KEYBOARD","EVENT_MOUSE","EVENT_TOUCH","EVENT_JOYPAD"].forEach(type=>Object.entries(llc[type]).forEach(([name,value])=>{llc[type+"_"+name]=value;}));
+llc.eventEnqueueTextChar=(queue,character)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Text,llc.EVENT_TEXT_Char,new Uint32Array([character]));
+llc.eventEnqueueKeyboardUp=(queue,key)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Keyboard,llc.EVENT_KEYBOARD_Up,new Uint8Array([key]));
+llc.eventEnqueueKeyboardDown=(queue,key)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Keyboard,llc.EVENT_KEYBOARD_Down,new Uint8Array([key]));
+llc.eventEnqueueKeyboardSysUp=(queue,key)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Keyboard,llc.EVENT_KEYBOARD_SysUp,new Uint8Array([key]));
+llc.eventEnqueueKeyboardSysDown=(queue,key)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Keyboard,llc.EVENT_KEYBOARD_SysDown,new Uint8Array([key]));
+llc.eventEnqueueMousePosition=(queue,point)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Mouse,llc.EVENT_MOUSE_Position,new Int16Array([point.x,point.y]));
+llc.eventEnqueueMouseUp=(queue,button)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Mouse,llc.EVENT_MOUSE_Up,new Uint8Array([button]));
+llc.eventEnqueueMouseDown=(queue,button)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Mouse,llc.EVENT_MOUSE_Down,new Uint8Array([button]));
+llc.eventEnqueueMouseDoubleClick=(queue,button)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Mouse,llc.EVENT_MOUSE_DoubleClick,new Uint8Array([button]));
+llc.eventEnqueueMouseWheel=(queue,delta)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Mouse,llc.EVENT_MOUSE_Wheel,new Int16Array([delta]));
+llc.eventEnqueueTouchBegin=(queue,point)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Touch,llc.EVENT_TOUCH_Begin,new Uint16Array([point.x,point.y]));
+llc.eventEnqueueTouchEnd=(queue,point)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Touch,llc.EVENT_TOUCH_End,new Uint16Array([point.x,point.y]));
+llc.eventEnqueueTouchUpdate=(queue,point)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Touch,llc.EVENT_TOUCH_Update,new Uint16Array([point.x,point.y]));
+llc.eventEnqueueTouchOwnership=(queue,point)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Touch,llc.EVENT_TOUCH_Ownership,new Uint16Array([point.x,point.y]));
+llc.eventEnqueueJoyPadMove=(queue,point)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Joypad,llc.EVENT_JOYPAD_Move,new Int16Array([point.x,point.y]));
+llc.eventEnqueueJoyPadZMove=(queue,value)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Joypad,llc.EVENT_JOYPAD_ZMove,new Uint16Array([value]));
+llc.eventEnqueueJoyPadUp=(queue,button)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Joypad,llc.EVENT_JOYPAD_Button_up,new Uint8Array([button]));
+llc.eventEnqueueJoyPadDown=(queue,button)=>llc.eventEnqueueChild(queue,llc.EVENT_SYSTEM_Joypad,llc.EVENT_JOYPAD_Button_down,new Uint8Array([button]));
+})(globalThis.llc||(globalThis.llc={}));
