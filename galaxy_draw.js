@@ -53,9 +53,6 @@ const galaxyDraw = (() => {
           const delay = part.Health.Value > 0 ? Math.max(0, Math.min(1, part.Delay / part.Interval)) : 0;
           const heat = part.Health.Value > 0 && part.Definition.Cooldown > 0
             ? Math.max(0, Math.min(1, part.Heat / part.Definition.Cooldown)) : 0;
-          const healthColor = health < .5
-            ? `rgb(255,${Math.round(510 * health)},0)`
-            : `rgb(${Math.round(255 - 127 * (2 * health - 1))},255,${Math.round(128 * (2 * health - 1))})`;
           const delayColor = `rgb(${Math.round(64 + 191 * delay)},${Math.round(64 + 191 * delay)},${Math.round(64 * (1 - delay))})`;
           const heatColor = `rgb(${Math.round(255 * heat)},${Math.round(64 + 18 * heat)},${Math.round(255 * (1 - heat))})`;
           context.save();
@@ -71,30 +68,36 @@ const galaxyDraw = (() => {
             moduleX - moduleSize / 2, centerY - moduleSize / 2, moduleSize, moduleSize);
           context.restore();
           context.lineCap = "round";
-          [[health, healthColor, 22]].forEach(([ratio, color, radius]) => {
-            context.lineWidth = 6 * guiScale;
-            const innerRadius = (radius - 3) * guiScale, outerRadius = (radius + 3) * guiScale;
-            const emptyGradient = context.createRadialGradient(moduleX, centerY, innerRadius, moduleX, centerY, outerRadius);
-            emptyGradient.addColorStop(0, "rgba(20,44,37,0)");
-            emptyGradient.addColorStop(.5, "rgba(20,44,37,.95)");
-            emptyGradient.addColorStop(1, "rgba(20,44,37,0)");
-            context.strokeStyle = emptyGradient;
-            context.beginPath();
-            context.arc(moduleX, centerY, radius * guiScale, 0, 2 * Math.PI);
-            context.stroke();
-            if(ratio <= 0) return;
+          const ringRadius = 18 * guiScale, ringWidth = 12 * guiScale;
+          context.lineWidth = ringWidth;
+          const emptyGradient = context.createRadialGradient(moduleX, centerY, ringRadius - ringWidth / 2,
+            moduleX, centerY, ringRadius + ringWidth / 2);
+          emptyGradient.addColorStop(0, "rgba(51,28,64,0)");
+          emptyGradient.addColorStop(.5, "rgb(51,28,64)");
+          emptyGradient.addColorStop(1, "rgba(51,28,64,0)");
+          context.strokeStyle = emptyGradient;
+          context.beginPath();
+          context.arc(moduleX, centerY, ringRadius, 0, 2 * Math.PI);
+          context.stroke();
+          const currentValue = Math.trunc(health * 32);
+          for(let segment = 0; segment < currentValue; ++segment) {
+            const factor = health < .5 ? Math.min(1, segment / 14) : (health - .5) * 2;
+            const color = health < .5 ? `rgb(255,${Math.round(255 * factor)},0)`
+              : `rgb(${Math.round(255 - 127 * factor)},255,${Math.round(128 * factor)})`;
             const transparent = color.replace("rgb(", "rgba(").replace(")", ",0)");
-            const lifeGradient = context.createRadialGradient(moduleX, centerY, innerRadius, moduleX, centerY, outerRadius);
+            const lifeGradient = context.createRadialGradient(moduleX, centerY, ringRadius - ringWidth / 2,
+              moduleX, centerY, ringRadius + ringWidth / 2);
             lifeGradient.addColorStop(0, transparent);
             lifeGradient.addColorStop(.5, color);
             lifeGradient.addColorStop(1, transparent);
             context.strokeStyle = lifeGradient;
             context.beginPath();
-            context.arc(moduleX, centerY, radius * guiScale, -Math.PI / 2, -Math.PI / 2 + ratio * 2 * Math.PI);
+            context.arc(moduleX, centerY, ringRadius, -Math.PI / 2 + segment * 2 * Math.PI / 32,
+              -Math.PI / 2 + (segment + 1.05) * 2 * Math.PI / 32);
             context.stroke();
-          });
-          [[delay, delayColor, labels[0], centerY - barGap / 2 - barHeight],
-            [heat, heatColor, labels[1], centerY + barGap / 2]].forEach(([ratio, color, label, barY]) => {
+          }
+          [[heat, heatColor, labels[0], centerY - barGap / 2 - barHeight],
+            [delay, delayColor, labels[1], centerY + barGap / 2]].forEach(([ratio, color, label, barY]) => {
             context.fillStyle = "rgba(16,16,16,.92)";
             context.fillRect(barX, barY, gaugeWidth, barHeight);
             const fill = gaugeWidth * ratio;

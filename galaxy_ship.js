@@ -291,8 +291,8 @@ const galaxyShip = (() => {
     const renderNode = scene.RenderNodes.RenderNodes[node];
     scene.Graphics.Skins.Elements[renderNode.Skin].Material.Color.Diffuse = color;
     scene.RenderNodes.Flags[node].NoDraw = true;
-    if(name.endsWith(" cannonball")) scene.Graphics.Meshes.Elements[renderNode.Mesh].Desc.Type = "Cannonball";
-    if(name === "Rocket" || name === "Missile") scene.Graphics.Meshes.Elements[renderNode.Mesh].Desc.Type = "GuidedShot";
+    if(name.toLowerCase().endsWith(" cannonball")) scene.Graphics.Meshes.Elements[renderNode.Mesh].Desc.Type = "Cannonball";
+    if(name.endsWith(" Rocket") || name.endsWith(" Missile")) scene.Graphics.Meshes.Elements[renderNode.Mesh].Desc.Type = "GuidedShot";
     if(name === "Laser" || name === "Bullet" || name.endsWith(" trail")) scene.Graphics.Meshes.Elements[renderNode.Mesh].Desc.Type = "ShotTrail";
     return {Entity: entity, Node: node};
   }
@@ -338,7 +338,7 @@ const galaxyShip = (() => {
   const projectileEffects = {
     [load.Bullet]: {Name: "Bullet", Width: .0027, Length: 0, Steering: 0},
     [load.Ray]: {Name: "Laser", Width: .004, Length: 0, Steering: 0},
-    [load.Cannonball]: {Name: "cannonball", Width: .035, Length: .035, Steering: 0},
+    [load.Cannonball]: {Name: "Cannonball", Width: .035, Length: .035, Steering: 0},
     [load.Rocket]: {Name: "Rocket", Width: .035, Length: .025, Steering: 2},
     [load.Missile]: {Name: "Missile", Width: .03, Length: .031, Steering: 1},
   };
@@ -389,16 +389,20 @@ const galaxyShip = (() => {
     while(ships.length <= stage + 1) ships.push(engine.Clone(template, false, false, false));
     const cannonballGeometry = buildModuleGeometry("Cannonball");
     const prototypes = {
-      "Player cannonball": createChaseShot(engine, "Player cannonball", cannonballGeometry, [0, 1, 1, 1]),
-      "Enemy cannonball": createChaseShot(engine, "Enemy cannonball", cannonballGeometry, [1, .25, .75, 1]),
-      "Player cannonball trail": createChaseShot(engine, "Player cannonball trail", buildShotTrail(), [0, 1, 1, .6]),
-      "Enemy cannonball trail": createChaseShot(engine, "Enemy cannonball trail", buildShotTrail(), [1, .25, .75, .6]),
+      "Player Cannonball": createChaseShot(engine, "Player Cannonball", cannonballGeometry, [.2, 1, .65, 1]),
+      "Enemy Cannonball": createChaseShot(engine, "Enemy Cannonball", cannonballGeometry, [1, .25, .75, 1]),
+      "Player Cannonball trail": createChaseShot(engine, "Player Cannonball trail", buildShotTrail(), [.2, 1, .65, .6]),
+      "Enemy Cannonball trail": createChaseShot(engine, "Enemy Cannonball trail", buildShotTrail(), [1, .25, .75, .6]),
       Laser: createChaseShot(engine, "Laser", buildShotTrail(), [1, .1, 0, 1]),
       Bullet: createChaseShot(engine, "Bullet", buildShotTrail(), [.25, .25, .25, 1]),
-      Rocket: createChaseShot(engine, "Rocket", buildModuleGeometry("Rocket"), [1, .76, .18, 1]),
-      Missile: createChaseShot(engine, "Missile", buildModuleGeometry("Missile"), [0, 1, 1, 1]),
-      "Rocket trail": createChaseShot(engine, "Rocket trail", buildShotTrail(), [1, .76, .18, .6]),
-      "Missile trail": createChaseShot(engine, "Missile trail", buildShotTrail(), [0, 1, 1, .6]),
+      "Player Rocket": createChaseShot(engine, "Player Rocket", buildModuleGeometry("Rocket"), [1, .78, .25, 1]),
+      "Enemy Rocket": createChaseShot(engine, "Enemy Rocket", buildModuleGeometry("Rocket"), [1, .125, .25, 1]),
+      "Player Missile": createChaseShot(engine, "Player Missile", buildModuleGeometry("Missile"), [0, 1, 1, 1]),
+      "Enemy Missile": createChaseShot(engine, "Enemy Missile", buildModuleGeometry("Missile"), [1, .025, .05, 1]),
+      "Player Rocket trail": createChaseShot(engine, "Player Rocket trail", buildShotTrail(), [1, .78, .25, .6]),
+      "Enemy Rocket trail": createChaseShot(engine, "Enemy Rocket trail", buildShotTrail(), [1, .125, .25, .6]),
+      "Player Missile trail": createChaseShot(engine, "Player Missile trail", buildShotTrail(), [0, 1, 1, .6]),
+      "Enemy Missile trail": createChaseShot(engine, "Enemy Missile trail", buildShotTrail(), [1, .025, .05, .6]),
     };
     const cloneShot = name => {
       const entity = engine.Clone(prototypes[name].Entity, false, false, false);
@@ -448,7 +452,8 @@ const galaxyShip = (() => {
           node.Skin = skins.get(image);
         }
         const interval = def.MaxDelay * (player ? 1 : 1 + 2 * i);
-        const name = def.Munition === load.Cannonball ? (player ? "Player" : "Enemy") + " cannonball" : effect.Name;
+        const name = def.Munition === load.Cannonball || def.Munition === load.Rocket || def.Munition === load.Missile
+          ? (player ? "Player " : "Enemy ") + effect.Name : effect.Name;
         const count = Math.ceil(def.ShotLifetime / interval) * def.ParticleCount;
         const position = n3.create(), grips = native?.Grips[i];
         return {Entity: module, WeaponEntity: weapon, Orbit: orbit, Position: position, Definition: def, Effect: effect, WeaponName: weaponNames[def.Weapon],
