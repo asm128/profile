@@ -136,6 +136,23 @@
 			const shaderInput = new llc.SPSIn(new llc.SRenderNodeConstants()); shaderInput.WeightedNormal = new llc.n3(1, 0, 0, llc.f2_t); shaderInput.WeightedUV = new llc.n2(.5, .5, llc.f2_t); shaderInput.Material = createdSkin.Material; shaderInput.Surfaces = [createdSurface];
 			const shaderPixel = new llc.SColorBGRA();
 			check("engine-shader-ps-solid", llc.psSolid(shaderConstants, shaderInput, shaderPixel) === 0 && shaderPixel.operatorEquals(new llc.SColorBGRA(127, 0, 0, 255)), shaderPixel);
+			const shaderNames = ["psSolid", "psHidden", "psGrid", "psGridRuler", "psCylinderIn", "psCylinder", "psSphereAxis", "psSphereSolid", "psSphereMeridian", "psOrbit", "psSunfire", "psGravityCenter", "psSun", "psTerrestrial", "psEarth", "psGasGiant", "psIceGiant", "psDwarf", "psMassiveSolid", "psCloud", "psClouds", "psBackgroundMilkyWay"];
+			check("engine-shader-entry-points", shaderNames.every(name => typeof llc[name] === "function") && typeof llc.lightCalcSpecular === "function" && typeof llc.lightCalcDiffuse === "function", shaderNames);
+			try {
+			const shaderDaySurface = new llc.SSurface(); shaderDaySurface.Desc.Dimensions = new llc.n2(1, 1, llc.u1_t); shaderDaySurface.Data = new Uint8Array([0, 0, 255, 255]);
+			const shaderNightSurface = new llc.SSurface(); shaderNightSurface.Desc.Dimensions = new llc.n2(1, 1, llc.u1_t); shaderNightSurface.Data = new Uint8Array([255, 0, 0, 255]);
+			shaderConstants.LightPosition = new llc.n3(1, 0, 0, llc.f2_t); shaderConstants.CameraPosition = new llc.n3(1, 0, 0, llc.f2_t); shaderConstants.Time = llc.f2_t(.25);
+			shaderInput.WeightedPosition = new llc.n3(0, 0, 0, llc.f2_t); shaderInput.WeightedNormal = new llc.n3(1, 0, 0, llc.f2_t); shaderInput.WeightedUV = new llc.n2(.5, .5, llc.f2_t); shaderInput.NodeConstants.NodeSize = new llc.n3(1, 1, 1, llc.f2_t); shaderInput.Surfaces = [shaderDaySurface, shaderNightSurface];
+			const shaderExecution = shaderNames.map(name => { const pixel = new llc.SColorBGRA(); const result = llc[name](shaderConstants, shaderInput, pixel); const expectedResult = name === "psGridRuler" ? ((pixel.a << 24) | (pixel.r << 16) | (pixel.g << 8) | pixel.b) : 0; return {name, result, pixel, valid: result === expectedResult && [pixel.b, pixel.g, pixel.r, pixel.a].every(channel => Number.isFinite(channel) && channel >= 0 && channel <= 255)}; });
+			check("engine-shader-all-execute", shaderExecution.every(result => result.valid), shaderExecution);
+			const earthPixel = new llc.SColorBGRA();
+			check("engine-shader-earth-day", llc.psEarth(shaderConstants, shaderInput, earthPixel) === 0 && earthPixel.operatorEquals(new llc.SColorBGRA(0, 0, 255, 255)), earthPixel);
+			shaderInput.WeightedNormal = new llc.n3(-1, 0, 0, llc.f2_t);
+			check("engine-shader-earth-night", llc.psEarth(shaderConstants, shaderInput, earthPixel) === 0 && earthPixel.operatorEquals(new llc.SColorBGRA(255, 0, 0, 255)), earthPixel);
+			shaderInput.WeightedNormal = new llc.n3(1, 0, 0, llc.f2_t);
+			check("engine-shader-light-diffuse-aligned", llc.lightCalcDiffuse(new llc.SColorFloat(llc.WHITE), new llc.n3(1, 0, 0, llc.f2_t), new llc.n3(1, 0, 0, llc.f2_t)).operatorEquals(new llc.SColorFloat(llc.WHITE)), llc.lightCalcDiffuse(new llc.SColorFloat(llc.WHITE), new llc.n3(1, 0, 0, llc.f2_t), new llc.n3(1, 0, 0, llc.f2_t)));
+			check("engine-shader-light-diffuse-away", llc.lightCalcDiffuse(new llc.SColorFloat(llc.WHITE), new llc.n3(-1, 0, 0, llc.f2_t), new llc.n3(1, 0, 0, llc.f2_t)).operatorEquals(new llc.SColorFloat(llc.BLACK)), llc.lightCalcDiffuse(new llc.SColorFloat(llc.WHITE), new llc.n3(-1, 0, 0, llc.f2_t), new llc.n3(1, 0, 0, llc.f2_t)));
+			} catch (error) { check("engine-shader-execution-error", false, {message: error.message, stack: error.stack}); }
 			const scene = new llc.SEngineScene();
 			const meshID = scene.Graphics.Meshes.Create("mesh");
 			const solidSkinID = scene.Graphics.Skins.Create("solid");
