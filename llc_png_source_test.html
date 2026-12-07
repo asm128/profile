@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>LLC PNG source translation test</title>
+</head>
+<body>
+	<pre id="result">running</pre>
+	<script src="llc_eval.js"></script>
+	<script src="llc_typeint.js"></script>
+	<script src="llc_datatype.js"></script>
+	<script src="llc_math.js"></script>
+	<script src="llc_minmax.js"></script>
+	<script src="llc_range.js"></script>
+	<script src="llc_n2.js"></script>
+	<script src="llc_color.js"></script>
+	<script src="llc_color_type.js"></script>
+	<script src="llc_lifecycle.js"></script>
+	<script src="llc_deflate.js"></script>
+	<script src="llc_png.js"></script>
+	<script>
+		(async function () {
+			"use strict";
+			const checks = [];
+			const check = function check(name, condition, actual) { checks.push({name: name, pass: Boolean(condition), actual: actual}); };
+			try {
+				check("png-crc-standard", llc.get_crc(new TextEncoder().encode("123456789")) === 0xcbf43926, llc.get_crc(new TextEncoder().encode("123456789")));
+				const root = "file:///D:/enterprise/programming_sciences/codebases/Rowan/llb/llc_samples_data/llc_solar_system/";
+				const cases = [
+					{name: "black.png", width: 1, height: 1, colorType: 4, samples: [[0, 0, 0, 0, 0, 255]]},
+					{name: "Ganymede_color.png", width: 2, height: 2, colorType: 6, samples: [[0, 0, 0, 0, 0, 255], [1, 1, 0, 0, 0, 255]]},
+					{name: "saturn_ring_color.png", width: 915, height: 64, colorType: 2, samples: [[0, 0, 142, 201, 217, 255], [457, 31, 133, 155, 160, 255], [914, 63, 85, 85, 85, 255]]},
+					{name: "saturn_ring_alpha.png", width: 915, height: 64, colorType: 3, samples: [[0, 0, 18, 18, 18, 255], [457, 31, 213, 213, 213, 255], [914, 63, 31, 31, 31, 255]]},
+				];
+				let blackSource = null;
+				for (const current of cases) {
+					const response = await fetch(root + current.name);
+					const source = new Uint8Array(await response.arrayBuffer());
+					if (current.name === "black.png") blackSource = source;
+					const png = new llc.SPNGData(), output = [];
+					const loadResult = llc.pngFileLoad(png, source, output);
+					check("png-load-" + current.name, loadResult === 0, loadResult);
+					check("png-header-" + current.name, png.Header.Size.x === current.width && png.Header.Size.y === current.height && png.Header.BitDepth === 8 && png.Header.ColorType === current.colorType && png.Header.MethodInterlace === 0, png.Header);
+					check("png-output-size-" + current.name, output.length === current.width * current.height * 4, output.length);
+					for (const sample of current.samples) {
+						const offset = (sample[1] * current.width + sample[0]) * 4;
+						check("png-pixel-" + current.name + "-" + sample[0] + "-" + sample[1], output[offset] === sample[2] && output[offset + 1] === sample[3] && output[offset + 2] === sample[4] && output[offset + 3] === sample[5], output.slice(offset, offset + 4));
+					}
+				}
+				const invalidSignature = blackSource.slice(); invalidSignature[0] = 0;
+				const invalidCRC = blackSource.slice(); invalidCRC[invalidCRC.length - 1] ^= 1;
+				check("png-reject-signature", llc.pngFileLoad(new llc.SPNGData(), invalidSignature) < 0, invalidSignature[0]);
+				check("png-reject-crc", llc.pngFileLoad(new llc.SPNGData(), invalidCRC) < 0, invalidCRC[invalidCRC.length - 1]);
+			}
+			catch (error) {
+				checks.push({name: "png-test-exception", pass: false, actual: String(error && error.stack ? error.stack : error)});
+			}
+			const failures = checks.filter(function (entry) { return !entry.pass; });
+			const result = {pass: failures.length === 0, count: checks.length, failures: failures};
+			document.body.dataset.pass = result.pass ? "true" : "false";
+			document.getElementById("result").textContent = JSON.stringify(result, null, 2);
+		})();
+	</script>
+</body>
+</html>
