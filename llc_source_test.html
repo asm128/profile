@@ -22,8 +22,11 @@
 	<script src="llc_matrix3.js"></script>
 	<script src="llc_camera.js"></script>
 	<script src="llc_color.js"></script>
+	<script src="llc_ascii_color.js"></script>
 	<script src="llc_color_type.js"></script>
 	<script src="llc_geometry_buffers.js"></script>
+	<script src="llc_voxel.js"></script>
+	<script src="llc_geometry.js"></script>
 	<script src="llc_engine_rendercolor.js"></script>
 	<script src="llc_engine_entity.js"></script>
 	<script src="llc_engine_rendernode.js"></script>
@@ -65,6 +68,8 @@
 			check("linear-map-pobj-push", pobjMap.push_back(new PObjFixture({value: 7}), "item") === 0 && pobjMap.operatorIndex("item").value === 7, pobjMap.Elements);
 			check("linear-map-pobj-clone", pobjMap.Clone(0) === 1 && pobjMap.Elements[1] !== pobjMap.Elements[0] && pobjMap.Elements[1].value === 7, pobjMap.Elements);
 			check("color-type-rgba", llc.COLOR_TYPE.RGBA === 6 && llc.COLOR_TYPE.FILE === 255, llc.COLOR_TYPE);
+			check("ascii-palette-source-values", llc.ASCII_PALETTE.length === 16 && llc.ASCII_PALETTE[3] === 0xff808000 && llc.ASCII_PALETTE[15] === 0xffffffff, llc.ASCII_PALETTE);
+			check("ascii-color-invert", llc.ascii_color_invert(0x1e) === 0xe1, llc.ascii_color_invert(0x1e));
 			const geometryBuffers = new llc.SGeometryBuffers();
 			check("geometry-buffers", geometryBuffers.Positions.length === 0 && geometryBuffers.PositionIndices.length === 0, geometryBuffers);
 			check("datatype-float3-bits", llc.GTYPEID_ELEMENTSIZE(llc.DATA_TYPE_FLOAT32_3) === 32 && llc.GTYPEID_ELEMENTCOUNT(llc.DATA_TYPE_FLOAT32_3) === 3, llc.DATA_TYPE_FLOAT32_3);
@@ -85,6 +90,22 @@
 			check("render-mesh-source-uninitialized-description", geometryMesh.Desc.Type === undefined && geometryMesh.Desc.Mode === undefined && geometryMesh.Desc.NormalMode === undefined && geometryMesh.GeometryBuffers.length === 0, geometryMesh);
 			const surface = new llc.SSurface();
 			check("render-surface-defaults", surface.Desc.ColorType === llc.COLOR_TYPE.GRAYSCALE && surface.Desc.Dimensions.operatorEquals(new llc.n2(0, 0, llc.u1_t)), surface.Desc);
+			const packedGeometry = new llc.SGeometryBuffers();
+			packedGeometry.Positions.push(new llc.n3(1, -2, .5, llc.f2_t));
+			packedGeometry.Normals.push(new llc.n3(0, 1, 0, llc.f2_t));
+			packedGeometry.TextureCoords.push(new llc.n2(.25, .75, llc.f2_t));
+			packedGeometry.PositionIndices.push(0);
+			const packedBuffers = llc.createBuffers(packedGeometry);
+			const packedPositionValues = new Float32Array(packedBuffers.Vertices.Data.buffer);
+			const packedNormalValues = new Float32Array(packedBuffers.Normals.Data.buffer);
+			const packedUVValues = new Float32Array(packedBuffers.UV.Data.buffer);
+			check("engine-scene-buffer-byte-counts", packedBuffers.Vertices.Data.length === 12 && packedBuffers.Normals.Data.length === 12 && packedBuffers.UV.Data.length === 8 && packedBuffers.IndicesVertex.Data.length === 1, packedBuffers);
+			check("engine-scene-buffer-position-bytes", packedPositionValues[0] === 1 && packedPositionValues[1] === -2 && packedPositionValues[2] === .5, packedPositionValues);
+			check("engine-scene-buffer-normal-bytes", packedNormalValues[0] === 0 && packedNormalValues[1] === 1 && packedNormalValues[2] === 0, packedNormalValues);
+			check("engine-scene-buffer-uv-bytes", packedUVValues[0] === .25 && packedUVValues[1] === .75 && packedBuffers.IndicesVertex.Data[0] === 0, packedUVValues);
+			const packedBufferManager = new llc.SRenderBufferManager();
+			const packedBufferIDs = llc.createBuffers(packedBufferManager, packedGeometry);
+			check("engine-scene-buffer-manager-order", packedBufferIDs.IndicesVertex === 0 && packedBufferIDs.Vertices === 1 && packedBufferIDs.Normals === 2 && packedBufferIDs.UV === 3 && packedBufferManager.size === 4, packedBufferIDs);
 			const scene = new llc.SEngineScene();
 			const meshID = scene.Graphics.Meshes.Create("mesh");
 			const solidSkinID = scene.Graphics.Skins.Create("solid");

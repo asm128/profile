@@ -1,6 +1,48 @@
 (function (llc) {
 	"use strict";
 
+	const createBufferDescriptions = llc.createBuffers;
+	llc.createBuffers = function createBuffers(source, pIndicesVertex, pVertices, pNormals, pUV) {
+		if (typeof source === "number") return createBufferDescriptions(source, pIndicesVertex, pVertices, pNormals, pUV);
+		if (source instanceof llc.SRenderBufferManager) {
+			const buffers = llc.createBuffers(pIndicesVertex);
+			return {
+				Result: 0,
+				IndicesVertex: source.push_back(buffers.IndicesVertex),
+				Vertices: source.push_back(buffers.Vertices),
+				Normals: source.push_back(buffers.Normals),
+				UV: source.push_back(buffers.UV),
+			};
+		}
+		const geometry = source;
+		const indicesVertex = new llc.SRenderBuffer(), vertices = new llc.SRenderBuffer(), normals = new llc.SRenderBuffer(), uv = new llc.SRenderBuffer();
+		createBufferDescriptions(geometry.Positions.length, indicesVertex, vertices, normals, uv);
+		const vertexValues = new Float32Array(geometry.Positions.length * 3);
+		for (let index = 0; index < geometry.Positions.length; ++index) {
+			vertexValues[index * 3 + 0] = geometry.Positions[index].x;
+			vertexValues[index * 3 + 1] = geometry.Positions[index].y;
+			vertexValues[index * 3 + 2] = geometry.Positions[index].z;
+		}
+		vertices.Data = new Uint8Array(vertexValues.buffer);
+		const normalValues = new Float32Array(geometry.Normals.length * 3);
+		for (let index = 0; index < geometry.Normals.length; ++index) {
+			normalValues[index * 3 + 0] = geometry.Normals[index].x;
+			normalValues[index * 3 + 1] = geometry.Normals[index].y;
+			normalValues[index * 3 + 2] = geometry.Normals[index].z;
+		}
+		normals.Data = new Uint8Array(normalValues.buffer);
+		const uvValues = new Float32Array(geometry.TextureCoords.length * 2);
+		for (let index = 0; index < geometry.TextureCoords.length; ++index) {
+			uvValues[index * 2 + 0] = geometry.TextureCoords[index].x;
+			uvValues[index * 2 + 1] = geometry.TextureCoords[index].y;
+		}
+		uv.Data = new Uint8Array(uvValues.buffer);
+		const indexValues = geometry.Positions.length > 0xffff ? new Uint32Array(geometry.PositionIndices.length) : geometry.Positions.length > 0xff ? new Uint16Array(geometry.PositionIndices.length) : new Uint8Array(geometry.PositionIndices.length);
+		for (let index = 0; index < geometry.PositionIndices.length; ++index) indexValues[index] = geometry.PositionIndices[index];
+		indicesVertex.Data = new Uint8Array(indexValues.buffer);
+		return {Result: 0, IndicesVertex: indicesVertex, Vertices: vertices, Normals: normals, UV: uv};
+	};
+
 	llc.SEngineSceneConstants = class SEngineSceneConstants {
 		constructor() {
 			this.View = new llc.m4(null, llc.f2_t); this.Perspective = new llc.m4(null, llc.f2_t); this.Screen = new llc.m4(null, llc.f2_t); this.VP = new llc.m4(null, llc.f2_t); this.VPS = new llc.m4(null, llc.f2_t);
