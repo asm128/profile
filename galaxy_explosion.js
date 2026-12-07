@@ -76,8 +76,8 @@ const galaxyExplosion = (() => {
   // Galaxy Hell starts with {0, 1, 0}, then rotates around X and Y (and Z for explosion slices).
   function randomUnitDirection(random, rotateZ = false) {
     const xRotation = random() * Math.PI * 2, yRotation = random() * Math.PI * 2;
-    const sinX = Math.sin(xRotation);
-    let x = sinX * Math.sin(yRotation), y = Math.cos(xRotation), z = sinX * Math.cos(yRotation);
+    const cosX = Math.cos(xRotation);
+    let x = -cosX * Math.sin(yRotation), y = Math.sin(xRotation), z = cosX * Math.cos(yRotation);
     if(rotateZ) {
       const zRotation = random() * Math.PI * 2, rotatedX = x * Math.cos(zRotation) - y * Math.sin(zRotation);
       y = x * Math.sin(zRotation) + y * Math.cos(zRotation);
@@ -283,18 +283,26 @@ const galaxyExplosion = (() => {
     }
   }
 
-  // Integral of Galaxy Hell's death slowdown: 1 -> .1 at -.35/s, then back at +.45/s.
-  // Integrating the ramp also handles a long frame crossing either turning point.
-  function advanceDeathClock(clock, seconds) {
-    if(clock.Age === Infinity || seconds === 0) return seconds;
-    const down = .9 / .35, up = .9 / .45;
-    function elapsed(age) {
-      const a = Math.min(age, down), b = Math.min(Math.max(0, age - down), up);
-      return a * (1 - .175 * a) + b * (.1 + .225 * b) + Math.max(0, age - down - up);
+  function advanceDeathClock(clock, seconds, controlScale = 1) {
+    clock.Steps.length = 0;
+    let elapsed = 0, remaining = Math.min(seconds * controlScale, .15);
+    while(remaining > 0) {
+      const realSeconds = Math.min(.012, remaining);
+      if(clock.Step < 0) {
+        clock.Scale = Math.fround(clock.Scale + realSeconds * clock.Step);
+        if(clock.Scale < .1) clock.Step = .45;
+      }
+      else if(clock.Scale < .999999) {
+        clock.Scale = Math.fround(clock.Scale + realSeconds * clock.Step);
+        if(clock.Scale > 1) clock.Scale = 1;
+      }
+      const simulated = realSeconds * clock.Scale;
+      clock.Seconds += simulated;
+      clock.Steps.push(simulated);
+      elapsed += simulated;
+      remaining -= realSeconds;
     }
-    const end = clock.Age + seconds, delta = elapsed(end) - elapsed(clock.Age);
-    clock.Age = end >= down + up ? Infinity : end;
-    return delta;
+    return elapsed;
   }
 
   return {SExplosion, SDebris, SScoreParticles, SShipExplosion, decoExplosionAdd, advanceDeathClock};

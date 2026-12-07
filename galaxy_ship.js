@@ -425,6 +425,9 @@ const galaxyShip = (() => {
         else if(shipIndex >= 4 && (shipIndex - 2) % 3 === 0 && i === 0)
           index = Math.trunc((shipIndex - 5) / 3) % (weaponDefinitions.length >> 1);
         const def = weaponDefinitions[index], effect = projectileEffects[def.Munition];
+        const lightColor = def.Munition === load.Ray ? [1, .1, 0]
+          : def.Munition === load.Cannonball ? (player ? [.2, 1, .65] : [1, .125, .25])
+          : def.Munition === load.Bullet ? [.5, .5, .5] : [1, 1, 1];
         const module = native ? mount : engine.Entities.GetChildren(orbit)[0];
         const node = nodes[engine.GetRenderNode(module)];
         const model = partModels.get(def.Type);
@@ -464,21 +467,23 @@ const galaxyShip = (() => {
             : [engine.GetRenderNode(module), engine.GetRenderNode(engine.Entities.GetChildren(module)[0])],
           Health: {Value: def.MaxHealth, Limit: def.MaxHealth}, Interval: interval, Delay: interval * i / mounts.length,
           Heat: 0, CoolingDown: false, Aiming: false, Thrusting: false, Sequence: 0,
-          Shots: Array.from({length: count}, () => createParticleShot(name))};
+          Shots: Array.from({length: count}, () => Object.assign(createParticleShot(name), {LightColor: lightColor}))};
       });
       const heading = n3.create();
       return {Entity: entity, BodyNodes: native?.BodyNodes ?? [], Index: shipIndex, Team: player ? 0 : 1, Position: n3.create(), Heading: heading, Direction: heading, Forward: n3.create(),
         VolleyRoll: 0, VolleySlot: 0, ModuleRoll: 0, Parts: parts,
-        Health: parts.reduce((sum, part) => sum + part.Health.Value, 0)};
+        Health: parts.reduce((sum, part) => sum + part.Health.Value, 0),
+        Score: {Score: 0, Hits: 0, Shots: 0, Bullets: 0, DamageDone: 0, DamageReceived: 0,
+          HitsSurvived: 0, OrbitersLost: 0, KilledShips: 0, KilledOrbiters: 0}};
     }
-    const deathClock = {Age: Infinity};
+    const deathClock = {Scale: 1, Step: -.35, Seconds: 0, Steps: []};
     function makeChase(group, phase, starts) {
       const combatants = group.map(initializeShip);
       return {Ships: group, Combatants: combatants, Players: combatants.slice(0, 1), Enemies: combatants.slice(1),
         DeathClock: deathClock, Explosions: [], Debris: new galaxyExplosion.SDebris(hullScale, gameplayRandom),
         ScoreParticles: new galaxyExplosion.SScoreParticles(shipScale),
         BackgroundSpeed: {Current: -50, Target: 20, Step: 20, AccelerationControl: 0},
-        Finished: false, StartSeconds: 0, Phase: phase, Starts: starts,
+        Finished: false, StartSeconds: 0, Phase: phase, Starts: starts, FramePosition: null,
         InitialStarts: starts?.map(position => position.slice())};
     }
     const chases = [makeChase(ships, 0, null)];
@@ -498,7 +503,7 @@ const galaxyShip = (() => {
 
   const shipsPerWing = 8;
 
-  function fleetPosition(index, seconds, shipCount) {
+  function fleetPosition(index, seconds, shipCount, backgroundSpeed = 0) {
     if(index === 0) return chasePosition(0, seconds);
     const lead = chasePosition(0, seconds);
     const ahead = n3.subtract(n3.create(), chasePosition(0, seconds + .015), lead);
@@ -515,7 +520,8 @@ const galaxyShip = (() => {
     // Original player X is -30. Map the exact level-28 enemy X/Z formation into
     // the chase's forward/side axes while the player continues along the 3D path.
     const forward = (index * 5 - (shipCount - 1) + 40
-      + Math.sin(formationTime * forwardWave * turn) * (index % 2 ? -1 : 1)) * shipScale;
+      + Math.sin(formationTime * forwardWave * turn) * (index % 2 ? -1 : 1)
+      - backgroundSpeed * backgroundSpeed * .0005 * (backgroundSpeed >= 0 ? 1 : -1)) * shipScale;
     n3.scaleAndAdd(lead, lead, ahead, forward);
     n3.scaleAndAdd(lead, lead, right, side * shipScale);
     return lead;
@@ -545,14 +551,15 @@ const galaxyShip = (() => {
     return (Math.imul(x, Math.imul(Math.imul(x, x), 16381) + 715827883) + 1500450271) >>> 0;
   }
 
-  let gameplayRandomSeed = Math.floor(Date.now() * .001) >>> 0;
+  let gameplayRandomSeed = 1;
   function gameplayRand() {
     gameplayRandomSeed = (Math.imul(gameplayRandomSeed, 214013) + 2531011) >>> 0;
     return (gameplayRandomSeed >>> 16) & 32767;
   }
   function gameplayRandom() { return gameplayRand() / 32767; }
 
-  const seekerRange = 100 * shipScale;
+  // The showcase formation is ten times wider than the source playfield.
+  const seekerRange = 1000 * shipScale;
   const seekerRangeSquared = seekerRange ** 2;
   const seekerDelay = 2.5; // Galaxy Hell steers guided shots while this much lifetime remains.
   function updateDistancesToTargets(part, targets) {
@@ -582,7 +589,7 @@ const galaxyShip = (() => {
     n3.normalize(shot.Direction, n3.scaleAndAdd(shot.Direction, shot.Direction, target, blend));
   }
 
-  function hitModule(engine, chase, targets, damage, from, to) {
+  function hitModule(engine, chase, attacker, targets, damage, from, to) {
     const direction = n3.normalize(n3.create(), n3.subtract(n3.create(), to, from));
     if(n3.squaredLength(direction) === 0) return false;
     const radius = 1.2 * hullScale;
@@ -612,29 +619,40 @@ const galaxyShip = (() => {
     if(!hit) return false;
     const bounce = n3.normalize(n3.create(), n3.subtract(n3.create(), collision, hitCenter));
     chase.Debris.SpawnDirected(1 + Math.floor(damage / 10), .3, bounce, collision, 50, 1);
+    attacker.Score.Hits += 1;
+    attacker.Score.Score += damage;
     chase.ScoreParticles.Create(collision, bounce, damage, damage, 1);
+    attacker.Score.DamageDone += damage;
+    owner.Score.DamageReceived += damage;
     const applied = Math.min(damage, hit.Health.Value);
     hit.Health.Value -= applied;
     owner.Health -= applied;
     if(hit.Health.Value === 0) {
+      attacker.Score.Score += damage * 10;
       chase.ScoreParticles.Create(collision, bounce, damage, damage * 10, 2);
+      attacker.Score.KilledOrbiters += 1;
+      owner.Score.OrbitersLost += 1;
       const {Flags: flags} = engine.Scene.RenderNodes;
       for(const node of hit.Nodes) flags[node].NoDraw = true;
       const explosionNode = engine.GetRenderNode(hit.WeaponEntity ?? hit.Entity);
       galaxyExplosion.decoExplosionAdd(chase.Explosions, engine, explosionNode, collision, 60, hullScale, gameplayRandom);
       chase.Debris.SpawnSpherical(20, collision, 60, 2);
       if(owner.Health === 0) {
+        attacker.Score.Score += damage * 50;
         chase.ScoreParticles.Create(collision, bounce, damage, damage * 50, 3);
+        attacker.Score.KilledShips += 1;
         if(owner.Team) {
           for(const part of owner.Parts) for(const node of part.Nodes) flags[node].NoDraw = true;
           for(const node of owner.BodyNodes) flags[node].NoDraw = true;
         }
         galaxyExplosion.decoExplosionAdd(chase.Explosions, engine, explosionNode, owner.Position, 13, hullScale, gameplayRandom);
         chase.Debris.SpawnSpherical(80, owner.Position, 13, 2.8);
-        chase.DeathClock.Age = 0;
+        chase.DeathClock.Step = -.35;
+        chase.DeathClock.Scale = 1;
         chase.Finished = !chase.Players[0].Health || !chase.Enemies.some(ship => ship.Health > 0);
       }
     }
+    else if(owner.Health > 0) owner.Score.HitsSurvived += 1;
     return true;
   }
 
@@ -667,13 +685,18 @@ const galaxyShip = (() => {
     chase.Finished = false;
     chase.StartSeconds = seconds;
     chase.Starts = chase.InitialStarts?.map(position => position.slice());
+    chase.FramePosition = null;
     chase.Explosions.length = 0;
     chase.Debris.Particles.length = 0;
     chase.ScoreParticles.Scores.length = 0;
     Object.assign(chase.BackgroundSpeed, {Current: -50, Target: 20, Step: 20, AccelerationControl: 0});
+    chase.DeathClock.Step = -.35;
+    chase.DeathClock.Scale = 1;
     const flags = engine.Scene.RenderNodes.Flags;
     for(const ship of chase.Combatants) {
       ship.Health = 0;
+      Object.assign(ship.Score, {Score: 0, Hits: 0, Shots: 0, Bullets: 0, DamageDone: 0, DamageReceived: 0,
+        HitsSurvived: 0, OrbitersLost: 0, KilledShips: 0, KilledOrbiters: 0});
       for(const node of ship.BodyNodes) flags[node].NoDraw = false;
       ship.Parts.forEach((part, i) => {
         part.Health.Value = part.Health.Limit;
@@ -726,6 +749,10 @@ const galaxyShip = (() => {
 
   function fireModule(engine, part, ship, pull = true) {
     const def = part.Definition, direction = n3.create();
+    if(pull) {
+      ship.Score.Shots += 1;
+      ship.Score.Bullets += def.ParticleCount;
+    }
     if(def.Weapon === weaponType.Cannon) {
       if(!part.TargetDistances.length) {
         part.Aiming = false;
@@ -760,7 +787,7 @@ const galaxyShip = (() => {
       spawnShot(shot, from, to, def.Speed * shipScale, brightness, def.ShotLifetime, part.Grips ? 0 : 7 * hullScale);
       {
         const x = gameplayRandom() * turn, y = gameplayRandom() * turn;
-        const random = [Math.sin(x) * Math.sin(y), Math.cos(x), Math.sin(x) * Math.cos(y)];
+        const random = [-Math.cos(x) * Math.sin(y), Math.sin(x), Math.cos(x) * Math.cos(y)];
         n3.scale(shot.Direction, shot.Direction, def.Stability);
         n3.scaleAndAdd(shot.Direction, shot.Direction, random, 1 - def.Stability);
       }
@@ -775,7 +802,7 @@ const galaxyShip = (() => {
   function updateChase(engine, chase, flightSeconds, duration, realSeconds = duration) {
     function positionAt(index, time) {
       const leadTime = time * (chase.Starts ? 1.22 : 1);
-      const position = fleetPosition(index, leadTime, chase.Ships.length);
+      const position = fleetPosition(index, leadTime, chase.Ships.length, chase.BackgroundSpeed.Current);
       const x = position[0], z = position[2];
       position[0] = x * Math.cos(chase.Phase) - z * Math.sin(chase.Phase);
       position[2] = x * Math.sin(chase.Phase) + z * Math.cos(chase.Phase);
@@ -783,6 +810,27 @@ const galaxyShip = (() => {
     }
     const positions = chase.Ships.map((_, index) => positionAt(index, flightSeconds));
     const escapeHeading = n3.normalize(n3.create(), n3.subtract(n3.create(), positionAt(0, flightSeconds + .015), positions[0]));
+    if(chase.FramePosition) {
+      const frameShift = n3.subtract(n3.create(), positions[0], chase.FramePosition);
+      for(const ship of chase.Combatants) for(const part of ship.Parts) for(const shot of part.ActiveShots) {
+        n3.add(shot.Position, shot.Position, frameShift);
+        n3.add(shot.Previous, shot.Previous, frameShift);
+        n3.add(shot.FlashPosition, shot.FlashPosition, frameShift);
+      }
+      for(const particle of chase.Debris.Particles) n3.add(particle.Position, particle.Position, frameShift);
+      for(const particle of chase.ScoreParticles.Scores) n3.add(particle.Position, particle.Position, frameShift);
+      for(const explosion of chase.Explosions) {
+        n3.add(explosion.Center, explosion.Center, frameShift);
+        for(const particle of explosion.Particles) n3.add(particle.Position, particle.Position, frameShift);
+        for(const shard of explosion.Shards) {
+          shard.Model[12] += frameShift[0];
+          shard.Model[13] += frameShift[1];
+          shard.Model[14] += frameShift[2];
+        }
+      }
+    }
+    chase.FramePosition ??= n3.create();
+    n3.copy(chase.FramePosition, positions[0]);
     const rotation = quat.create(), roll = quat.create();
     for(let index = 0; index < chase.Ships.length; ++index) {
       const entity = chase.Ships[index];
@@ -851,11 +899,8 @@ const galaxyShip = (() => {
         for(const shot of part.Shots)
           if(shot.Lifetime > 0) n3.copy(shot.Previous, shot.Position);
 
-    // Galaxy Hell caps real-frame catch-up at 150 ms and applies time scale to each 12 ms update.
-    const rate = realSeconds > 0 ? duration / realSeconds : 0, start = n3.create();
-    for(let remaining = Math.min(.15, realSeconds); remaining > 0;) {
-      const tick = Math.min(.012, remaining), step = tick * rate;
-      remaining -= tick;
+    const start = n3.create();
+    for(const step of chase.DeathClock.Steps) {
       const speed = chase.BackgroundSpeed;
       if(speed.AccelerationControl) speed.Current += step * speed.Step * speed.AccelerationControl;
       else if(speed.Current !== speed.Target) {
@@ -870,7 +915,7 @@ const galaxyShip = (() => {
             n3.copy(start, shot.Position);
             n3.scaleAndAdd(shot.Position, start, shot.Direction, shot.Speed * step);
             shot.Lifetime -= step;
-            if(shot.Lifetime <= 0 || hitModule(engine, chase, targets, part.Definition.Damage, start, shot.Position)) {
+            if(shot.Lifetime <= 0 || hitModule(engine, chase, ship, targets, part.Definition.Damage, start, shot.Position)) {
               shot.Lifetime = 0;
               part.ActiveShots[shotIndex] = part.ActiveShots[part.ActiveShots.length - 1];
               part.ActiveShots.pop();
@@ -880,6 +925,8 @@ const galaxyShip = (() => {
               steerShot(shot, part.Index, shotIndex, part.Effect.Steering, step, part.Definition.Munition === load.Rocket);
             ++shotIndex;
           }
+          for(const shot of part.ActiveShots)
+            n3.scaleAndAdd(shot.Position, shot.Position, escapeHeading, -speed.Current * step * .2 * shipScale);
         }
       }
       for(const ship of chase.Combatants) {

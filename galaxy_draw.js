@@ -20,7 +20,7 @@ const galaxyDraw = (() => {
           * (view[1] * point[0] + view[5] * point[1] + view[9] * point[2] + view[13]) / depth);
         const screenSpan = height * projection[5] * location.ShipSpan / (2 * depth);
         if(screenSpan < 12 || screenX < 0 || screenX >= width || screenY < 0 || screenY >= height) continue;
-        if(screenSpan >= 48) ship.Parts.forEach((part, index) => {
+        ship.Parts.forEach((part, index) => {
           const partCenter = part.Grips ? part.HitCenters[1] : part.Position;
           const partPoint = n3.transformMat4(n3.create(), partCenter, location.Model);
           const partDepth = -(view[2] * partPoint[0] + view[6] * partPoint[1] + view[10] * partPoint[2] + view[14]);

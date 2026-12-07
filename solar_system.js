@@ -1373,9 +1373,7 @@ const solarSystem = (() => {
     const {Engine: engine} = world;
     const {EnergyCores: energyCores, PortalDiscs: portalDiscs} = world.Fleet;
     const {Graphics: graphics, RenderNodes: nodes} = engine.Scene;
-    const shotLights = world.Fleet.Shots.map(shot => ({
-      Shot: shot, Color: graphics.Skins.Elements[nodes.RenderNodes[shot.Node].Skin].Material.Color.Diffuse,
-    }));
+    const shotLights = world.Fleet.Shots.map(shot => ({Shot: shot, Color: shot.LightColor}));
     const activeShotLights = [];
     const orbitModelLocation = gl.getUniformLocation(program, "orbitModel");
     const orbitParametersLocation = gl.getUniformLocation(program, "orbitParameters");
@@ -2042,7 +2040,7 @@ const solarSystem = (() => {
       previous = now;
       const timeScale = camera.updateTimeScale(realSeconds);
       elapsed += duration * Math.min(1, timeScale);
-      const simulationDelta = galaxyExplosion.advanceDeathClock(world.Fleet.DeathClock, realSeconds * timeScale);
+      const simulationDelta = galaxyExplosion.advanceDeathClock(world.Fleet.DeathClock, realSeconds, timeScale);
       if(timeScale > 0) dischargeSeconds += Math.max(simulationDelta, realSeconds * 0.5);
       const nextSimulationSeconds = simulationSeconds + simulationDelta;
       const elapsedSimulationSeconds = nextSimulationSeconds - simulationSeconds;
