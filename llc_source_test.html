@@ -12,6 +12,7 @@
 	<script src="llc_axis.js"></script>
 	<script src="llc_n2.js"></script>
 	<script src="llc_n3.js"></script>
+	<script src="llc_quat.js"></script>
 	<script>
 		(function () {
 			"use strict";
@@ -91,6 +92,22 @@
 			const n3rotatedX = new llc.n3(0, 1, 1, llc.f3_t).RotateX(llc.math_pi_2);
 			check("n3-current-rotate-x-y", Math.abs(n3rotatedX.y - 1) < 1e-15, n3rotatedX.y);
 			check("n3-current-rotate-x-z", Math.abs(n3rotatedX.z + 1) < 1e-15, n3rotatedX.z);
+
+			const identityQuat = new llc.quat(0, 0, 0, 1, llc.f2_t);
+			check("quat-identity-length", identityQuat.LengthSquared() === 1, identityQuat.LengthSquared());
+			check("quat-conjugate", new llc.quat(1, 2, 3, 4, llc.f2_t).operatorConjugate().operatorEquals(new llc.quat(-1, -2, -3, 4, llc.f2_t)), "conjugate");
+			const rotationQuat = new llc.quat(0, 0, 0, 0, llc.f2_t).CreateFromAxisAngle(new llc.n3(0, 1, 0, llc.f2_t), llc.math_pi);
+			const rotatedVector = rotationQuat.RotateVector(new llc.n3(1, 0, 0, llc.f2_t));
+			check("quat-rotate-x", Math.abs(rotatedVector.x + 1) < 1e-6, rotatedVector.x);
+			check("quat-rotate-z", Math.abs(rotatedVector.z) < 1e-6, rotatedVector.z);
+			const eulerQuat = new llc.quat(0, 0, 0, 0, llc.f3_t).MakeFromEuler(0.3, -0.2, 0.1);
+			check("quat-euler-unit", Math.abs(eulerQuat.Length() - 1) < 1e-12, eulerQuat.Length());
+			const eulers = eulerQuat.GetEulersTaitBryan();
+			check("quat-euler-pitch", Math.abs(eulers.pitch - 0.3) < 1e-12, eulers.pitch);
+			check("quat-euler-yaw", Math.abs(eulers.yaw + 0.2) < 1e-12, eulers.yaw);
+			check("quat-euler-roll", Math.abs(eulers.roll - 0.1) < 1e-12, eulers.roll);
+			const slerp = new llc.quat(0, 0, 0, 0, llc.f3_t).SLERP(identityQuat.f3 ? identityQuat.f3() : identityQuat.Cast(llc.f3_t), new llc.quat(0, 1, 0, 0, llc.f3_t), 0.5);
+			check("quat-slerp-unit", Math.abs(slerp.Length() - 1) < 1e-12, slerp.Length());
 
 			const failures = checks.filter(function (entry) { return !entry.pass; });
 			const result = {pass: failures.length === 0, count: checks.length, failures: failures};
