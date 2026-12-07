@@ -18,10 +18,13 @@
 	<script src="llc_linear_map_pod.js"></script>
 	<script src="llc_linear_map_pobj.js"></script>
 	<script src="llc_n2.js"></script>
+	<script src="llc_rect2.js"></script>
 	<script src="llc_grid.js"></script>
 	<script src="llc_image.js"></script>
+	<script src="llc_grid_copy.js"></script>
 	<script src="llc_font.js"></script>
 	<script src="llc_font_defaults.js"></script>
+	<script src="llc_gui_text.js"></script>
 	<script src="llc_n3.js"></script>
 	<script src="llc_quat.js"></script>
 	<script src="llc_matrix.js"></script>
@@ -139,6 +142,20 @@
 			});
 			check("font-default-source-bytes", rasterFontBytesMatch, rasterFonts.Fonts.map(font => font.Texture.byte_count()));
 			check("engine-graphics-font-manager", new llc.SEngineGraphics().Fonts instanceof llc.SRasterFontManager, new llc.SEngineGraphics().Fonts);
+			const sourceRect = new llc.rect2(new llc.n2(-2, 3, llc.s1_t), new llc.n2(5, 7, llc.s1_t), llc.s1_t);
+			check("rect2-source-limit", sourceRect.Limit().operatorEquals(new llc.n2(3, 10, llc.s1_t)), sourceRect.Limit());
+			check("rect2-source-cast", sourceRect.u2().operatorEquals(new llc.rect2(new llc.n2(llc.u2_t(-2), 3, llc.u2_t), new llc.n2(5, 7, llc.u2_t), llc.u2_t)), sourceRect.u2());
+			check("rect2-source-range", llc.in_range(new llc.n2(0, 4, llc.s1_t), sourceRect) && !llc.in_range(new llc.n2(3, 4, llc.s1_t), sourceRect), sourceRect);
+			const rasterBits = new BigUint64Array(1), rasterView = new llc.view_bit(rasterBits, 12), rasterCoords = [];
+			rasterView.operatorSet(1, true); rasterView.operatorSet(6, true); rasterView.operatorSet(11, true);
+			check("grid-raster-alpha-bit-ex", llc.grid_raster_alpha_bit_ex(rasterView, new llc.n2(4, 3, llc.u2_t), new llc.n2(3, 2, llc.u2_t), new llc.n2(5, 7, llc.s2_t), new llc.n2(1, 0, llc.s2_t), rasterCoords) === 6 && rasterCoords.map(coord => coord.x + "," + coord.y).join(";") === "5,7;6,8", rasterCoords);
+			const clippedRasterCoords = [];
+			check("grid-raster-alpha-bit-clipped", llc.grid_raster_alpha_bit(new llc.n2(4, 4, llc.u2_t), rasterView, new llc.n2(4, 3, llc.u2_t), new llc.rect2(new llc.n2(-1, 1, llc.s2_t), new llc.n2(3, 2, llc.s2_t), llc.s2_t), new llc.n2(0, 0, llc.s2_t), clippedRasterCoords) === 6 && clippedRasterCoords.map(coord => coord.x + "," + coord.y).join(";") === "0,1;1,2", clippedRasterCoords);
+			const textFont = new llc.imgmonou3_t();
+			textFont.resize(2, 256); textFont.View.operatorSet(65, true); textFont.View.operatorSet(66, true);
+			const textCoords = [], textRect = new llc.rect2(new llc.n2(2, 3, llc.s1_t), new llc.n2(1, 1, llc.s1_t), llc.s1_t);
+			check("gui-text-source-width", llc.textLineCalcWidth(new llc.n2(9, 16, llc.u0_t), "123") === 27, llc.textLineCalcWidth(new llc.n2(9, 16, llc.u0_t), "123"));
+			check("gui-text-source-raster", llc.textLineRaster(new llc.n2(10, 10, llc.u2_t), new llc.n2(1, 1, llc.u0_t), textRect, textFont, "AB", textCoords) === 0 && textCoords.map(coord => coord.x + "," + coord.y).join(";") === "2,3;3,3", textCoords);
 
 			check("min", llc.min(7, -2) === -2, llc.min(7, -2));
 			check("max", llc.max(7, -2) === 7, llc.max(7, -2));

@@ -14,6 +14,9 @@
 	};
 
 	llc.in_range = function in_range(valueToTest, rangeStart, rangeStop) {
+		if (rangeStop === undefined)
+			return llc.in_range(valueToTest.x, rangeStart.Offset.x, rangeStart.Offset.x + rangeStart.Size.x)
+				&& llc.in_range(valueToTest.y, rangeStart.Offset.y, rangeStart.Offset.y + rangeStart.Size.y);
 		return valueToTest >= rangeStart && valueToTest < rangeStop;
 	};
 
