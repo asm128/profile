@@ -15,6 +15,11 @@
 	<script src="llc_quat.js"></script>
 	<script src="llc_matrix.js"></script>
 	<script src="llc_matrix3.js"></script>
+	<script src="llc_orbit.js"></script>
+	<script src="llc_string.js"></script>
+	<script src="llc_enum.js"></script>
+	<script src="llc_celestial_body.js"></script>
+	<script src="llc_planetary_system.js"></script>
 	<script>
 		(function () {
 			"use strict";
@@ -154,6 +159,33 @@
 			viewport.ViewportLH(new llc.n2(1920, 1080, llc.u1_t));
 			check("m4-viewport-x", viewport.MathElement(0, 0) === 960 && viewport.MathElement(3, 0) === 960, viewport.MathElement(0, 0));
 			check("m4-viewport-y", viewport.MathElement(1, 1) === -540 && viewport.MathElement(3, 1) === 540, viewport.MathElement(1, 1));
+
+			check("degrees-to-radians", llc.degreesToRadians(180) === llc.math_pi, llc.degreesToRadians(180));
+			const axialOrientation = new llc.quat(0, 0, 0, 1, llc.f2_t);
+			check("orientation-result", llc.orientationFromEuler(llc.AXIS.Z_POSITIVE, 90, axialOrientation) === 0, axialOrientation);
+			const orbitCenter = new llc.n3(0, 0, 0, llc.f2_t);
+			llc.orbitCenter(llc.AXIS.X_NEGATIVE, 12.5, orbitCenter);
+			check("orbit-center", orbitCenter.operatorEquals(new llc.n3(-12.5, 0, 0, llc.f2_t)), orbitCenter);
+			const orbitVelocity = new llc.n3(0, 0, 0, llc.f2_t);
+			llc.orbitRotation(llc.AXIS.Y_POSITIVE, 4, 1, new llc.quat(0, 0, 0, 1, llc.f2_t), orbitVelocity);
+			check("orbit-rotation", Math.abs(orbitVelocity.y - Math.fround(llc.math_pi_2)) < 1e-6, orbitVelocity.y);
+			check("body-type", llc.bodyTypeFromString("planet") === llc.CELESTIAL_BODY.Planet, llc.bodyTypeFromString("planet"));
+			check("body-subtype", llc.bodySubtypeFromString("gas_giant") === llc.PLANET_TYPE.GasGiant, llc.bodySubtypeFromString("gas_giant"));
+			check("camel-case-hyphen", llc.camelCase("gas-giant") === "GasGiant", llc.camelCase("gas-giant"));
+			check("camel-case-preserves-case", llc.camelCase("gAS_giant") === "GASGiant", llc.camelCase("gAS_giant"));
+			check("body-invalid", llc.bodyTypeFromString("") === 255, llc.bodyTypeFromString(""));
+			const solarFixture = {
+				Sun: {type: "star", mass: 1988500, gm: 132712, diameter: 1391400, escape_velocity: 617.6, rotation_period: 609.12, orbital_period: 1, distance_from_sun: 0},
+				Earth: {type: "planet", subtype: "terrestrial", parent: "Sun", mass: 5.9724, diameter: 12756, density: 5514, gravity: 9.8, escape_velocity: 11.2, rotation_period: 23.9, length_of_day: 24, distance_from_sun: 149.6, perihelion: 147.1, aphelion: 152.1, orbital_period: 365.2, orbital_velocity: 29.8, orbital_inclination: 0, orbital_eccentricity: 0.017, obliquity_to_orbit: 23.4, mean_temperature: 15, surface_pressure: 1, number_of_moons: 1, ring_system: false, global_magnetic_field: true, shader: "psEarth", image_color: "earth_color.png"},
+				Moon: {type: "moon", subtype: "terrestrial", parent: "Earth", mass: 0.07346, diameter: 3475, density: 3344, gravity: 1.6, escape_velocity: 2.4, rotation_period: 655.7, length_of_day: 708.7, distance_from_sun: 0.384, perihelion: 0.363, aphelion: 0.406, orbital_period: 27.3, orbital_velocity: 1, orbital_inclination: 5.1, orbital_eccentricity: 0.055, obliquity_to_orbit: 6.7, mean_temperature: -20, surface_pressure: 0, number_of_moons: 0, ring_system: false, global_magnetic_field: false}
+			};
+			const planetary = new llc.SPlanetarySystem();
+			check("planetary-furthest", llc.planetarySystemSetup(planetary, solarFixture) === 1, llc.planetarySystemSetup(new llc.SPlanetarySystem(), solarFixture));
+			check("planetary-count", planetary.Body.size === 3, planetary.Body.size);
+			check("planetary-parent-earth", planetary.Parent[1] === 0, planetary.Parent[1]);
+			check("planetary-parent-moon", planetary.Parent[2] === 1, planetary.Parent[2]);
+			check("planetary-earth-radius", planetary.Body.Values[1].Body.Radius === Math.fround(6378), planetary.Body.Values[1].Body.Radius);
+			check("planetary-earth-shader", planetary.Shader[1] === "psEarth", planetary.Shader[1]);
 
 			const failures = checks.filter(function (entry) { return !entry.pass; });
 			const result = {pass: failures.length === 0, count: checks.length, failures: failures};
