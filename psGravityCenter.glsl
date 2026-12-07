@@ -1,3 +1,6 @@
+#if defined(LLC_WEB_PRESENTATION)
+uniform int WebSurfaceKind;
+#endif
 vec4			shaderMain(PixelShaderInput inPS) {
 	vec2				scaledUV				= vec2(inPS.world.uv.x * NodeSize.x, inPS.world.uv.y * NodeSize.z);
 	float			margin2					= .00025;
@@ -22,6 +25,9 @@ vec4			shaderMain(PixelShaderInput inPS) {
 }
 
 void main() {
+#if defined(LLC_WEB_PRESENTATION)
+    if(WebSurfaceKind!=31){fragmentColor=vec4(0.0);return;}
+#endif
 	PixelShaderInput inPS;
 	inPS.position = gl_FragCoord;
 	inPS.world = VertexShaderInput(worldPosition, worldNormal, worldUV);

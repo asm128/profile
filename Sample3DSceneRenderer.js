@@ -17,6 +17,10 @@
 			return this.CreateSizeDependentResources(new llc.n2(deviceResources.drawingBufferWidth, deviceResources.drawingBufferHeight, llc.f2_t), orientation);
 		}
 		ReleaseDeviceResources() {
+			if(this.DeviceResources&&this.PlanetaryOrbits){const gl=this.DeviceResources,p=this.PlanetaryOrbits;gl.deleteProgram(p.program);gl.deleteVertexArray(p.layout);for(const key of ["positions","uvs","indices"])gl.deleteBuffer(p[key]);}this.PlanetaryOrbits=null;
+			if(this.DeviceResources&&this.WebPlumes){const gl=this.DeviceResources,p=this.WebPlumes;gl.deleteProgram(p.program);gl.deleteVertexArray(p.layout);gl.deleteBuffer(p.corners);gl.deleteBuffer(p.buffer);}this.WebPlumes=null;
+			if(this.DeviceResources&&this.PlanetaryReadoutResources){const gl=this.DeviceResources,r=this.PlanetaryReadoutResources;gl.deleteProgram(r.program);gl.deleteBuffer(r.buffer);gl.deleteVertexArray(r.layout);for(const texture of r.textures.values())gl.deleteTexture(texture);}this.PlanetaryReadoutResources=null;
+			if(this.DeviceResources){const gl=this.DeviceResources;if(this.PlanetaryHaloProgram)gl.deleteProgram(this.PlanetaryHaloProgram);if(this.PlanetaryHaloBuffer)gl.deleteBuffer(this.PlanetaryHaloBuffer);if(this.PlanetaryHaloLayout)gl.deleteVertexArray(this.PlanetaryHaloLayout);}this.PlanetaryHaloProgram=this.PlanetaryHaloBuffer=this.PlanetaryHaloLayout=this.PlanetaryHaloUniforms=this.PlanetaryHaloProjection=this.PlanetaryHaloBodies=null;
 			const device = this.DeviceResources;
 			if (device) {
 				for (const buffer of this.VertexBuffer) device.deleteBuffer(buffer);
@@ -138,9 +142,12 @@
 				device.uniform1i(device.getUniformLocation(program, "texDiffuse"), 0); device.uniform1i(device.getUniformLocation(program, "texAuxiliary"), 1);
 				program.EngineLights = device.getUniformLocation(program,"EngineLights"); program.EngineLightCount = device.getUniformLocation(program,"EngineLightCount"); program.FragmentClip = device.getUniformLocation(program,"FragmentClip"); program.CannonballMode = device.getUniformLocation(program,"CannonballMode"); program.CannonballProducts = device.getUniformLocation(program,"CannonballProducts"); device.uniform1i(program.EngineLights,2); device.uniform1i(program.CannonballProducts,3);
 				program.ProjectileDepthMode = device.getUniformLocation(program,"ProjectileDepthMode"); program.ProjectileDepthSnapshot = device.getUniformLocation(program,"ProjectileDepthSnapshot"); device.uniform1i(program.ProjectileDepthSnapshot,6);
+				program.WebReactorLight=device.getUniformLocation(program,"WebReactorLight");program.WebReactorAxis=device.getUniformLocation(program,"WebReactorAxis");program.WebSurfaceKind=device.getUniformLocation(program,"WebSurfaceKind");program.WebBoltState=device.getUniformLocation(program,"WebBoltState[0]");
+				program.WebReactorPhase=device.getUniformLocation(program,"WebReactorPhase");
 				this.LinkedPrograms[programIndex] = program;
 			}
 			else device.useProgram(program);
+			if(this.WebPresentation){const web=this.WebPresentation;device.uniform4fv(program.WebReactorLight,web.Light);device.uniform3fv(program.WebReactorAxis,web.Axis);device.uniform1i(program.WebSurfaceKind,model.WebSurfaceKind||10);device.uniform4fv(program.WebBoltState,web.BoltState);device.uniform1f(program.WebReactorPhase,web.Phase);}
 			device.uniform1i(program.FragmentClip,this.FragmentClip ? 1 : 0);
 			device.uniform1i(program.CannonballMode,this.CannonballMode);
 			device.bindBufferBase(device.UNIFORM_BUFFER, 0, this.ConstantBuffer[0]); device.bindBufferBase(device.UNIFORM_BUFFER, 1, this.ConstantBuffer[1]);

@@ -65,6 +65,7 @@
 			if (mesh.GeometryBuffers.length > 0) { const indices = engineScene.Graphics.Buffers.Elements[mesh.GeometryBuffers[0]]; indexCount = indices.Data.length / indices.Desc.Format.TotalBytes(); }
 			const skin = engineScene.Graphics.Skins.Elements[node.Skin], slice = node.Slice < mesh.GeometrySlices.length ? mesh.GeometrySlices[node.Slice].Slice : new llc.range(0, Math.trunc(indexCount / 3), llc.u2_t);
 			nodeConstants.Material = new llc.SRenderMaterial(skin.Material);
+			if(d3dScene.WebPresentation)nodeConstants.WebSurfaceKind=d3dScene.WebPresentation.NodeKinds.get(iNode)||10;
 			if (d3dScene.Render(node.Mesh, slice, skin.Textures, node.Shader, skin.Material.Color.Diffuse.a !== 1, nodeConstants) < 0) return -1;
 		}
 		for (let iAlpha = 0; iAlpha < alpha.length; ++iAlpha) {
@@ -74,6 +75,7 @@
 			if (mesh.GeometryBuffers.length > 0) { const indices = engineScene.Graphics.Buffers.Elements[mesh.GeometryBuffers[0]]; indexCount = indices.Data.length / indices.Desc.Format.TotalBytes(); }
 			const skin = engineScene.Graphics.Skins.Elements[node.Skin], slice = node.Slice < mesh.GeometrySlices.length ? mesh.GeometrySlices[node.Slice].Slice : new llc.range(0, Math.trunc(indexCount / 3), llc.u2_t);
 			nodeConstants.Material = new llc.SRenderMaterial(skin.Material);
+			if(d3dScene.WebPresentation)nodeConstants.WebSurfaceKind=d3dScene.WebPresentation.NodeKinds.get(iNode)||10;
 			if (d3dScene.Render(node.Mesh, slice, skin.Textures, node.Shader, skin.Material.Color.Diffuse.a !== 1, nodeConstants) < 0) return -1;
 		}
 		return 0;

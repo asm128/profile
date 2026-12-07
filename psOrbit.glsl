@@ -1,3 +1,6 @@
+#if defined(LLC_WEB_PRESENTATION)
+void main(){fragmentColor=vec4(0.0);}
+#else
 vec4			shaderMain(PixelShaderInput inPS) {
 	float			margin2					= .00025;
 	bool			markCenter				=
@@ -25,3 +28,5 @@ void main() {
 	inPS.world = VertexShaderInput(worldPosition, worldNormal, worldUV);
 	fragmentColor = shaderMain(inPS);
 }
+
+#endif
