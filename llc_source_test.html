@@ -10,11 +10,17 @@
 	<script src="llc_typeint.js"></script>
 	<script src="llc_math.js"></script>
 	<script src="llc_axis.js"></script>
+	<script src="llc_minmax.js"></script>
 	<script src="llc_n2.js"></script>
 	<script src="llc_n3.js"></script>
 	<script src="llc_quat.js"></script>
 	<script src="llc_matrix.js"></script>
 	<script src="llc_matrix3.js"></script>
+	<script src="llc_camera.js"></script>
+	<script src="llc_color.js"></script>
+	<script src="llc_engine_rendercolor.js"></script>
+	<script src="llc_engine_entity.js"></script>
+	<script src="llc_engine_rendernode.js"></script>
 	<script src="llc_rigid_body.js"></script>
 	<script src="llc_orbit.js"></script>
 	<script src="llc_engine_orbit.js"></script>
@@ -73,6 +79,31 @@
 			check("direction-alias", llc.DIRECTION.FRONT === llc.AXIS.X_POSITIVE, llc.DIRECTION.FRONT);
 			check("align-center", llc.ALIGN.CENTER === 0x0f, llc.ALIGN.CENTER);
 			check("align-depth-center", llc.ALIGN.DCENTER === 0x30, llc.ALIGN.DCENTER);
+			const range = new llc.minmax(10, 20, llc.f2_t);
+			check("minmax-length", range.Length() === 10, range.Length());
+			check("minmax-middle", range.Middle() === 15, range.Middle());
+			check("minmax-weight", range.Weight(15) === .5, range.Weight(15));
+			check("camera-default", new llc.SCameraPoints().Position.operatorEquals(new llc.n3(-.45, .05, -.125, llc.f2_t)), new llc.SCameraPoints().Position);
+			check("color-rgba-pack", new llc.SColorRGBA(1, 2, 3, 4).ToUInt32() === 0x04030201, new llc.SColorRGBA(1, 2, 3, 4).ToUInt32());
+			check("color-bgra-pack", new llc.SColorBGRA(1, 2, 3, 4).ToUInt32() === 0x04030201, new llc.SColorBGRA(1, 2, 3, 4).ToUInt32());
+			check("color-rgba-default-alpha", new llc.SColorRGBA(1, 2, 3).a === 0xff, new llc.SColorRGBA(1, 2, 3).a);
+			check("color-rgba-value-init", new llc.SColorRGBA().a === 0, new llc.SColorRGBA().a);
+			check("color-float-bgra", new llc.SColorFloat(new llc.SColorBGRA(255, 0, 0, 255)).b === 1, new llc.SColorFloat(new llc.SColorBGRA(255, 0, 0, 255)).b);
+			check("color-source-alpha", new llc.SColorFloat(1, 1, 1, .25).operatorMultiply(.5).a === 1, new llc.SColorFloat(1, 1, 1, .25).operatorMultiply(.5).a);
+			check("color-source-alpha-f3", new llc.SColorFloat(1, 1, 1, .25).operatorMultiplyF3(.5).a === .25, new llc.SColorFloat(1, 1, 1, .25).operatorMultiplyF3(.5).a);
+			check("color-bgr-alpha", new llc.SColorFloat(new llc.SColorBGR(0, 0, 255), 128).a === llc.f2_t(128 * llc.BYTE_SCALE), new llc.SColorFloat(new llc.SColorBGR(0, 0, 255), 128).a);
+			check("color-byte-add-scale", llc.BLACK.operatorAdd(new llc.SColorBGR(0, 0, 255)).r === 1, llc.BLACK.operatorAdd(new llc.SColorBGR(0, 0, 255)).r);
+			const entityManager = new llc.SVirtualEntityManager();
+			const entityParentA = entityManager.Create(), entityChild = entityManager.Create(), entityParentB = entityManager.Create();
+			check("entity-parent-first", entityManager.SetParent(entityChild, entityParentA) === 0 && entityManager.GetChildCount(entityParentA) === 1, entityManager.Children);
+			check("entity-parent-move", entityManager.SetParent(entityChild, entityParentB) === 0 && entityManager.GetChildCount(entityParentA) === 0 && entityManager.GetIndexParent(entityChild) === entityParentB, entityManager.Children);
+			check("entity-parent-detach", entityManager.SetParent(entityChild, llc.EID_INVALID) === 0 && entityManager.GetChildCount(entityParentB) === 0, entityManager.Children);
+			check("entity-parent-invalid", entityManager.SetParent(entityChild, 100) < 0, entityManager.GetIndexParent(entityChild));
+			const renderNodes = new llc.SRenderNodeManager();
+			check("render-node-create", renderNodes.Create() === 0 && renderNodes.RenderNodes[0].Mesh === 0xffffffff, renderNodes.RenderNodes[0]);
+			renderNodes.Flags[0].NoDraw = true; renderNodes.Lights[0] = [new llc.SLight()]; renderNodes.Transforms[0].Material.SpecularPower = 17;
+			check("render-node-clone", renderNodes.Clone(0) === 1 && renderNodes.Flags[1].NoDraw && renderNodes.Lights[1] === renderNodes.Lights[0] && renderNodes.Transforms[1].Material.SpecularPower === 17, renderNodes.Flags[1]);
+			check("render-node-delete", renderNodes.Delete(0) === 1 && renderNodes.size === 1, renderNodes.size);
 
 			const n2a = new llc.n2(3, 4, llc.f2_t);
 			check("n2-length", n2a.Length() === 5, n2a.Length());
