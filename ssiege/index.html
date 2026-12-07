@@ -19,7 +19,7 @@ canvas { display:block; width:100%; height:100%; }
 <canvas id="webgl-canvas"></canvas>
 <div id="status">Loading SsiegE…</div>
 <div class="controls">
-<label for="camera">Camera</label><select id="camera"><option value="original">SsiegE</option><option value="earth">Earth</option><option value="ship">Ship</option></select>
+<label for="camera">Camera</label><select id="camera"><option value="original">SsiegE</option><option value="earth">Earth</option><option value="game" selected>Galaxy Hell</option><option value="ship">Ship</option></select>
 <input id="time" type="range" min="0" max="2.5" step="0.01" value="1" aria-label="Time scale"><output id="time-value" for="time">1.00×</output>
 <button id="interface-toggle" type="button" aria-label="Toggle interface" title="Toggle interface"></button>
 </div>
@@ -114,6 +114,8 @@ canvas { display:block; width:100%; height:100%; }
 <script src="../ssiege_game.js"></script>
 <script src="../galaxy_hell_setup.js"></script>
 <script src="../galaxy_hell_update.js"></script>
+<script src="../galaxy_hell_draw.js"></script>
+<script src="../galaxy_hell_win32.js"></script>
 <script>
 (function () {
  "use strict";
@@ -129,8 +131,23 @@ canvas { display:block; width:100%; height:100%; }
   llc.rasterFontDefaults(world.Engine.Scene.Graphics.Fonts);
   if (ssg.ssiegeGameSetup(world) < 0) throw new Error("ssiegeGameSetup failed");
   world.Engine.Update(0);
+  const game = new ghg.SGalaxyHell(); game.PilotsReset(); game.PlayState.GlobalState.Stage = 27;
+  if (ghg.solarSystemSetup(game,new llc.n2(canvas.width,canvas.height,llc.u1_t)) < 0) throw new Error("Galaxy Hell setup failed");
+  game.ShipState.Engine.Update(0);
+  const gameInput = {KeyboardCurrent:{KeyState:new Uint8Array(256)}};
+  const controller = game.ShipControllers[0];
+  function gameKey(event,value) {
+   if (value && ["INPUT","SELECT","BUTTON"].includes(event.target.tagName)) return;
+   const keys = gameInput.KeyboardCurrent.KeyState; keys[event.keyCode] = value;
+   if (event.code === "ShiftLeft") keys[160] = value; if (event.code === "ShiftRight") keys[161] = value; if (event.code === "ControlLeft") keys[162] = value; if (event.code === "ControlRight") keys[163] = value;
+   controller.Forward = keys[38] || keys[87]; controller.Back = keys[40] || keys[83]; controller.Left = keys[37] || keys[65]; controller.Right = keys[39] || keys[68]; controller.Turbo = keys[163] || keys[17] || keys[160] || keys[16];
+   if (event.code.startsWith("Arrow")) event.preventDefault();
+  }
+  addEventListener("keydown",function (event) { gameKey(event,1); }); addEventListener("keyup",function (event) { gameKey(event,0); });
+  addEventListener("blur",function () { Object.assign(controller,new ghg.SShipController()); gameInput.KeyboardCurrent.KeyState.fill(0); });
   const renderer = new llc.Sample3DSceneRenderer();
   if (renderer.Initialize(device) < 0) throw new Error("Renderer initialization failed");
+  const gameRenderer = new llc.Sample3DSceneRenderer(); if (gameRenderer.Initialize(device) < 0) throw new Error("Game renderer initialization failed");
   const graphics = world.Engine.Scene.Graphics;
   if (llc.d3dCreateBuffersFromEngineMeshes(device, graphics.Meshes, graphics.Buffers, renderer.IndexBuffer, renderer.VertexBuffer) < 0) throw new Error("Mesh upload failed");
   if (llc.d3dCreateTexturesFromEngineSurfaces(device, graphics.Surfaces, renderer.ShaderResourceView) < 0) throw new Error("Texture upload failed");
@@ -138,29 +155,39 @@ canvas { display:block; width:100%; height:100%; }
   canvas.dataset.entities = String(world.Engine.Entities.size); canvas.dataset.bodies = String(world.SolarSystem.PlanetarySystem.Body.size);
   canvas.dataset.cranes = String(world.Engine.GetChildren(world.ShipCore).filter(function (id) { return world.Engine.Entities.Names[id] === "Ship Crane"; }).length);
   canvas.dataset.depthClamp = String(Boolean(device.getExtension("EXT_depth_clamp")));
+  canvas.dataset.gameEntities = String(game.ShipState.Engine.Entities.size); canvas.dataset.gameShips = String(game.ShipState.SpaceshipManager.ShipCores.length);
   const inputEvents = [], outputEvents = [];
   let lastTime = performance.now(), secondsTotal = 0, frameCount = 0, meterFrames = 0, meterStart = lastTime;
   function frame(now) {
    try {
-    const seconds = (now - lastTime) * .001 * Number(timeControl.value); lastTime = now; secondsTotal += seconds;
+    const actualSeconds = (now - lastTime) * .001, seconds = actualSeconds * Number(timeControl.value); lastTime = now; secondsTotal += seconds;
     if (ssg.ssiegeGameUpdate(world, inputEvents, outputEvents, seconds) < 0) throw new Error("ssiegeGameUpdate failed");
     const width = Math.round(innerWidth * devicePixelRatio), height = Math.round(innerHeight * devicePixelRatio);
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    game.CustomTimeScale = Number(timeControl.value); game.DrawCache.RenderTargetMetrics = new llc.n2(width,height,llc.u1_t);
+    if (ghg.solarSystemUpdate(game,actualSeconds,gameInput,[]) < 0) throw new Error("Galaxy Hell update failed");
+    const earth = world.Engine.Scene.RenderNodes.Transforms[world.Engine.GetRenderNode(world.SolarSystem.EntityMap.Bodies[3])].Model.GetTranslation();
+    const coreUnit = world.Engine.Integrator.BoundingVolumes[world.Engine.GetRigidBody(world.ShipCore)].HalfSizes.x * 2, gameDomain = new llc.m4(null,llc.f2_t); gameDomain.Scale(new llc.n3(coreUnit,coreUnit,coreUnit,llc.f2_t),true); gameDomain.SetTranslation(earth,false);
     let position = world.Camera.Position, target = world.Camera.Target;
     if (cameraSelect.value === "earth") {
      target = world.Engine.Scene.RenderNodes.Transforms[world.Engine.GetRenderNode(world.SolarSystem.EntityMap.Bodies[3])].Model.GetTranslation();
      position = target.operatorAdd(target.operatorMultiply(-1).Normalize().operatorMultiply(.007)).operatorAdd(new llc.n3(0, .0015, 0, llc.f2_t));
+    } else if (cameraSelect.value === "game") {
+     const camera = game.ShipState.Scene.Global.Camera[game.ShipState.Scene.Global.CameraMode]; position = gameDomain.Transform(camera.Position); target = gameDomain.Transform(camera.Target);
     } else if (cameraSelect.value === "ship") {
      target = world.Engine.Scene.RenderNodes.Transforms[world.Engine.GetRenderNode(world.ShipCore)].Model.GetTranslation();
      position = target.operatorAdd(new llc.n3(.025, .02, -.035, llc.f2_t));
     }
     device.bindFramebuffer(device.FRAMEBUFFER, null); device.viewport(0, 0, width, height); device.depthMask(true); device.clearColor(0,0,0,1); device.clearDepth(1); device.clear(device.COLOR_BUFFER_BIT | device.DEPTH_BUFFER_BIT);
     if (llc.d3dDrawEngineScene(renderer, world.Engine.Scene, new llc.n2(width, height, llc.u1_t), new llc.n3(0,0,0,llc.f2_t), position, target, world.Camera.NearFar, secondsTotal) < 0) throw new Error("Scene draw failed");
+    game.DrawCache.LightPointsWorld.clear(); game.DrawCache.LightColorsWorld.clear(); ghg.getLightArrays(game.ShipState,game.DecoState,game.DrawCache.LightPointsWorld,game.DrawCache.LightColorsWorld,ghg.DEBRIS_COLORS);
+    if (ghg.drawShipsGPU(gameRenderer,game,game.DrawCache,gameDomain.operatorMultiply(renderer.ConstantBufferScene.VPS),new llc.n2(width,height,llc.u1_t)) < 0) throw new Error("Galaxy Hell draw failed"); canvas.dataset.gameNodes = String(gameRenderer.DrawnNodes);
     canvas.dataset.frame = String(++frameCount); canvas.dataset.camera = cameraSelect.value; canvas.dataset.seconds = String(secondsTotal);
+    const playerPosition = game.ShipState.GetShipPosition(0); canvas.dataset.playerPosition = JSON.stringify([playerPosition.x,playerPosition.y,playerPosition.z]); canvas.dataset.playerController = JSON.stringify(controller); canvas.dataset.playerHealth = String(game.ShipState.SpaceshipManager.ShipCores[0].Health); canvas.dataset.playerBullets = String(game.ShipState.SpaceshipManager.ShipScores[0].Bullets);
     ++meterFrames;
     if (now - meterStart >= 500) {
      const fps = meterFrames * 1000 / (now - meterStart);
-     status.textContent = "SsiegE · " + canvas.dataset.bodies + " bodies · " + canvas.dataset.entities + " entities · " + canvas.dataset.cranes + " cranes\n" + fps.toFixed(1) + " FPS · " + (1000 / fps).toFixed(2) + " ms";
+     status.textContent = "SsiegE + Galaxy Hell · " + canvas.dataset.bodies + " bodies · " + canvas.dataset.gameShips + " ships · " + canvas.dataset.cranes + " cranes\n" + fps.toFixed(1) + " FPS · " + (1000 / fps).toFixed(2) + " ms";
      canvas.dataset.fps = fps.toFixed(2); meterStart = now; meterFrames = 0;
     }
     requestAnimationFrame(frame);

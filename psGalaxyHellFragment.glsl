@@ -1,0 +1,1 @@
+void main() { GalaxyHellPixel inputPixel = GalaxyHellPixel(gl_FragCoord,galaxyWorldPosition.xyz / galaxyWorldPosition.w,galaxyUV.xy / galaxyUV.z,galaxyNormal); if(!gl_FrontFacing) inputPixel.Normal = -inputPixel.Normal; fragmentColor = vec4(shadeGalaxyHell(inputPixel),1.0); }

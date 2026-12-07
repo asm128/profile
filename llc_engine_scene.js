@@ -26,9 +26,9 @@
 		vertices.Data = new Uint8Array(vertexValues.buffer);
 		const normalValues = new Float32Array(geometry.Normals.length * 3);
 		for (let index = 0; index < geometry.Normals.length; ++index) {
-			normalValues[index * 3 + 0] = geometry.Normals[index].x;
-			normalValues[index * 3 + 1] = geometry.Normals[index].y;
-			normalValues[index * 3 + 2] = geometry.Normals[index].z;
+			normalValues[index * 3 + 0] = geometry.Normals[index]?.x;
+			normalValues[index * 3 + 1] = geometry.Normals[index]?.y;
+			normalValues[index * 3 + 2] = geometry.Normals[index]?.z;
 		}
 		normals.Data = new Uint8Array(normalValues.buffer);
 		const uvValues = new Float32Array(geometry.TextureCoords.length * 2);
@@ -50,12 +50,14 @@
 			this.LightDirection = new llc.n3(0, 0, 0, llc.f2_t); this.LightSpotPower = 0; this.LightPosition = new llc.n3(0, 0, 0, llc.f2_t); this.PaddingB = 0;
 		}
 	};
+	llc.SRenderLight = class SRenderLight { constructor(other) { this.Color = new llc.SRenderColor(other ? other.Color : undefined); this.Position = other ? other.Position.f2() : new llc.n3(0,0,0,llc.f2_t); this.Range = other ? other.Range : 0; this.Direction = other ? other.Direction.f2() : new llc.n3(0,0,0,llc.f2_t); this.SpotPower = other ? other.SpotPower : 0; this.Type = other ? other.Type : llc.LIGHT_TYPE.Point; this.Padding = other ? other.Padding.slice() : [0,0,0]; } };
+	llc.lightFilter = function lightFilter(position,lights,selected) { selected.clear(); for (const light of lights) if (light.Type === llc.LIGHT_TYPE.Directional || light.Range > 0 && light.Position.operatorSubtract(position).LengthSquared() < llc.f2_t(light.Range * light.Range)) if (selected.push_back(new llc.SRenderLight(light)) < 0) return -1; return 0; };
 	llc.SPSIn = class SPSIn {
-		constructor(nodeConstants) { this.NodeConstants = nodeConstants; this.WeightedPosition = new llc.n3(0, 0, 0, llc.f2_t); this.WeightedNormal = new llc.n3(0, 0, 0, llc.f2_t); this.WeightedUV = new llc.n2(0, 0, llc.f2_t); this.Material = new llc.SRenderMaterial(); this.Surfaces = []; }
+		constructor(nodeConstants) { this.NodeConstants = nodeConstants; this.WeightedPosition = new llc.n3(0, 0, 0, llc.f2_t); this.WeightedNormal = new llc.n3(0, 0, 0, llc.f2_t); this.WeightedUV = new llc.n2(0, 0, llc.f2_t); this.Material = new llc.SRenderMaterial(); this.Surfaces = []; this.Lights = []; }
 	};
 	llc.SVSCache = class SVSCache { constructor() { this.TriangleWeights = []; this.SolidPixelCoords = []; this.WireframePixelCoords = []; } };
 	llc.SVSOutput = class SVSOutput { constructor() { this.PositionsWorld = []; this.PositionsScreen = []; this.Normals = []; this.NormalsScreen = []; this.UVs = []; } };
-	llc.SEngineRenderCache = class SEngineRenderCache { constructor() { this.VertexShaderOutput = new llc.SVSOutput(); this.VertexShaderCache = new llc.SVSCache(); } };
+	llc.SEngineRenderCache = class SEngineRenderCache { constructor() { this.VertexShaderOutput = new llc.SVSOutput(); this.VertexShaderCache = new llc.SVSCache(); this.LightsWorld = new llc.array_pod(); this.LightsNode = new llc.array_pod(); } };
 	llc.SSkin = class SSkin { constructor(other) { this.Material = new llc.SRenderMaterial(other ? other.Material : undefined); this.Textures = other ? other.Textures.slice() : []; } };
 	llc.SSkinManager = class SSkinManager extends llc.llc_linear_map_pobj { constructor() { super(llc.SSkin); } };
 	llc.SShaderManager = class SShaderManager extends llc.llc_linear_map_pobj {
@@ -68,6 +70,18 @@
 	llc.SRenderNodeList = class SRenderNodeList { constructor() { this.Solid = []; this.Alpha = []; } };
 	llc.SEngineScene = class SEngineScene {
 		constructor() { this.Graphics = new llc.SEngineGraphics(); this.RenderNodes = new llc.SRenderNodeManager(); this.RenderCache = new llc.SEngineRenderCache(); }
+		BuildLightList(lights) {
+			lights.clear();
+			for (let iNode = 0; iNode < this.RenderNodes.size; ++iNode) {
+				if (!this.RenderNodes.Lights[iNode]) continue; const model = this.RenderNodes.BaseTransforms[iNode].Model.operatorMultiply(this.RenderNodes.Transforms[iNode].Model);
+				for (const reference of this.RenderNodes.Lights[iNode]) {
+					const append = function (source) { const light = new llc.SRenderLight(); light.Type = reference.Type; light.Color = new llc.SRenderColor(source.Color); light.Position = model.GetTranslation(); if ("Direction" in source) light.Direction = model.TransformDirection(source.Direction).Normalize(); if ("Range" in source) light.Range = source.Range; if ("SpotPower" in source) light.SpotPower = source.SpotPower; return lights.push_back(light); };
+					const appendGroup = function (groups) { if (reference.Index >= groups.length) return -1; if (groups[reference.Index]) for (const light of groups[reference.Index]) if (append(light) < 0) return -1; return 0; };
+					switch (reference.Type) { case llc.LIGHT_TYPE.Directional: if (appendGroup(this.RenderNodes.LightsDirectional) < 0) return -1; break; case llc.LIGHT_TYPE.Point: if (appendGroup(this.RenderNodes.LightsPoint) < 0) return -1; break; case llc.LIGHT_TYPE.Spot: if (appendGroup(this.RenderNodes.LightsSpot) < 0) return -1; break; default: return -9; }
+				}
+			}
+			return 0;
+		}
 		CreateRenderNode(geometry, name, createSkin) {
 			const bufferIDs = llc.createBuffers(this.Graphics.Buffers, geometry);
 			const iMesh = this.Graphics.Meshes.Create();

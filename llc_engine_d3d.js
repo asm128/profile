@@ -61,10 +61,12 @@
 		if (llc.fileToMemory(new URL("ShaderShared.glsl", shaderSourceURI).href, shared) < 0 || llc.fileToMemory(new URL("PixelShaderShared.glsl", shaderSourceURI).href, pixelShared) < 0 || llc.fileToMemory(new URL("ShaderColors.glsl", shaderSourceURI).href, colors) < 0) return -1;
 		const sharedText = shared.concat(pixelShared, colors).map(function (value) { return String.fromCharCode(value); }).join("");
 		for (let iShader = 0; iShader < engineShaders.size; ++iShader) {
-			const shaderName = engineShaders.Names[iShader], filePS = [];
+			const shaderName = engineShaders.Names[iShader], filePS = [], includeBytes = [];
+			const sourceFunction = engineShaders.Elements[iShader];
+			if (sourceFunction && sourceFunction.GLSLIncludes) for (const include of sourceFunction.GLSLIncludes) { const bytes = []; if (llc.fileToMemory(new URL(include,shaderSourceURI).href,bytes) < 0) return -1; includeBytes.push(...bytes); }
 			if (llc.fileToMemory(new URL(shaderName + ".glsl", shaderSourceURI).href, filePS) < 0) return -1;
 			const shader = device.createShader(device.FRAGMENT_SHADER); if (!shader) return -1;
-			device.shaderSource(shader, "#version 300 es\nprecision highp float;\nprecision highp int;\n" + sharedText + filePS.map(function (value) { return String.fromCharCode(value); }).join(""));
+			device.shaderSource(shader, "#version 300 es\nprecision highp float;\nprecision highp int;\n" + sharedText + includeBytes.concat(filePS).map(function (value) { return String.fromCharCode(value); }).join(""));
 			device.compileShader(shader);
 			if (!device.getShaderParameter(shader, device.COMPILE_STATUS)) { console.error(shaderName + ": " + device.getShaderInfoLog(shader)); return -1; }
 			pixelShaders.push(shader);

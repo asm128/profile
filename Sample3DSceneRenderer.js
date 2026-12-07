@@ -7,7 +7,7 @@
 			this.VertexBuffer = []; this.IndexBuffer = []; this.InputLayout = []; this.VertexShader = []; this.PixelShader = []; this.ConstantBuffer = []; this.SamplerStates = []; this.ShaderResourceView = [];
 			this.BlendState = []; this.RasterizerState = []; this.DepthStencilState = []; this.BoundShaderResourceCount = 0;
 			this.ConstantBufferScene = new llc.SEngineSceneConstants(); this.TotalSecondsElapsed = 0;
-			this.LinkedPrograms = []; this.DepthClamp = null;
+			this.LinkedPrograms = []; this.DepthClamp = null; this.RenderCache = new llc.SEngineRenderCache(); this.LightBuffer = null; this.LightHeight = 0; this.LightData = new Float32Array(24);
 		}
 		Initialize(deviceResources) {
 			this.DeviceResources = deviceResources;
@@ -27,9 +27,11 @@
 				for (const sampler of this.SamplerStates) device.deleteSampler(sampler);
 				for (const texture of this.ShaderResourceView) device.deleteTexture(texture);
 				for (const program of this.LinkedPrograms) if (program) device.deleteProgram(program);
+				if (this.LightBuffer) device.deleteTexture(this.LightBuffer);
 			}
 			this.VertexBuffer.length = 0; this.IndexBuffer.length = 0; this.InputLayout.length = 0; this.VertexShader.length = 0; this.PixelShader.length = 0; this.ConstantBuffer.length = 0; this.SamplerStates.length = 0; this.ShaderResourceView.length = 0;
 			this.BlendState.length = 0; this.RasterizerState.length = 0; this.DepthStencilState.length = 0; this.LinkedPrograms.length = 0; this.BoundShaderResourceCount = 0;
+			this.LightBuffer = null; this.LightHeight = 0;
 		}
 		CreateDeviceResources(device) {
 			this.ReleaseDeviceResources();
@@ -86,7 +88,15 @@
 			this.ConstantBufferScene.View = view.GetTranspose();
 			return 0;
 		}
-		Render(iMesh, indexRange, iTextures, iShader, alpha, constantBufferModel) {
+		CreateVertexShader(name) { const shared = [], source = [], device = this.DeviceResources; if (llc.fileToMemory(new URL("ShaderShared.glsl",shaderSourceURI).href,shared) < 0 || llc.fileToMemory(new URL(name + ".glsl",shaderSourceURI).href,source) < 0) return -1; const shader = device.createShader(device.VERTEX_SHADER); if (!shader) return -1; device.shaderSource(shader,"#version 300 es\nprecision highp float;\nprecision highp int;\n" + shared.concat(source).map(function (value) { return String.fromCharCode(value); }).join("")); device.compileShader(shader); if (!device.getShaderParameter(shader,device.COMPILE_STATUS)) { console.error(device.getShaderInfoLog(shader)); return -1; } return this.VertexShader.push(shader) - 1; }
+		SetLights(lights) {
+			if (lights.length > Math.floor(0xffffffff / 96)) return -1;
+			const device = this.DeviceResources, height = llc.max(1,lights.length), bytes = new ArrayBuffer(height * 96), values = new Float32Array(bytes), fields = new DataView(bytes);
+			for (let i = 0; i < lights.length; ++i) { const light = lights[i], color = light.Color, offset = i * 24; values.set([color.Diffuse.r,color.Diffuse.g,color.Diffuse.b,color.Diffuse.a,color.Ambient.r,color.Ambient.g,color.Ambient.b,color.Ambient.a,color.Specular.r,color.Specular.g,color.Specular.b,color.Specular.a,light.Position.x,light.Position.y,light.Position.z,light.Range,light.Direction.x,light.Direction.y,light.Direction.z,light.SpotPower],offset); fields.setUint32(i*96+80,light.Type,true); fields.setUint32(i*96+84,light.Padding[0],true); fields.setUint32(i*96+88,light.Padding[1],true); fields.setUint32(i*96+92,light.Padding[2],true); }
+			if (!this.LightBuffer) { this.LightBuffer = device.createTexture(); if (!this.LightBuffer) return -1; }
+			device.activeTexture(device.TEXTURE2); device.bindTexture(device.TEXTURE_2D,this.LightBuffer); device.bindSampler(2,null); device.texParameteri(device.TEXTURE_2D,device.TEXTURE_MIN_FILTER,device.NEAREST); device.texParameteri(device.TEXTURE_2D,device.TEXTURE_MAG_FILTER,device.NEAREST); device.texParameteri(device.TEXTURE_2D,device.TEXTURE_MAX_LEVEL,0); if (height > this.LightHeight) { if (height > device.getParameter(device.MAX_TEXTURE_SIZE)) return -1; device.texImage2D(device.TEXTURE_2D,0,device.RGBA32F,6,height,0,device.RGBA,device.FLOAT,null); this.LightHeight = height; } if (lights.length) device.texSubImage2D(device.TEXTURE_2D,0,0,0,6,lights.length,device.RGBA,device.FLOAT,values); this.LightData = values; return 0;
+		}
+		Render(iMesh, indexRange, iTextures, iShader, alpha, constantBufferModel,lights,vertexShader = 0) {
 			if (iTextures.length > 128) return -1;
 			const device = this.DeviceResources, model = constantBufferModel, scene = this.ConstantBufferScene;
 			const material = model.Material, color = material.Color;
@@ -102,17 +112,18 @@
 			device.enableVertexAttribArray(0); device.vertexAttribPointer(0, 3, device.FLOAT, false, 32, 0);
 			device.enableVertexAttribArray(1); device.vertexAttribPointer(1, 3, device.FLOAT, false, 32, 12);
 			device.enableVertexAttribArray(2); device.vertexAttribPointer(2, 2, device.FLOAT, false, 32, 24);
-			let program = this.LinkedPrograms[iShader];
+			const programIndex = iShader + vertexShader * this.PixelShader.length;
+			let program = this.LinkedPrograms[programIndex];
 			if (!program) {
 				program = device.createProgram(); if (!program) return -1;
-				device.attachShader(program, this.VertexShader[0]); device.attachShader(program, this.PixelShader[iShader]); device.linkProgram(program);
+				device.attachShader(program, this.VertexShader[vertexShader]); device.attachShader(program, this.PixelShader[iShader]); device.linkProgram(program);
 				if (!device.getProgramParameter(program, device.LINK_STATUS)) { console.error(device.getProgramInfoLog(program)); return -1; }
 				const nodeBlock = device.getUniformBlockIndex(program, "SRenderNodeConstants"), sceneBlock = device.getUniformBlockIndex(program, "SEngineSceneConstants");
 				if (nodeBlock !== device.INVALID_INDEX) device.uniformBlockBinding(program, nodeBlock, 0);
 				if (sceneBlock !== device.INVALID_INDEX) device.uniformBlockBinding(program, sceneBlock, 1);
 				device.useProgram(program);
 				device.uniform1i(device.getUniformLocation(program, "texDiffuse"), 0); device.uniform1i(device.getUniformLocation(program, "texAuxiliary"), 1);
-				this.LinkedPrograms[iShader] = program;
+				this.LinkedPrograms[programIndex] = program;
 			}
 			else device.useProgram(program);
 			device.bindBufferBase(device.UNIFORM_BUFFER, 0, this.ConstantBuffer[0]); device.bindBufferBase(device.UNIFORM_BUFFER, 1, this.ConstantBuffer[1]);
@@ -122,6 +133,7 @@
 				device.activeTexture(device.TEXTURE0 + iTexture); device.bindTexture(device.TEXTURE_2D, iTexture < iTextures.length ? this.ShaderResourceView[iTextures[iTexture]] : null); device.bindSampler(iTexture, this.SamplerStates[0]);
 			}
 			this.BoundShaderResourceCount = iTextures.length;
+			if (lights !== undefined) { if (this.SetLights(lights) < 0) return -1; device.uniform1i(device.getUniformLocation(program,"EngineLights"),2); device.uniform1ui(device.getUniformLocation(program,"EngineLightCount"),lights.length); }
 			device.enable(device.CULL_FACE); device.cullFace(this.RasterizerState[alpha ? 1 : 0].Cull); device.frontFace(device.CCW);
 			if (this.DepthClamp) device.enable(this.DepthClamp.DEPTH_CLAMP_EXT);
 			const blend = this.BlendState[alpha ? 1 : 0];
