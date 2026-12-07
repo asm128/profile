@@ -13,6 +13,7 @@
 	<script src="llc_n2.js"></script>
 	<script src="llc_n3.js"></script>
 	<script src="llc_quat.js"></script>
+	<script src="llc_matrix.js"></script>
 	<script>
 		(function () {
 			"use strict";
@@ -108,6 +109,20 @@
 			check("quat-euler-roll", Math.abs(eulers.roll - 0.1) < 1e-12, eulers.roll);
 			const slerp = new llc.quat(0, 0, 0, 0, llc.f3_t).SLERP(identityQuat.f3 ? identityQuat.f3() : identityQuat.Cast(llc.f3_t), new llc.quat(0, 1, 0, 0, llc.f3_t), 0.5);
 			check("quat-slerp-unit", Math.abs(slerp.Length() - 1) < 1e-12, slerp.Length());
+
+			const matrixA = new llc.m3([1, 2, 3, 0, 1, 4, 5, 6, 0], llc.f3_t);
+			check("matrix-index-row", llc.matrixIndex(3, llc.MATRIX_LAYOUT.ROW_MAJOR, 2, 1) === 7, llc.matrixIndex(3, llc.MATRIX_LAYOUT.ROW_MAJOR, 2, 1));
+			check("matrix-index-column", llc.matrixIndex(3, llc.MATRIX_LAYOUT.COLUMN_MAJOR, 2, 1) === 5, llc.matrixIndex(3, llc.MATRIX_LAYOUT.COLUMN_MAJOR, 2, 1));
+			check("matrix-determinant", llc.matrixDeterminant(3, matrixA) === 1, llc.matrixDeterminant(3, matrixA));
+			const matrixInverse = llc.matrixInverse(3, matrixA);
+			const matrixProduct = llc.matrixMultiply(3, matrixA, matrixInverse);
+			check("matrix-inverse-product", llc.matrixEqual(3, matrixProduct, llc.matrixIdentity(3, llc.m3)), Array.from(matrixProduct.Value));
+			const singular = new llc.m3([1, 2, 3, 2, 4, 6, 3, 6, 9], llc.f3_t);
+			check("matrix-singular-identity", llc.matrixEqual(3, llc.matrixInverse(3, singular), llc.matrixIdentity(3, llc.m3)), "singular");
+			const matrixTranspose = llc.matrixTranspose(3, matrixA);
+			check("matrix-transpose", matrixTranspose.get(0, 1) === 0 && matrixTranspose.get(1, 0) === 2, Array.from(matrixTranspose.Value));
+			const matrixInterpolated = llc.matrixInterpolate(3, llc.matrixIdentity(3, llc.m3), llc.matrixScale(3, llc.matrixIdentity(3, llc.m3), 3), 0.25);
+			check("matrix-interpolate", matrixInterpolated.get(0, 0) === 1.5, matrixInterpolated.get(0, 0));
 
 			const failures = checks.filter(function (entry) { return !entry.pass; });
 			const result = {pass: failures.length === 0, count: checks.length, failures: failures};
