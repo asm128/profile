@@ -1,0 +1,124 @@
+(function (llc) {
+	"use strict";
+
+	llc.updateEntityTransforms = function updateEntityTransforms(iEntity, entity, managedEntities, integrator, renderNodes) {
+		const children = managedEntities.Children[iEntity];
+		if (entity.RenderNode !== llc.EID_INVALID) {
+			const transforms = renderNodes.Transforms[entity.RenderNode];
+			const worldTransform = transforms.Model;
+			if (entity.RigidBody === llc.EID_INVALID) worldTransform.Identity();
+			else integrator.GetTransform(entity.RigidBody, worldTransform);
+			if (entity.Parent !== llc.EID_INVALID) {
+				const entityParent = managedEntities.Entities[entity.Parent];
+				if (entityParent.RenderNode !== llc.EID_INVALID) worldTransform.Assign(worldTransform.operatorMultiply(renderNodes.Transforms[entityParent.RenderNode].Model));
+				else if (entityParent.RigidBody !== llc.EID_INVALID) worldTransform.Assign(worldTransform.operatorMultiply(integrator.TransformsLocal[entityParent.RigidBody]));
+			}
+			transforms.ModelInverse = worldTransform.GetInverse();
+			transforms.ModelInverseTranspose = transforms.ModelInverse.GetTranspose();
+		}
+		else if (entity.RigidBody !== llc.EID_INVALID) {
+			const worldTransform = integrator.TransformsLocal[entity.RigidBody];
+			integrator.GetTransform(entity.RigidBody, worldTransform);
+			if (entity.Parent !== llc.EID_INVALID) {
+				const entityParent = managedEntities.Entities[entity.Parent];
+				if (entityParent.RenderNode !== llc.EID_INVALID) worldTransform.Assign(worldTransform.operatorMultiply(renderNodes.Transforms[entityParent.RenderNode].Model));
+				else if (entityParent.RigidBody !== llc.EID_INVALID) worldTransform.Assign(worldTransform.operatorMultiply(integrator.TransformsLocal[entityParent.RigidBody]));
+			}
+		}
+		if (children) for (let iChild = 0; iChild < children.length; ++iChild) {
+			const iChildEntity = children[iChild];
+			llc.updateEntityTransforms(iChildEntity, managedEntities.Entities[iChildEntity], managedEntities, integrator, renderNodes);
+		}
+		return 0;
+	};
+
+	llc.SEngine = class SEngine {
+		constructor() {
+			this.Scene = new llc.SEngineScene(); this.Entities = new llc.SVirtualEntityManager(); this.Integrator = new llc.SRigidBodyIntegrator();
+			this.ParamsBox = new llc.linear_map_pod(); this.ParamsDisc = new llc.linear_map_pod(); this.ParamsCircleSide = new llc.linear_map_pod(); this.ParamsCylinderWall = new llc.linear_map_pod(); this.ParamsCylinder = new llc.linear_map_pod(); this.ParamsFigure0 = new llc.linear_map_pod(); this.ParamsGrid = new llc.linear_map_pod(); this.ParamsHelixHalf = new llc.linear_map_pod(); this.ParamsHelix = new llc.linear_map_pod(); this.ParamsSphere = new llc.linear_map_pod(); this.ParamsTube = new llc.linear_map_pod(); this.ParamsRingSide = new llc.linear_map_pod(); this.ParamsRingFlat = new llc.linear_map_pod();
+			this.Images = new llc.linear_map_pod();
+		}
+		GetRigidBody(idEntity) { return this.Entities.Entities[idEntity].RigidBody; }
+		GetRenderNode(idEntity) { return this.Entities.Entities[idEntity].RenderNode; }
+		GetParentIndex(idEntity) { return this.Entities.Entities[idEntity].Parent; }
+		GetChildCount(idEntity) { const children = this.Entities.Children[idEntity]; return children ? children.length : 0; }
+		GetChildren(idEntity) { return this.Entities.Children[idEntity] || []; }
+		GetBodyFlags(idEntity) { return this.Integrator.GetBodyFlags(this.GetRigidBody(idEntity)); }
+		GetBodyFrame(idEntity) { return this.Integrator.GetBodyFrame(this.GetRigidBody(idEntity)); }
+		GetBodyForces(idEntity) { return this.Integrator.GetBodyForces(this.GetRigidBody(idEntity)); }
+		GetBodyMass(idEntity) { return this.Integrator.GetBodyMass(this.GetRigidBody(idEntity)); }
+		GetBodyCenter(idEntity) { return this.Integrator.GetBodyCenter(this.GetRigidBody(idEntity)); }
+		SetParent(idEntity, idParent) { return this.Entities.SetParent(idEntity, idParent); }
+		Update(secondsLastFrame) {
+			this.Integrator.Integrate(secondsLastFrame);
+			for (let iEntity = 0; iEntity < this.Entities.size; ++iEntity) {
+				const entity = this.Entities.Entities[iEntity];
+				if (entity.Parent !== llc.EID_INVALID) continue;
+				llc.updateEntityTransforms(iEntity, entity, this.Entities, this.Integrator, this.Scene.RenderNodes);
+			}
+			return 0;
+		}
+		Clone(iEntitySource, cloneSkin, cloneSurfaces, cloneShaders) {
+			const entitySource = this.Entities.Entities[iEntitySource];
+			const iEntityNew = this.Entities.Create();
+			const entityNew = this.Entities.Entities[iEntityNew];
+			entityNew.RenderNode = this.Scene.Clone(entitySource.RenderNode, cloneSkin, cloneSurfaces, cloneShaders);
+			entityNew.RigidBody = entitySource.RigidBody < this.Integrator.Flags.length ? this.Integrator.Clone(entitySource.RigidBody) : llc.EID_INVALID;
+			entityNew.Parent = entitySource.Parent;
+			const childrenSource = this.Entities.Children[iEntitySource];
+			if (childrenSource && childrenSource.length) {
+				const childrenNew = this.Entities.Children[iEntityNew];
+				for (let iChild = 0; iChild < childrenSource.length; ++iChild) {
+					const entityChild = this.Clone(childrenSource[iChild], cloneSkin, cloneSurfaces, cloneShaders);
+					this.Entities.Entities[entityChild].Parent = iEntityNew;
+					childrenNew.push(entityChild);
+				}
+			}
+			return iEntityNew;
+		}
+		SetNodeSize(iEntity, size) { this.Scene.RenderNodes.BaseTransforms[this.GetRenderNode(iEntity)].NodeSize = new llc.n3(size.x, size.y, size.z, llc.f2_t); return 0; }
+		SetMeshScale(iEntity, scale, halfSizes) { this.Scene.RenderNodes.BaseTransforms[this.GetRenderNode(iEntity)].Model.Scale(scale, true); if (halfSizes) { this.SetHalfSizes(iEntity, scale.operatorMultiply(.5)); this.SetNodeSize(iEntity, scale); } return 0; }
+		SetMeshPosition(iEntity, position) { this.Scene.RenderNodes.BaseTransforms[this.GetRenderNode(iEntity)].Model.SetTranslation(position, false); return 0; }
+		SetColorDiffuse(iEntity, diffuse) { this.Scene.Graphics.Skins.Elements[this.Scene.RenderNodes.RenderNodes[this.GetRenderNode(iEntity)].Skin].Material.Color.Diffuse = new llc.SColorFloat(diffuse); return 0; }
+		SetShader(iEntity, shader, name) { const iShader = this.Scene.RenderNodes.RenderNodes[this.GetRenderNode(iEntity)].Shader; this.Scene.Graphics.Shaders.Elements[iShader] = shader; this.Scene.Graphics.Shaders.Names[iShader] = name; return 0; }
+		IsPhysicsActive(iEntity) { return this.Integrator.Active(this.GetRigidBody(iEntity)) ? 1 : 0; }
+		GetMass(iEntity) { return this.Integrator.GetMass(this.GetRigidBody(iEntity)); }
+		InvalidateTransform(iEntity) { this.Integrator.Flags[this.GetRigidBody(iEntity)].UpdatedTransform = false; return 0; }
+		GetPosition(iEntity, position) { this.Integrator.GetPosition(this.GetRigidBody(iEntity), position); return 0; }
+		GetVelocity(iEntity, velocity) { this.Integrator.GetVelocity(this.GetRigidBody(iEntity), velocity); return 0; }
+		GetAcceleration(iEntity, acceleration) { this.Integrator.GetAcceleration(this.GetRigidBody(iEntity), acceleration); return 0; }
+		GetRotation(iEntity, rotation) { this.Integrator.GetRotation(this.GetRigidBody(iEntity), rotation); return 0; }
+		GetOrientation(iEntity, orientation) { this.Integrator.GetOrientation(this.GetRigidBody(iEntity), orientation); return 0; }
+		SetPhysicsActive(iEntity, active) { this.Integrator.SetActive(this.GetRigidBody(iEntity), active); return 0; }
+		SetCollides(iEntity, collides) { this.Integrator.SetCollides(this.GetRigidBody(iEntity), collides); return 0; }
+		SetHalfSizes(iEntity, halfSizes) { this.Integrator.SetHalfSizes(this.GetRigidBody(iEntity), halfSizes); return 0; }
+		SetMass(iEntity, mass) { this.Integrator.SetMass(this.GetRigidBody(iEntity), mass); return 0; }
+		SetMassInverse(iEntity, inverseMass) { this.Integrator.SetMassInverse(this.GetRigidBody(iEntity), inverseMass); return 0; }
+		SetPosition(iEntity, position) { this.Integrator.SetPosition(this.GetRigidBody(iEntity), position); return 0; }
+		SetVelocity(iEntity, velocity) { this.Integrator.SetVelocity(this.GetRigidBody(iEntity), velocity); return 0; }
+		SetAcceleration(iEntity, acceleration) { this.Integrator.SetAcceleration(this.GetRigidBody(iEntity), acceleration); return 0; }
+		SetRotation(iEntity, rotation) { this.Integrator.SetRotation(this.GetRigidBody(iEntity), rotation); return 0; }
+		SetOrientation(iEntity, orientation) { this.Integrator.SetOrientation(this.GetRigidBody(iEntity), orientation); return 0; }
+		SetDampingLinear(iEntity, damping) { this.Integrator.Masses[this.GetRigidBody(iEntity)].LinearDamping = llc.f2_t(damping); return 0; }
+		SetDampingAngular(iEntity, damping) { this.Integrator.Masses[this.GetRigidBody(iEntity)].AngularDamping = llc.f2_t(damping); return 0; }
+		SetHidden(iEntity, hidden) { this.Scene.RenderNodes.Flags[this.GetRenderNode(iEntity)].NoDraw = Boolean(hidden); return 0; }
+		ToggleHidden(iEntity) { const flags = this.Scene.RenderNodes.Flags[this.GetRenderNode(iEntity)]; flags.NoDraw = !flags.NoDraw; return 0; }
+		CreateLight(type) {
+			const iEntity = this.Entities.Create();
+			const entity = this.Entities.Entities[iEntity];
+			entity.RenderNode = this.Scene.RenderNodes.Create();
+			let indexLight = -1;
+			switch (type) {
+			case llc.LIGHT_TYPE.Directional: indexLight = this.Scene.RenderNodes.LightsDirectional.push(new llc.SLightDirectional()) - 1; break;
+			case llc.LIGHT_TYPE.Point: indexLight = this.Scene.RenderNodes.LightsPoint.push(new llc.SLightPoint()) - 1; break;
+			case llc.LIGHT_TYPE.Spot: indexLight = this.Scene.RenderNodes.LightsSpot.push(new llc.SLightSpot()) - 1; break;
+			default: return -1;
+			}
+			this.Scene.RenderNodes.Lights[entity.RenderNode] = [new llc.SLight()];
+			this.Scene.RenderNodes.Lights[entity.RenderNode][0].Type = type;
+			this.Scene.RenderNodes.Lights[entity.RenderNode][0].Index = indexLight;
+			this.Scene.RenderNodes.Transforms[entity.RenderNode] = new llc.SRenderNodeConstants();
+			return iEntity;
+		}
+	};
+})(globalThis.llc || (globalThis.llc = {}));

@@ -35,6 +35,7 @@
 	<script src="llc_engine_rendersurface.js"></script>
 	<script src="llc_engine_scene.js"></script>
 	<script src="llc_rigid_body.js"></script>
+	<script src="llc_engine.js"></script>
 	<script src="llc_orbit.js"></script>
 	<script src="llc_engine_orbit.js"></script>
 	<script src="llc_string.js"></script>
@@ -138,6 +139,28 @@
 			check("engine-scene-clone-shader", scene.RenderNodes.RenderNodes[cloneNodeID].Shader !== shaderID && scene.Graphics.Shaders.Elements[scene.RenderNodes.RenderNodes[cloneNodeID].Shader] === shader, scene.RenderNodes.RenderNodes[cloneNodeID].Shader);
 			check("engine-scene-clone-skin", cloneSkinID !== solidSkinID && scene.Graphics.Skins.Elements[cloneSkinID] !== scene.Graphics.Skins.Elements[solidSkinID], cloneSkinID);
 			check("engine-scene-clone-surface", cloneSurfaceID !== surfaceID && scene.Graphics.Surfaces.Elements[cloneSurfaceID] !== scene.Graphics.Surfaces.Elements[surfaceID] && scene.Graphics.Surfaces.Elements[cloneSurfaceID].Data[1] === 23, cloneSurfaceID);
+			const engine = new llc.SEngine();
+			const engineRoot = engine.Entities.Create();
+			engine.Entities.Entities[engineRoot].RigidBody = engine.Integrator.Create();
+			engine.Entities.Entities[engineRoot].RenderNode = engine.Scene.RenderNodes.Create();
+			const engineChild = engine.Entities.Create();
+			engine.Entities.Entities[engineChild].RigidBody = engine.Integrator.Create();
+			engine.Entities.Entities[engineChild].RenderNode = engine.Scene.RenderNodes.Create();
+			engine.SetParent(engineChild, engineRoot);
+			engine.SetPosition(engineRoot, new llc.n3(10, 0, 0, llc.f2_t));
+			engine.SetPosition(engineChild, new llc.n3(2, 0, 0, llc.f2_t));
+			check("engine-update", engine.Update(0) === 0, engine);
+			check("engine-root-transform", engine.Scene.RenderNodes.Transforms[engine.Entities.Entities[engineRoot].RenderNode].Model.GetTranslation().operatorEquals(new llc.n3(10, 0, 0, llc.f2_t)), engine.Scene.RenderNodes.Transforms[0].Model.GetTranslation());
+			check("engine-child-world-transform", engine.Scene.RenderNodes.Transforms[engine.Entities.Entities[engineChild].RenderNode].Model.GetTranslation().operatorEquals(new llc.n3(12, 0, 0, llc.f2_t)), engine.Scene.RenderNodes.Transforms[1].Model.GetTranslation());
+			check("engine-child-contract", engine.GetChildCount(engineRoot) === 1 && engine.GetChildren(engineRoot)[0] === engineChild && engine.GetParentIndex(engineChild) === engineRoot, engine.Entities.Children);
+			const engineClone = engine.Clone(engineRoot, false, false, false);
+			const engineCloneChild = engine.GetChildren(engineClone)[0];
+			check("engine-clone-hierarchy", engineClone === 2 && engineCloneChild === 3 && engine.GetParentIndex(engineCloneChild) === engineClone && engine.GetRigidBody(engineClone) !== engine.GetRigidBody(engineRoot), engine.Entities.Entities);
+			const lightEntity = engine.CreateLight(llc.LIGHT_TYPE.Spot);
+			const lightNode = engine.GetRenderNode(lightEntity);
+			check("engine-create-light", lightEntity === 4 && engine.Scene.RenderNodes.Lights[lightNode][0].Type === llc.LIGHT_TYPE.Spot && engine.Scene.RenderNodes.Lights[lightNode][0].Index === 0 && engine.Scene.RenderNodes.LightsSpot.length === 1, engine.Scene.RenderNodes.Lights[lightNode]);
+			engine.SetHidden(engineRoot, true); engine.ToggleHidden(engineRoot);
+			check("engine-hidden-toggle", engine.Scene.RenderNodes.Flags[engine.GetRenderNode(engineRoot)].NoDraw === false, engine.Scene.RenderNodes.Flags[engine.GetRenderNode(engineRoot)]);
 			check("round-up-u32", llc.round_up(17, 8) === 3, llc.round_up(17, 8));
 			check("round-up-u64", llc.round_up(17n, 8n) === 3n, String(llc.round_up(17n, 8n)));
 			check("u0-cast", llc.u0_t(511) === 255, llc.u0_t(511));
