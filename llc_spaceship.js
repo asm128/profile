@@ -56,8 +56,17 @@
                 world.Engine.SetOrientation(servo.grip,new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(axisZ,servo.elbow.Value).operatorMultiply(new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(axisY,servo.roll)));
             });
             world.Engine.Update(0);
+            if(world.WebShipDomain){
+                const nodes=world.Engine.Scene.RenderNodes;
+                nodes.Transforms.forEach(function(transform,index){
+                    let model=new llc.m4(transform.Model.Value,llc.f3_t);
+                    if(world.WebShipNodes.has(index))model=model.operatorMultiply(world.WebShipDomain);
+                    model.SetTranslation(model.GetTranslation().operatorSubtract(world.WebSceneOrigin),false);
+                    transform.Model=model;
+                });
+            }
             const web=renderer.WebPresentation,nodes=world.Engine.Scene.RenderNodes,center=nodes.Transforms[world.Engine.GetRenderNode(world.ShipCore)].Model.GetTranslation(),ring=nodes.Transforms[world.Engine.GetRenderNode(world.ShipRing)].Model,axis=ring.TransformDirection(new llc.n3(0,1,0,llc.f2_t)).Normalized();
-            const coreUnit=world.Engine.Integrator.BoundingVolumes[world.Engine.GetRigidBody(world.ShipCore)].HalfSizes.x*2;
+            const coreUnit=world.Engine.Integrator.BoundingVolumes[world.Engine.GetRigidBody(world.ShipCore)].HalfSizes.x*2*(world.WebShipScale||1);
             web.Light.set([center.x,center.y,center.z,1/(coreUnit*5)]);web.Axis.set([axis.x,axis.y,axis.z]);web.Phase=seconds%(2*Math.PI);
             bolts.forEach(({bearing,drift,rate,offset,salt},i)=>{const clock=seconds*rate+offset,strike=Math.floor(clock),slot=4*i;web.BoltState[slot]=(bearing+seconds*drift+.20*Math.sin(seconds*rate*.37+offset))%(2*Math.PI);web.BoltState[slot+1]=salt+strike%251;web.BoltState[slot+2]=salt+(strike+1)%251;web.BoltState[slot+3]=clock-strike;});
         };
@@ -73,7 +82,7 @@
             gl.bindVertexArray(layout);gl.bindBuffer(gl.ARRAY_BUFFER,corners);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,0,1,-1,0,-1,0,0,1,0,0,-1,0,1,1,0,1,-1,1,1,1,1,1]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,grips.length*28,gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,4,gl.FLOAT,false,28,0);gl.enableVertexAttribArray(2);gl.vertexAttribPointer(2,3,gl.FLOAT,false,28,16);gl.vertexAttribDivisor(1,1);gl.vertexAttribDivisor(2,1);
             renderer.WebPlumes={program,layout,corners,buffer,grips,data:new Float32Array(grips.length*7),projection:gl.getUniformLocation(program,"projection"),viewport:gl.getUniformLocation(program,"viewport")};
         }
-        const plumes=renderer.WebPlumes,scene=renderer.ConstantBufferScene,nodes=world.Engine.Scene.RenderNodes,coreUnit=world.Engine.Integrator.BoundingVolumes[world.Engine.GetRigidBody(world.ShipCore)].HalfSizes.x*2,gripHeight=coreUnit*2.5,gripMin=coreUnit*(3-.125)*.5,offset=-gripHeight/2,length=1.6*gripHeight,radius=.7*gripMin;
+        const plumes=renderer.WebPlumes,scene=renderer.ConstantBufferScene,nodes=world.Engine.Scene.RenderNodes,coreUnit=world.Engine.Integrator.BoundingVolumes[world.Engine.GetRigidBody(world.ShipCore)].HalfSizes.x*2,gripHeight=coreUnit*2.5,gripMin=coreUnit*(3-.125)*.5,offset=-gripHeight/2,length=1.6*gripHeight,radius=.7*gripMin*(world.WebShipScale||1);
         plumes.grips.forEach(function(id,index){const model=nodes.Transforms[id].Model.operatorMultiply(scene.View),m=model.Value;plumes.data.set([m[12]+offset*m[4],m[13]+offset*m[5],m[14]+offset*m[6],radius,length*m[4],length*m[5],length*m[6]],index*7);});
         gl.useProgram(plumes.program);gl.uniformMatrix4fv(plumes.projection,false,scene.Perspective.Value);gl.uniform2f(plumes.viewport,gl.drawingBufferWidth,gl.drawingBufferHeight);gl.bindVertexArray(plumes.layout);gl.bindBuffer(gl.ARRAY_BUFFER,plumes.buffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,plumes.data);gl.enable(gl.DEPTH_TEST);gl.depthMask(false);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.SRC_ALPHA,gl.ONE);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,8,plumes.grips.length);gl.depthMask(true);gl.depthFunc(gl.LESS);gl.disable(gl.BLEND);return 0;
     };

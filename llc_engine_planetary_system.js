@@ -530,6 +530,7 @@
                 case llc.JSON_TYPE.DECIMAL:llc.jsonObjectGetDecimal(reader,token,out,llc.f3_t);break;
                 case llc.JSON_TYPE.BOOLEAN:llc.jsonObjectGetBoolean(reader,token,out);out.Value=Boolean(out.Value);break;
                 case llc.JSON_TYPE.STRING:llc.jsonObjectGetString(reader,token,out);break;
+                case llc.JSON_TYPE.OBJECT:{const fields=[],fieldTokens=[];out.Value={};llc.jsonObjectKeyList(reader,token,fieldTokens,fields);fields.forEach(function(field){const value=llc.jsonObjectValueGet(reader,token,field);out.Value[field]=Number(reader.View[value]);});break;}
                 }
                 body[key]=out.Value;
             });
@@ -598,7 +599,7 @@
             const node=engine.GetRenderNode(entityMap.Orbits[index]),body=engine.GetRenderNode(entityMap.Bodies[index]);if(nodes.Flags[node].NoDraw)continue;
             const model=nodes.BaseTransforms[node].Model.operatorMultiply(nodes.Transforms[node].Model),center=nodes.Transforms[body].Model.GetTranslation(),local=model.GetInverse().Transform(center),diameter=nodes.BaseTransforms[node].NodeSize.x,radius=nodes.BaseTransforms[body].NodeSize.x*.5,name=solarSystem.Body.Keys[index],color=orbitColors.get(name)||[1,1,1],skin=engine.Scene.Graphics.Skins.Elements[nodes.RenderNodes[node].Skin];
             orbit.matrix.set(model.operatorMultiply(scene.VP).Value);gl.uniformMatrix4fv(u.mvp,false,orbit.matrix);orbit.matrix.set(model.Value);gl.uniformMatrix4fv(u.orbitModel,false,orbit.matrix);orbit.matrix.set(model.operatorMultiply(scene.View).Value);gl.uniformMatrix4fv(u.modelView,false,orbit.matrix);
-            gl.uniform1f(u.orbitDialHalfWidth,.00001*(radius/(diameter*.5))/jupiterBodyToOrbit);gl.uniform1f(u.orbitBodyRadius,radius/diameter);gl.uniform2f(u.orbitBodyPosition,local.x,local.z);gl.uniform1f(u.orbitEccentricity,0);gl.uniform4f(u.color,color[0],color[1],color[2],Math.max(.27,Math.min(.62,.27*Math.sqrt(jupiterRadius/radius))));gl.uniform3f(u.orbitParameters,diameter,1,name==="Pluto"?1:0);gl.uniform1f(u.orbitWaveFrequency,solarSystem.Type[index]===llc.CELESTIAL_BODY.Moon?1000:1);gl.drawElements(gl.TRIANGLES,orbit.count,gl.UNSIGNED_SHORT,0);++count;
+            gl.uniform1f(u.orbitDialHalfWidth,.00001*(radius/(diameter*.5))/jupiterBodyToOrbit);gl.uniform1f(u.orbitBodyRadius,radius/diameter);const base=nodes.BaseTransforms[node],bodyPosition=base.OrbitBodyPosition||[local.x,local.z];gl.uniform2f(u.orbitBodyPosition,bodyPosition[0],bodyPosition[1]);gl.uniform1f(u.orbitEccentricity,base.OrbitEccentricity||0);gl.uniform4f(u.color,color[0],color[1],color[2],Math.max(.27,Math.min(.62,.27*Math.sqrt(jupiterRadius/radius))));gl.uniform3f(u.orbitParameters,diameter,1,name==="Pluto"?1:0);gl.uniform1f(u.orbitWaveFrequency,solarSystem.Type[index]===llc.CELESTIAL_BODY.Moon?1000:1);gl.drawElements(gl.TRIANGLES,orbit.count,gl.UNSIGNED_SHORT,0);++count;
         }
         renderer.PlanetaryOrbitCount=count;gl.depthMask(true);gl.depthFunc(gl.LESS);gl.disable(gl.BLEND);return 0;
     };
@@ -687,6 +688,70 @@
             renderer.PlanetarySky={program,layout,buffer,texture:cloudTexture,count:sky.length/4,view:new Float32Array(16),projection:new Float32Array(16),skyView:gl.getUniformLocation(program,"skyView"),skyProjection:gl.getUniformLocation(program,"skyProjection"),skyTime:gl.getUniformLocation(program,"skyTime"),cloudMap:gl.getUniformLocation(program,"cloudMap")};
         }
         const sky=renderer.PlanetarySky;sky.view.set(renderer.ConstantBufferScene.View.Value);sky.projection.set(renderer.ConstantBufferScene.Perspective.Value);gl.useProgram(sky.program);gl.uniformMatrix4fv(sky.skyView,false,sky.view);gl.uniformMatrix4fv(sky.skyProjection,false,sky.projection);gl.uniform1f(sky.skyTime,seconds%1024);gl.activeTexture(gl.TEXTURE0);gl.bindSampler(0,null);gl.bindTexture(gl.TEXTURE_2D,sky.texture);gl.uniform1i(sky.cloudMap,0);gl.bindVertexArray(sky.layout);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.POINTS,0,sky.count);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);return 0;
+    };
+    // Recovered from aea532e (Saturday 2026-12-05): UTC J2000 initialization and elapsed simulation time.
+    llc.createPlanetaryMotion=function(engine,solarSystem,entityMap,facts,startMilliseconds=Date.now()){
+        const radians=Math.PI/180,turn=2*Math.PI,startupDays=38011;
+        const j2000Centuries=(startMilliseconds-Date.UTC(2000,0,1,12))/(86400000*36525);
+        const celestialRotations=[],localX=new llc.n3(1,0,0,llc.f2_t),localY=new llc.n3(0,1,0,llc.f2_t);
+        const zero=new llc.n3(0,0,0,llc.f2_t);
+        facts.forEach(function(body,name){
+            const index=solarSystem.Body.Keys.indexOf(name);if(index<0)return;
+            const orbit=entityMap.Orbits[index],center=entityMap.GravityCenters[index],entity=entityMap.Bodies[index],base=engine.Scene.RenderNodes.BaseTransforms[engine.GetRenderNode(orbit)];
+            const perihelion=body.parent?(body.perihelion??body.distance_from_sun)*engine.KilometersToScene*1000000:0;
+            const aphelion=body.parent?(body.aphelion??body.distance_from_sun)*engine.KilometersToScene*1000000:0;
+            const semiMajor=(perihelion+aphelion)*.5,eccentricity=body.orbital_eccentricity||0,semiMinor=semiMajor*Math.sqrt(1-eccentricity*eccentricity);
+            const epoch=body.orbit_epoch_j2000,inclination=(epoch?.inclination??body.orbital_inclination??0)*radians,tilt=(body.obliquity_to_orbit||0)*radians;
+            engine.SetRotation(orbit,zero);engine.SetRotation(center,zero);engine.SetRotation(entity,zero);
+            engine.SetOrientation(orbit,new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(localX,inclination));
+            engine.SetOrientation(center,new llc.quat(0,0,0,1,llc.f2_t));
+            const axialOrientation=new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(localX,tilt);engine.SetOrientation(entity,axialOrientation);
+            if(body.rotation_period)celestialRotations.push({entity,tilt:axialOrientation,period:body.rotation_period/24,phaseDays:0});
+            if(semiMajor){
+                engine.SetMeshScale(orbit,new llc.n3(semiMajor*2,semiMajor*2,semiMinor*2,llc.f2_t),true);
+                engine.SetMeshPosition(orbit,new llc.n3(-semiMajor*eccentricity,0,0,llc.f2_t));
+                base.OrbitEccentricity=eccentricity;base.OrbitBodyPosition=new Float32Array([.5,0]);
+                if(body.orbital_period)celestialRotations.push({orbit,center,base,semiMajor,semiMinor,eccentricity,epoch,period:body.orbital_period,phaseDays:startupDays,position:new llc.n3(semiMajor,0,0,llc.f3_t)});
+            }
+            if(entityMap.Clouds[index]!==llc.EID_INVALID){engine.SetParent(entityMap.Clouds[index],entity);engine.SetOrientation(entityMap.Clouds[index],new llc.quat(0,0,0,1,llc.f2_t));engine.GetBodyFlags(entityMap.Clouds[index]).TimeScale=1/60;}
+        });
+        engine.WebCelestialEpochMilliseconds=startMilliseconds;
+        const updateCelestial=function(seconds){
+            const days=seconds/86400,centuries=j2000Centuries+days/36525;
+            celestialRotations.forEach(function(motion){
+                if(motion.center!==undefined){
+                    const epoch=motion.epoch;let meanAnomaly;
+                    if(epoch){
+                        const perihelion=epoch.longitude_perihelion+epoch.longitude_perihelion_rate*centuries;
+                        const node=epoch.longitude_ascending_node+epoch.longitude_ascending_node_rate*centuries;
+                        const inclination=(epoch.inclination+epoch.inclination_rate*centuries)*radians;
+                        const correctionAngle=(epoch.anomaly_f||0)*centuries*radians;
+                        const meanAnomalyDegrees=epoch.mean_longitude+epoch.mean_longitude_rate*centuries-perihelion
+                            +(epoch.anomaly_b||0)*centuries*centuries
+                            +(epoch.anomaly_c||0)*Math.cos(correctionAngle)
+                            +(epoch.anomaly_s||0)*Math.sin(correctionAngle);
+                        meanAnomaly=((((meanAnomalyDegrees+180)%360)+360)%360-180)*radians;
+                        const rotation=new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(localY,node*radians);
+                        const inclinationRotation=new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(localX,inclination);
+                        const perihelionRotation=new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(localY,(perihelion-node)*radians);
+                        engine.SetOrientation(motion.orbit,rotation.operatorMultiply(inclinationRotation.operatorMultiply(perihelionRotation)));
+                    }else meanAnomaly=-turn*(((motion.phaseDays+days)%motion.period)/motion.period);
+                    let eccentricAnomaly=meanAnomaly+motion.eccentricity*Math.sin(meanAnomaly);
+                    eccentricAnomaly-=(eccentricAnomaly-motion.eccentricity*Math.sin(eccentricAnomaly)-meanAnomaly)/(1-motion.eccentricity*Math.cos(eccentricAnomaly));
+                    eccentricAnomaly-=(eccentricAnomaly-motion.eccentricity*Math.sin(eccentricAnomaly)-meanAnomaly)/(1-motion.eccentricity*Math.cos(eccentricAnomaly));
+                    eccentricAnomaly-=(eccentricAnomaly-motion.eccentricity*Math.sin(eccentricAnomaly)-meanAnomaly)/(1-motion.eccentricity*Math.cos(eccentricAnomaly));
+                    const cosine=Math.cos(eccentricAnomaly),sine=Math.sin(eccentricAnomaly);
+                    motion.position.x=motion.semiMajor*(cosine-motion.eccentricity);motion.position.z=-motion.semiMinor*sine;
+                    motion.base.OrbitBodyPosition[0]=.5*cosine;motion.base.OrbitBodyPosition[1]=-.5*sine;
+                    engine.SetPosition(motion.center,motion.position);return;
+                }
+                const {entity,tilt,period,phaseDays}=motion,phase=-turn*(((phaseDays+days)%period)/period);
+                const rotation=new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(localY,phase);
+                engine.SetOrientation(entity,tilt.operatorMultiply(rotation));
+            });
+            engine.WebCelestialSeconds=seconds;
+        };
+        updateCelestial(0);return updateCelestial;
     };
     llc.restorePlanetaryTextures=function(renderer,graphics,table){
         if(!table)return 0;

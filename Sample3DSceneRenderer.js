@@ -167,7 +167,7 @@
 			if (program.CannonballMode !== null && iTextures.length === 0) { device.activeTexture(device.TEXTURE0); device.bindTexture(device.TEXTURE_2D,this.ShaderResourceView[0] || this.LightBuffer); device.bindSampler(0,null); }
 			if (program.CannonballProducts !== null) { device.activeTexture(device.TEXTURE3); device.bindTexture(device.TEXTURE_2D,this.CannonballProducts || null); device.bindSampler(3,null); }
 			if (this.RasterizerState[cullMode].Cull === null) device.disable(device.CULL_FACE); else { device.enable(device.CULL_FACE); device.cullFace(this.RasterizerState[cullMode].Cull); } device.frontFace(this.WebPresentation||this.WebProjectilePresentation ? device.CW : device.CCW);
-			if (this.DepthClamp) device.enable(this.DepthClamp.DEPTH_CLAMP_EXT);
+			if (this.DepthClamp) { if(this.WebPresentation||this.WebProjectilePresentation)device.disable(this.DepthClamp.DEPTH_CLAMP_EXT);else device.enable(this.DepthClamp.DEPTH_CLAMP_EXT); }
 			const blend = this.BlendState[alpha ? 1 : 0];
 			if (blend.Enabled) { device.enable(device.BLEND); device.blendEquation(device.FUNC_ADD); device.blendFunc(blend.Src, blend.Dest); }
 			else device.disable(device.BLEND);

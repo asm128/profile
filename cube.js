@@ -180,195 +180,39 @@ function startCanvasFallback(canvas, frameStats) {
 }
 
 function startCube(gl, canvas, frameStats) {
-  const game = new galaxyGame.SGalaxyGame();
-  galaxyGame.galaxyGameSetup(game);
-  const engine = game.Engine;
-  const cube = game.Cube;
-  const explosion = game.Explosions[0];
-  const scene = engine.Scene;
-  const graphics = scene.Graphics;
-  const node = scene.RenderNodes.RenderNodes[engine.GetRenderNode(cube)];
-  const mesh = graphics.Meshes.Elements[node.Mesh];
-  const [indicesId, positionsId, , uvId] = mesh.GeometryBuffers;
-  const indices = graphics.Buffers.Elements[indicesId].Data;
-  const positions = graphics.Buffers.Elements[positionsId].Data;
-  const uv = graphics.Buffers.Elements[uvId].Data;
-  const vertices = new Float32Array(positions.length / 3 * 5);
-  for(let vertex = 0; vertex < positions.length / 3; ++vertex) {
-    vertices.set(positions.subarray(vertex * 3, vertex * 3 + 3), vertex * 5);
-    vertices.set(uv.subarray(vertex * 2, vertex * 2 + 2), vertex * 5 + 3);
-  }
-  const skin = graphics.Skins.Elements[node.Skin];
-  const sourceSurface = skin.Textures[0];
-  const surface = graphics.Surfaces.Elements[sourceSurface];
-
-  const program = createCubeProgram(gl);
-  if(!program)
-    return 0;
-  gl.useProgram(program);
-
-  const indexBuffer = gl.createBuffer();
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-  const indexType = indices.BYTES_PER_ELEMENT === 1 ? gl.UNSIGNED_BYTE
-    : indices.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT;
-  if(indices.BYTES_PER_ELEMENT === 4 && !gl.getExtension("OES_element_index_uint"))
-    return 0;
-
-  const vertexBuffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
-
-  const positionLocation = gl.getAttribLocation(program, "aVertexPosition");
-  gl.enableVertexAttribArray(positionLocation);
-  gl.vertexAttribPointer(positionLocation, 3, gl.FLOAT, false, 20, 0);
-
-  const textureCoordinateLocation = gl.getAttribLocation(program, "aTextureCoord");
-  gl.enableVertexAttribArray(textureCoordinateLocation);
-  gl.vertexAttribPointer(textureCoordinateLocation, 2, gl.FLOAT, false, 20, 12);
-
-  const samplerLocation = gl.getUniformLocation(program, "uSampler");
-  const modelViewLocation = gl.getUniformLocation(program, "uModelViewMatrix");
-  const projectionLocation = gl.getUniformLocation(program, "uProjectionMatrix");
-
-  const textureCanvas = document.createElement("canvas");
-  textureCanvas.width = textureCanvas.height = 256;
-  const textureContext = textureCanvas.getContext("2d");
-  drawCubeTexture(textureContext, 256, 0);
-  surface.Desc.Dimensions = [256, 256];
-  surface.Data = new Uint8Array(textureContext.getImageData(0, 0, 256, 256).data.buffer);
-
-  const gpuTextures = new Map();
-  let boundSurface = gpkEngine.EID_INVALID;
-  const bindSurface = id => {
-    if(boundSurface === id) return;
-    let texture = gpuTextures.get(id);
-    if(!texture) {
-      const source = graphics.Surfaces.Elements[id];
-      texture = gl.createTexture();
-      gpuTextures.set(id, texture);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, source.Desc.Dimensions[0], source.Desc.Dimensions[1], 0, gl.RGBA, gl.UNSIGNED_BYTE, source.Data);
-    }
-    else {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-    }
-    boundSurface = id;
+  const engine=new llc.SEngine(),params=new llc.SParamsBox();
+  params.Origin=new llc.n3(1,1,1,llc.f2_t);params.HalfSizes=new llc.n3(1,1,1,llc.f2_t);
+  const cube=engine.CreateBox(params,"Logo cube");
+  engine.SetPosition(cube,new llc.n3(0,0,12,llc.f2_t));
+  const scene=engine.Scene,graphics=scene.Graphics,node=scene.RenderNodes.RenderNodes[engine.GetRenderNode(cube)],mesh=graphics.Meshes.Elements[node.Mesh];
+  const indexBuffers=[],vertexBuffers=[];
+  if(llc.d3dCreateBuffersFromEngineMeshes(gl,graphics.Meshes,graphics.Buffers,indexBuffers,vertexBuffers)<0)return 0;
+  const program=createCubeProgram(gl);if(!program)return 0;gl.useProgram(program);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffers[node.Mesh]);gl.bindBuffer(gl.ARRAY_BUFFER,vertexBuffers[node.Mesh]);
+  const position=gl.getAttribLocation(program,"aVertexPosition"),uv=gl.getAttribLocation(program,"aTextureCoord");
+  gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,3,gl.FLOAT,false,32,0);
+  gl.enableVertexAttribArray(uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,32,24);
+  const modelViewLocation=gl.getUniformLocation(program,"uModelViewMatrix"),projectionLocation=gl.getUniformLocation(program,"uProjectionMatrix");
+  const textureCanvas=document.createElement("canvas");textureCanvas.width=textureCanvas.height=256;
+  const textureContext=textureCanvas.getContext("2d"),texture=gl.createTexture();
+  drawCubeTexture(textureContext,256,0);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,textureCanvas);gl.uniform1i(gl.getUniformLocation(program,"uSampler"),0);
+  const projection=new llc.m4(null,llc.f2_t),axis=new llc.n3(1,1,1,llc.f2_t).Normalized();
+  projection.FieldOfView(llc.math_pi/4,canvas.width/canvas.height,.1,100);
+  gl.viewport(0,0,canvas.width,canvas.height);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.disable(gl.CULL_FACE);
+  let textureTime=-1,frames=0;
+  const render=now=>{
+    const time=now*.001;
+    if(time-textureTime>=1/30){drawCubeTexture(textureContext,256,time);gl.bindTexture(gl.TEXTURE_2D,texture);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,textureCanvas);textureTime=time;}
+    gl.clearColor(.043,.055,.071,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    engine.SetOrientation(cube,new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(axis,time*.5));engine.Update(0);
+    const model=scene.RenderNodes.BaseTransforms[engine.GetRenderNode(cube)].Model.operatorMultiply(scene.RenderNodes.Transforms[engine.GetRenderNode(cube)].Model);
+    gl.uniformMatrix4fv(modelViewLocation,false,model.Value);gl.uniformMatrix4fv(projectionLocation,false,projection.Value);
+    gl.drawElements(gl.TRIANGLES,graphics.Buffers.Elements[mesh.GeometryBuffers[0]].Data.length/graphics.Buffers.Elements[mesh.GeometryBuffers[0]].Desc.Format.TotalBytes(),gl.UNSIGNED_SHORT,0);
+    canvas.dataset.renderer="WebGL";canvas.dataset.frame=String(++frames);canvas.dataset.orientation=JSON.stringify(model.Value.slice(0,12));frameStats(now);requestAnimationFrame(render);
   };
-  bindSurface(sourceSurface);
-  gl.uniform1i(samplerLocation, 0);
-
-  const {m4, quat, n3} = llcMath;
-  const projection = m4.create();
-  const modelView = m4.create();
-  const orientation = quat.create();
-  const rotationAxis = n3.normalize(n3.create(), [1, 1, 1]);
-  m4.perspective(projection, Math.PI / 4, canvas.width / canvas.height, .1, 100);
-
-  gl.viewport(0, 0, canvas.width, canvas.height);
-  gl.enable(gl.DEPTH_TEST);
-  gl.depthFunc(gl.LESS);
-  gl.disable(gl.CULL_FACE);
-
-  const sourceNode = engine.GetRenderNode(cube);
-  const projected = new Float32Array(positions.length / 3 * 2);
-  const hitModel = m4.create();
-  const hitTransform = m4.create();
-  const hitVertex = n3.create();
-  const hitCube = (clientX, clientY) => {
-    if(explosion.Active || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
-    const bounds = canvas.getBoundingClientRect();
-    if(!bounds.width || !bounds.height) return false;
-    const x = (clientX - bounds.left) / bounds.width * 2 - 1;
-    const y = 1 - (clientY - bounds.top) / bounds.height * 2;
-    m4.multiply(hitModel, scene.RenderNodes.Transforms[sourceNode].Model, scene.RenderNodes.BaseTransforms[sourceNode].Model);
-    m4.multiply(hitTransform, projection, hitModel);
-    for(let index = 0; index < positions.length / 3; ++index) {
-      n3.set(hitVertex, positions[index * 3], positions[index * 3 + 1], positions[index * 3 + 2]);
-      n3.transformMat4(hitVertex, hitVertex, hitTransform);
-      projected[index * 2] = hitVertex[0];
-      projected[index * 2 + 1] = hitVertex[1];
-    }
-    for(let index = 0; index < indices.length; index += 3) {
-      const a = indices[index] * 2;
-      const b = indices[index + 1] * 2;
-      const c = indices[index + 2] * 2;
-      const ab = (x - projected[a]) * (projected[b + 1] - projected[a + 1]) - (y - projected[a + 1]) * (projected[b] - projected[a]);
-      const bc = (x - projected[b]) * (projected[c + 1] - projected[b + 1]) - (y - projected[b + 1]) * (projected[c] - projected[b]);
-      const ca = (x - projected[c]) * (projected[a + 1] - projected[c + 1]) - (y - projected[c + 1]) * (projected[a] - projected[c]);
-      if((ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0)) return true;
-    }
-    return false;
-  };
-
-  canvas.setAttribute("role", "button");
-  const {SYSTEM_EVENT, EVENT_KEYBOARD, EVENT_MOUSE} = llcEvent;
-  canvas.setAttribute("aria-label", "Explode the rotating 3D cube");
-  canvas.tabIndex = 0;
-  canvas.addEventListener("pointermove", event => {
-    canvas.style.cursor = hitCube(event.clientX, event.clientY) ? "pointer" : "default";
-  });
-  canvas.addEventListener("click", event => {
-    if(hitCube(event.clientX, event.clientY)) game.Events.EnqueueChild(SYSTEM_EVENT.Mouse, EVENT_MOUSE.Up, 0);
-  });
-  canvas.addEventListener("keydown", event => {
-    if(event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    game.Events.EnqueueChild(SYSTEM_EVENT.Keyboard, EVENT_KEYBOARD.Down, event.key);
-  });
-
-  const drawEntity = entity => {
-    const nodeId = engine.GetRenderNode(entity);
-    if(nodeId === gpkEngine.EID_INVALID || scene.RenderNodes.Flags[nodeId].NoDraw) return;
-    const renderNode = scene.RenderNodes.RenderNodes[nodeId];
-    const renderMesh = graphics.Meshes.Elements[renderNode.Mesh];
-    const renderSkin = graphics.Skins.Elements[renderNode.Skin];
-    bindSurface(renderSkin.Textures[0]);
-    m4.multiply(modelView, scene.RenderNodes.Transforms[nodeId].Model, scene.RenderNodes.BaseTransforms[nodeId].Model);
-    gl.uniformMatrix4fv(modelViewLocation, false, modelView);
-    const slice = renderMesh.GeometrySlices[renderNode.Slice].Slice;
-    gl.drawElements(gl.TRIANGLES, slice[1], indexType, slice[0] * indices.BYTES_PER_ELEMENT);
-  };
-
-  let textureTime = -1;
-  let lastRenderTime;
-  const render = now => {
-    const time = now * .001;
-    const duration = lastRenderTime === undefined ? 0 : Math.min(Math.max((now - lastRenderTime) * .001, 0), .05);
-    lastRenderTime = now;
-    if(time - textureTime >= 1 / 30) {
-      drawCubeTexture(textureContext, 256, time);
-      surface.Data = new Uint8Array(textureContext.getImageData(0, 0, 256, 256).data.buffer);
-      bindSurface(sourceSurface);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 256, gl.RGBA, gl.UNSIGNED_BYTE, surface.Data);
-      textureTime = time;
-    }
-
-    gl.clearColor(.043, .055, .071, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    quat.setAxisAngle(orientation, rotationAxis, time * .5);
-    galaxyGame.galaxyGameUpdate(game, duration, orientation);
-    gl.uniformMatrix4fv(projectionLocation, false, projection);
-    for(let entity = 0; entity < engine.Entities.size(); ++entity)
-      drawEntity(entity);
-    frameStats(now);
-    requestAnimationFrame(render);
-  };
-  requestAnimationFrame(render);
-  return 1;
+  requestAnimationFrame(render);return 1;
 }
-
-function initLogo() {
-  const canvas = document.getElementById("hero-cube-canvas");
-  if(typeof galaxyGame === "undefined" || typeof gpkEngine === "undefined" || typeof llcMath === "undefined" || typeof llcEvent === "undefined")
-    return startCanvasFallback(canvas, createFrameStats());
-  const gl = canvas.getContext("webgl");
-  const frameStats = createFrameStats();
-  return gl ? startCube(gl, canvas, frameStats) : startCanvasFallback(canvas, frameStats);
-}
+function initLogo(){const canvas=document.getElementById("hero-cube-canvas"),gl=canvas.getContext("webgl"),stats=createFrameStats();return gl?startCube(gl,canvas,stats):startCanvasFallback(canvas,stats);}

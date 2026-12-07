@@ -53,7 +53,7 @@
 		const cameraFront = cameraTarget.operatorSubtract(cameraPosition).Normalize(), constants = d3dScene.ConstantBufferScene;
 		constants.CameraPosition = new llc.n3(cameraPosition.x, cameraPosition.y, cameraPosition.z, llc.f2_t); constants.CameraFront = cameraFront; constants.LightPosition = new llc.n3(lightPos.x, lightPos.y, lightPos.z, llc.f2_t); constants.LightDirection = new llc.n3(0, -1, 0, llc.f2_t); constants.Time = llc.f2_t(time);
 		constants.View.LookAt(cameraPosition, cameraTarget, new llc.n3(0, 1, 0, llc.f2_t));
-		constants.Perspective.FieldOfView(.25 * llc.math_pi, targetMetrics.x / targetMetrics.y, nearFar.Min, nearFar.Max);
+		constants.Perspective.FieldOfView(d3dScene.WebPresentation&&d3dScene.WebPresentation.FieldOfView||.25 * llc.math_pi, targetMetrics.x / targetMetrics.y, nearFar.Min, nearFar.Max);
 		constants.Screen.ViewportLH(targetMetrics); constants.VP = constants.View.operatorMultiply(constants.Perspective); constants.VPS = constants.VP.operatorMultiply(constants.Screen);
 		if(d3dScene.WebPresentation&&d3dScene.WebPresentation.Background)d3dScene.WebPresentation.Background();
 		const renderList = new llc.SRenderNodeList();
