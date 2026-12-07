@@ -1,0 +1,56 @@
+(function (llc) {
+	"use strict";
+
+	llc.d3dCreateBuffersFromEngineMeshes = function d3dCreateBuffersFromEngineMeshes(device, engineMeshes, engineBuffers, indexBuffers, vertexBuffers) {
+		for (let iMesh = 0; iMesh < engineMeshes.size; ++iMesh) {
+			const mesh = engineMeshes.Elements[iMesh];
+			if (!mesh) continue;
+			let engineBufferIndices = null;
+			const engineBufferVertices = [], layoutOffsets = [];
+			let vertexSize = 0;
+			for (let iBuffer = 0; iBuffer < mesh.GeometryBuffers.length; ++iBuffer) {
+				const buffer = engineBuffers.Elements[mesh.GeometryBuffers[iBuffer]];
+				if (buffer.Desc.Usage === llc.BUFFER_USAGE.Index) { engineBufferIndices = buffer; continue; }
+				engineBufferVertices.push(buffer); layoutOffsets.push(vertexSize); vertexSize += buffer.Desc.Format.TotalBytes();
+			}
+			const packed = [];
+			for (let iValue = 0, valueCount = engineBufferVertices[0].Data.length / engineBufferVertices[0].Desc.Format.TotalBytes(); iValue < valueCount; ++iValue) {
+				for (let iBuffer = 0; iBuffer < engineBufferVertices.length; ++iBuffer) {
+					const buffer = engineBufferVertices[iBuffer], size = buffer.Desc.Format.TotalBytes();
+					packed.push.apply(packed, buffer.Data.slice(iValue * size, (iValue + 1) * size));
+				}
+			}
+			{
+				const buffer = device.createBuffer(); if (!buffer) return -1;
+				device.bindBuffer(device.ARRAY_BUFFER, buffer);
+				device.bufferData(device.ARRAY_BUFFER, new Uint8Array(packed), device.STATIC_DRAW);
+				if (device.getError() !== device.NO_ERROR) return -1;
+				vertexBuffers.push(buffer);
+			}
+			{
+				let indices = new Uint8Array(engineBufferIndices.Data);
+				if (engineBufferIndices.Desc.Format.TotalBytes() === 1) indices = new Uint16Array(engineBufferIndices.Data);
+				const buffer = device.createBuffer(); if (!buffer) return -1;
+				device.bindBuffer(device.ELEMENT_ARRAY_BUFFER, buffer);
+				device.bufferData(device.ELEMENT_ARRAY_BUFFER, indices, device.STATIC_DRAW);
+				if (device.getError() !== device.NO_ERROR) return -1;
+				indexBuffers.push(buffer);
+			}
+		}
+		return 0;
+	};
+
+	llc.d3dCreateTexturesFromEngineSurfaces = function d3dCreateTexturesFromEngineSurfaces(device, engineSurfaces, shaderResourceViews) {
+		for (let iSurface = 0; iSurface < engineSurfaces.size; ++iSurface) {
+			const surface = engineSurfaces.Elements[iSurface];
+			const texture = device.createTexture(); if (!texture) return -1;
+			device.bindTexture(device.TEXTURE_2D, texture);
+			const rgba = new Uint8Array(surface.Data.length);
+			for (let iByte = 0; iByte < surface.Data.length; iByte += 4) { rgba[iByte] = surface.Data[iByte + 2]; rgba[iByte + 1] = surface.Data[iByte + 1]; rgba[iByte + 2] = surface.Data[iByte]; rgba[iByte + 3] = surface.Data[iByte + 3]; }
+			device.texImage2D(device.TEXTURE_2D, 0, device.RGBA, surface.Desc.Dimensions.x, surface.Desc.Dimensions.y, 0, device.RGBA, device.UNSIGNED_BYTE, rgba);
+			if (device.getError() !== device.NO_ERROR) return -1;
+			shaderResourceViews.push(texture);
+		}
+		return 0;
+	};
+})(globalThis.llc || (globalThis.llc = {}));
