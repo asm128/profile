@@ -183,7 +183,7 @@ canvas { display:block; width:100%; height:100%; }
     game.DrawCache.LightPointsWorld.clear(); game.DrawCache.LightColorsWorld.clear(); ghg.getLightArrays(game.ShipState,game.DecoState,game.DrawCache.LightPointsWorld,game.DrawCache.LightColorsWorld,ghg.DEBRIS_COLORS);
     if (ghg.drawShipsGPU(gameRenderer,game,game.DrawCache,gameDomain.operatorMultiply(renderer.ConstantBufferScene.VPS),new llc.n2(width,height,llc.u1_t)) < 0) throw new Error("Galaxy Hell draw failed"); canvas.dataset.gameNodes = String(gameRenderer.DrawnNodes);
     canvas.dataset.frame = String(++frameCount); canvas.dataset.camera = cameraSelect.value; canvas.dataset.seconds = String(secondsTotal);
-    const playerPosition = game.ShipState.GetShipPosition(0); canvas.dataset.playerPosition = JSON.stringify([playerPosition.x,playerPosition.y,playerPosition.z]); canvas.dataset.playerController = JSON.stringify(controller); canvas.dataset.playerHealth = String(game.ShipState.SpaceshipManager.ShipCores[0].Health); canvas.dataset.playerBullets = String(game.ShipState.SpaceshipManager.ShipScores[0].Bullets);
+    const playerPosition = game.ShipState.GetShipPosition(0); canvas.dataset.playerPosition = JSON.stringify([playerPosition.x,playerPosition.y,playerPosition.z]); canvas.dataset.playerController = JSON.stringify(controller); canvas.dataset.playerHealth = String(game.ShipState.SpaceshipManager.ShipCores[0].Health); canvas.dataset.playerBullets = String(game.ShipState.SpaceshipManager.ShipScores[0].Bullets); canvas.dataset.explosions = String(game.DecoState.Explosions.length);
     ++meterFrames;
     if (now - meterStart >= 500) {
      const fps = meterFrames * 1000 / (now - meterStart);

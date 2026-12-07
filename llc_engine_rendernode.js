@@ -1,5 +1,6 @@
 (function (llc) {
 	"use strict";
+	llc.CULL_MODE = Object.freeze({CCW:0,CW:1,NONE:2});
 
 	llc.SRenderNodeFlags = class SRenderNodeFlags { constructor() { this.NoAmbient = false; this.NoDiffuse = false; this.NoSpecular = false; this.NoAlphaTest = false; this.NoAlphaBlend = false; this.NoDraw = false; } };
 	llc.SRenderNode = class SRenderNode { constructor() { this.Mesh = 0xffffffff; this.Slice = 0xffffffff; this.Shader = 0xffffffff; this.Skin = 0xffffffff; } };
