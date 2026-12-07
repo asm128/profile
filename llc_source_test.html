@@ -53,6 +53,7 @@
 	<script src="llc_enum.js"></script>
 	<script src="llc_celestial_body.js"></script>
 	<script src="llc_planetary_system.js"></script>
+	<script src="llc_engine_planetary_system.js"></script>
 	<script src="ssiege_game.js"></script>
 	<script>
 		(function () {
@@ -561,6 +562,42 @@
 			check("planetary-parent-moon", planetary.Parent[2] === 1, planetary.Parent[2]);
 			check("planetary-earth-radius", planetary.Body.Values[1].Body.Radius === Math.fround(6378), planetary.Body.Values[1].Body.Radius);
 			check("planetary-earth-shader", planetary.Shader[1] === "psEarth", planetary.Shader[1]);
+			check("engine-planetary-astronomical-unit-scale", llc.ASTRONOMICAL_UNIT_SCALE === 1 / 149597870700, llc.ASTRONOMICAL_UNIT_SCALE);
+			const copiedPlanetColor = new llc.SColorFloat(new llc.SColorFloat(.1, .2, .3, .4));
+			check("color-float-source-copy-alpha", copiedPlanetColor.a === Math.fround(.4), copiedPlanetColor);
+			planetary.ImageLight[1] = "earth_light.png";
+			planetary.ImageCloudColor[1] = "earth_cloud_color.png";
+			planetary.ImageCloudAlpha[1] = "earth_cloud_alpha.png";
+			const planetaryEngine = new llc.SEngine(), planetaryEntityMap = new llc.SPlanetarySystemEntityMap(), planetaryImageLoads = [];
+			llc.rasterFontDefaults(planetaryEngine.Scene.Graphics.Fonts);
+			planetaryEngine.CreateImageFromFile = function CreateImageFromFile(folder, fileName) {
+				planetaryImageLoads.push(folder + "/" + fileName);
+				const iSurface = this.Scene.Graphics.Surfaces.Create();
+				const surface = this.Scene.Graphics.Surfaces.Elements[iSurface];
+				surface.Desc.ColorType = llc.COLOR_TYPE.BGRA;
+				surface.Desc.BitDepth = 8;
+				surface.Desc.Dimensions = new llc.n2(32, 32, llc.u1_t);
+				surface.Data = new Uint8Array(32 * 32 * 4);
+				surface.Data.fill(0xff);
+				return iSurface;
+			};
+			llc.srand(1);
+			const planetaryEngineSetupResult = llc.planetarySystemSetup(planetary, planetaryEntityMap, planetaryEngine, "fixtures");
+			check("engine-planetary-setup-result", planetaryEngineSetupResult === 0, planetaryEngineSetupResult);
+			check("engine-planetary-entity-map", planetaryEntityMap.Background === 0 && planetaryEntityMap.GravityCenters.join(",") === "1,2,3" && planetaryEntityMap.Bodies.join(",") === "4,5,6" && planetaryEntityMap.Clouds.join(",") === llc.EID_INVALID + ",7," + llc.EID_INVALID && planetaryEntityMap.Orbits.join(",") === "8,9,10", planetaryEntityMap);
+			check("engine-planetary-entity-count", planetaryEngine.Entities.size === 11 && planetaryEngine.Integrator.Flags.length === 11 && planetaryEngine.Scene.RenderNodes.size === 11, planetaryEngine.Entities.size);
+			check("engine-planetary-image-order", planetaryImageLoads.join(",") === "fixtures/black.png,fixtures/Sun_color.png,fixtures/earth_color.png,fixtures/earth_light.png,fixtures/Moon_color.png,fixtures/earth_cloud_color.png,fixtures/earth_cloud_alpha.png", planetaryImageLoads);
+			check("engine-planetary-hierarchy", planetaryEngine.GetParentIndex(planetaryEntityMap.GravityCenters[0]) === planetaryEntityMap.Orbits[0] && planetaryEngine.GetParentIndex(planetaryEntityMap.Orbits[1]) === planetaryEntityMap.GravityCenters[0] && planetaryEngine.GetParentIndex(planetaryEntityMap.Orbits[2]) === planetaryEntityMap.GravityCenters[1] && planetaryEngine.GetParentIndex(planetaryEntityMap.Clouds[1]) === planetaryEntityMap.GravityCenters[1], planetaryEngine.Entities.Entities);
+			const planetaryBodyShader = planetaryEngine.Scene.RenderNodes.RenderNodes[planetaryEngine.GetRenderNode(planetaryEntityMap.Bodies[1])].Shader;
+			const planetaryCloudShader = planetaryEngine.Scene.RenderNodes.RenderNodes[planetaryEngine.GetRenderNode(planetaryEntityMap.Clouds[1])].Shader;
+			check("engine-planetary-shaders", planetaryEngine.Scene.Graphics.Shaders.Names[planetaryBodyShader] === "psEarth" && planetaryEngine.Scene.Graphics.Shaders.Names[planetaryCloudShader] === "psCloud", [planetaryEngine.Scene.Graphics.Shaders.Names[planetaryBodyShader], planetaryEngine.Scene.Graphics.Shaders.Names[planetaryCloudShader]]);
+			const planetaryOrbitSkin = planetaryEngine.Scene.Graphics.Skins.Elements[planetaryEngine.Scene.RenderNodes.RenderNodes[planetaryEngine.GetRenderNode(planetaryEntityMap.Orbits[1])].Skin];
+			const planetaryGravitySkin = planetaryEngine.Scene.Graphics.Skins.Elements[planetaryEngine.Scene.RenderNodes.RenderNodes[planetaryEngine.GetRenderNode(planetaryEntityMap.GravityCenters[1])].Skin];
+			const planetaryBodySkin = planetaryEngine.Scene.Graphics.Skins.Elements[planetaryEngine.Scene.RenderNodes.RenderNodes[planetaryEngine.GetRenderNode(planetaryEntityMap.Bodies[1])].Skin];
+			check("engine-planetary-skin-alpha", planetaryOrbitSkin.Material.Color.Diffuse.a === Math.fround(.125) && planetaryGravitySkin.Material.Color.Diffuse.a === Math.fround(.25) && planetaryBodySkin.Material.Color.Diffuse.a === 1, [planetaryOrbitSkin.Material.Color.Diffuse.a, planetaryGravitySkin.Material.Color.Diffuse.a, planetaryBodySkin.Material.Color.Diffuse.a]);
+			const planetaryBodySurface = planetaryEngine.Scene.Graphics.Surfaces.Elements[planetaryBodySkin.Textures[0]];
+			check("engine-planetary-number-texture", planetaryBodySurface.Data.some(value => value === 0), planetaryBodySurface.Data);
+			check("engine-planetary-cloud-textures", planetaryEngine.Scene.Graphics.Skins.Elements[planetaryEngine.Scene.RenderNodes.RenderNodes[planetaryEngine.GetRenderNode(planetaryEntityMap.Clouds[1])].Skin].Textures.length === 2, planetaryEngine.Scene.Graphics.Skins.Elements[planetaryEngine.Scene.RenderNodes.RenderNodes[planetaryEngine.GetRenderNode(planetaryEntityMap.Clouds[1])].Skin].Textures);
 			const planetarySystemSetupSource = llc.planetarySystemSetup;
 			const ssiegeSetupArguments = [];
 			llc.planetarySystemSetup = function planetarySystemSetup(solarSystem, engineArgument, jsonPath) { ssiegeSetupArguments.push(solarSystem, engineArgument, jsonPath); return 0; };

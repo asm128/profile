@@ -68,7 +68,7 @@
 			else if (r instanceof llc.SColorBGRA) { this.r = llc.f2_t(r.r * llc.BYTE_SCALE); this.g = llc.f2_t(r.g * llc.BYTE_SCALE); this.b = llc.f2_t(r.b * llc.BYTE_SCALE); this.a = llc.f2_t(r.a * llc.BYTE_SCALE); }
 			else if (r instanceof llc.SColorBGR) { this.r = llc.f2_t(r.r * llc.BYTE_SCALE); this.g = llc.f2_t(r.g * llc.BYTE_SCALE); this.b = llc.f2_t(r.b * llc.BYTE_SCALE); this.a = llc.f2_t(g * llc.BYTE_SCALE); }
 			else if (Array.isArray(r) || ArrayBuffer.isView(r)) { this.r = llc.f2_t(r[0]); this.g = llc.f2_t(r[1]); this.b = llc.f2_t(r[2]); this.a = llc.f2_t(r[3]); }
-			else if (r && typeof r === "object") { this.r = llc.f2_t(r.r); this.g = llc.f2_t(r.g); this.b = llc.f2_t(r.b); this.a = llc.f2_t(g); }
+			else if (r && typeof r === "object") { this.r = llc.f2_t(r.r); this.g = llc.f2_t(r.g); this.b = llc.f2_t(r.b); this.a = llc.f2_t(r.a); }
 			else { this.r = llc.f2_t(r); this.g = llc.f2_t(g); this.b = llc.f2_t(b); this.a = llc.f2_t(arguments.length === 3 ? 1 : a); }
 		}
 		operatorEquals(other) { return this.b === other.b && this.g === other.g && this.r === other.r && this.a === other.a; }
