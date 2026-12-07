@@ -14,6 +14,7 @@
 	<script src="llc_n3.js"></script>
 	<script src="llc_quat.js"></script>
 	<script src="llc_matrix.js"></script>
+	<script src="llc_matrix3.js"></script>
 	<script>
 		(function () {
 			"use strict";
@@ -123,6 +124,36 @@
 			check("matrix-transpose", matrixTranspose.get(0, 1) === 0 && matrixTranspose.get(1, 0) === 2, Array.from(matrixTranspose.Value));
 			const matrixInterpolated = llc.matrixInterpolate(3, llc.matrixIdentity(3, llc.m3), llc.matrixScale(3, llc.matrixIdentity(3, llc.m3), 3), 0.25);
 			check("matrix-interpolate", matrixInterpolated.get(0, 0) === 1.5, matrixInterpolated.get(0, 0));
+
+			const rotation3 = new llc.m3a3(null, llc.f2_t);
+			rotation3.RotationY(llc.math_pi_2);
+			const rotation3Value = rotation3.Transform(new llc.n3(1, 0, 0, llc.f2_t));
+			check("m3a3-rotation-y-x", Math.abs(rotation3Value.x) < 1e-6, rotation3Value.x);
+			check("m3a3-rotation-y-z", Math.abs(rotation3Value.z + 1) < 1e-6, rotation3Value.z);
+			const orientation3 = new llc.m3a3(null, llc.f2_t);
+			orientation3.SetOrientation(rotationQuat);
+			const orientationValue = orientation3.Transform(new llc.n3(1, 0, 0, llc.f2_t));
+			check("m3a3-orientation", Math.abs(orientationValue.x + 1) < 1e-5, orientationValue.x);
+			const angularMass = new llc.m3a3(null, llc.f3_t);
+			angularMass.SetBlockAngularMass(new llc.n3(1, 2, 3, llc.f3_t), 6);
+			check("m3a3-angular-mass-x", angularMass.get(0, 0) === 26, angularMass.get(0, 0));
+			check("m3a3-angular-mass-y", angularMass.get(1, 1) === 20, angularMass.get(1, 1));
+			check("m3a3-angular-mass-z", angularMass.get(2, 2) === 10, angularMass.get(2, 2));
+
+			const transform4 = new llc.m4(null, llc.f2_t);
+			transform4.SetTranslation(new llc.n3(5, 6, 7, llc.f2_t), true);
+			const translated = transform4.Transform(new llc.n3(1, 2, 3, llc.f2_t));
+			check("m4-translation", translated.operatorEquals(new llc.n3(6, 8, 10, llc.f2_t)), translated);
+			check("m4-inverse-translation", transform4.GetInverse().Transform(translated).operatorEquals(new llc.n3(1, 2, 3, llc.f2_t)), transform4.GetInverse().Transform(translated));
+			const projection = new llc.m4(null, llc.f3_t);
+			projection.FieldOfView(llc.math_pi_2, 2, 1, 101);
+			check("m4-fov-x", Math.abs(projection.MathElement(0, 0) - 0.5) < 1e-12, projection.MathElement(0, 0));
+			check("m4-fov-y", Math.abs(projection.MathElement(1, 1) - 1) < 1e-12, projection.MathElement(1, 1));
+			check("m4-fov-z", Math.abs(projection.MathElement(2, 2) - 1.01) < 1e-12, projection.MathElement(2, 2));
+			const viewport = new llc.m4(null, llc.f3_t);
+			viewport.ViewportLH(new llc.n2(1920, 1080, llc.u1_t));
+			check("m4-viewport-x", viewport.MathElement(0, 0) === 960 && viewport.MathElement(3, 0) === 960, viewport.MathElement(0, 0));
+			check("m4-viewport-y", viewport.MathElement(1, 1) === -540 && viewport.MathElement(3, 1) === 540, viewport.MathElement(1, 1));
 
 			const failures = checks.filter(function (entry) { return !entry.pass; });
 			const result = {pass: failures.length === 0, count: checks.length, failures: failures};
