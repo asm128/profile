@@ -22,6 +22,8 @@
 	<script src="llc_base64.js"></script>
 	<script src="llc_datatype.js"></script>
 	<script src="llc_math.js"></script>
+	<script src="llc_noise.js"></script>
+	<script src="llc_game_stage.js"></script>
 	<script src="llc_parse.js"></script>
 	<script src="llc_json.js"></script>
 	<script src="llc_axis.js"></script>
@@ -48,6 +50,8 @@
 	<script src="llc_ascii_color.js"></script>
 	<script src="rand.js"></script>
 	<script src="llc_weapon.js"></script>
+	<script src="llc_galaxy_hell_deco.js"></script>
+	<script src="galaxy_hell_deco.js"></script>
 	<script src="llc_color_type.js"></script>
 	<script src="llc_png.js"></script>
 	<script src="llc_geometry_buffers.js"></script>
@@ -929,6 +933,52 @@
 			const weaponScore = new llc.SWeaponScore(), weaponManager = new llc.SWeaponManager(); weaponManager.Weapons.push_back(gun); weaponManager.Shots.push_back(fired); weaponManager.WeaponTargets.push_back([]);
 			check("weapon-score-defaults",Object.values(weaponScore).every(function (value) { return value === 0n; }) && Object.keys(weaponScore).length === 10,0);
 			check("weapon-manager-clear",weaponManager.Clear() === 0 && weaponManager.Weapons.length === 0 && weaponManager.Shots.length === 0 && weaponManager.WeaponTargets.length === 0,weaponManager.Weapons.length);
+			}
+			{
+			check("noise-polynomial-u32",llc.noise1DBu2(0) === 1500450271 && llc.noise1DBu2(1) === 2216294535 && llc.noise1DBu2(0xffffffff) === 784606007,[llc.noise1DBu2(0),llc.noise1DBu2(1),llc.noise1DBu2(0xffffffff)]);
+			check("noise-polynomial-u64",llc.noise1DBu3(0n) === 10657331232548839n && llc.noise1DBu3(1n) === 10657331948393103n && llc.noise1DBu3(0xffffffffffffffffn) === 10657330516704575n,0);
+			check("noise-base-zero",llc.noise1DBase(0) === 10657331232548839n && llc.noise1DBase32(0) === 1500450271 && llc.noise1DBase32(1) === 3446552711,llc.noise1DBase32(1));
+			check("noise-normal",llc.noiseNormal1D(5) === llc.noise1D(5) * .5 + .5 && llc.noise2D(1,2,3) === llc.noise1D(7) && llc.noiseNormal2D(1,2,3) === llc.noiseNormal1D(7),llc.noise1D(0));
+			check("noise-dimension-wrap",llc.noise2D(0xffffffff,1,1) === llc.noise1D(0) && llc.noise3D(0xffffffff,1,1,1,0xffffffff) === llc.noise1D(0xffffffff) && llc.noiseNormal3D(0xffffffff,1,1,1,0xffffffff) === llc.noiseNormal1D(0xffffffff),0);
+			const prng = new llc.SPRNG(0n);
+			check("prng-source-splitmix",prng.Next() === 0xe220a8397b1dcdafn && prng.Next() === 0x6e789e6aa1b965f4n && prng.Next() === 0x06c45d188009454fn && prng.Position === 3n,prng.Value.toString(16));
+			prng.Reset(); check("prng-reset",prng.Seed === 0n && prng.Position === 0n && prng.Value === 0n && prng.Next() === 0xe220a8397b1dcdafn,prng.Position.toString());
+			prng.Reset(1n); check("prng-reset-seed",prng.Seed === 1n && prng.Position === 0n && prng.Value === 0n,prng.Seed.toString());
+			const speed = new llc.SRelativeSpeed();
+			check("relative-speed-increase",speed.Update(.5) === -40 && speed.Current === -40,speed.Current);
+			speed.Current = 30; speed.Target = 20; speed.Step = 1;
+			check("relative-speed-source-boolean-epsilon",speed.ClampEpsilon() === -10 && speed.Current === 20,speed.Current);
+			speed.Current = 30; check("relative-speed-source-slowdown",speed.Update(.1) === 20,speed.Current);
+			speed.AccelerationControl = 2; speed.Step = 20; check("relative-speed-manual",speed.Update(.5) === 40,speed.Current);
+			const time = new llc.SRelativeTime(); time.Step = -.5;
+			check("relative-time-slowing",time.Update(1,.25) === .5 && time.Scale === .5 && time.Seconds === .5,time.Seconds);
+			check("relative-time-switch",time.Update(1,.25) === 0 && time.Scale === 0 && time.Step === .25 && time.Seconds === .5,time.Seconds);
+			check("relative-time-recover",time.Update(2,.25) === 1 && time.Scale === .5 && time.Update(4,.25) === 4 && time.Scale === 1 && time.Seconds === 5.5,time.Seconds);
+			const stage = new llc.SStageState();
+			check("stage-source-defaults",stage.Constants.Seed === 0n && stage.Time.Loaded === 0n && stage.SimulatedTime.Scale === 1 && stage.BackgroundSpeed.Current === -50 && llc.SIZE_SSTAGESTATE === 72 && llc.SIZE_SSTAGESETUP === 16,0);
+			llc.srand(1); const stars = new ghg.SStars();
+			check("stars-source-reset",stars.Reset(new llc.n2(100,100,llc.u1_t),1) === 0 && stars.Speed[0] === 57 && stars.Position[0].y === 34 && stars.Position[0].x === 0 && stars.Brightness[0] === llc.f2_t(18467/32767) && llc.rand() === 19169,stars.Position[0]);
+			llc.srand(1); check("stars-empty-metrics",stars.Reset(new llc.n2(0,100,llc.u1_t),10) === 0 && stars.Position.length === 1 && llc.rand() === 41,stars.Position.length);
+			llc.srand(1); stars.Position[0].x = 100; stars.Position[0].y = 100;
+			check("stars-source-wrap",stars.Update(new llc.n2(100,100,llc.u1_t),0) === 0 && stars.Position[0].x === 100 && stars.Position[0].y === 0 && stars.Speed[0] === llc.f2_t(78 * llc.f2_t(.1)),stars.Speed[0]);
+			const debris = new ghg.SDebris(), direction = new llc.n3(2,0,0,llc.f2_t), origin = new llc.n3(1,0,0,llc.f2_t);
+			llc.srand(1); check("debris-spherical-count-rng",debris.SpawnSpherical(2,origin,10,1) === 0 && debris.Brightness.length === 2 && llc.rand() === 19169,debris.Brightness.length);
+			const directed = new ghg.SDebris(); check("debris-directed-no-extra-normalization",directed.SpawnDirected(1,0,direction,origin,10,1) === 0 && directed.Particles.Direction[0].x === 2,directed.Particles.Direction[0].x);
+			const retiring = new ghg.SDebris(); retiring.Create(origin,direction,10,.25); retiring.Create(new llc.n3(2,0,0,llc.f2_t),direction,10,1);
+			check("debris-source-swap-order",retiring.Update(.5) === 0 && retiring.Brightness.length === 1 && retiring.Brightness[0] === 1 && retiring.Particles.Position[0].x === 12 && retiring.Particles.Speed[0] === 10,retiring.Brightness[0]);
+			const scores = new ghg.SScoreParticles(); const score = new ghg.SScoreParticle(10000,1,2);
+			check("score-create-palette",scores.Create(origin,direction,10,score) === 0 && scores.Particles.Direction[0].x === 4 && scores.Palette.length === 256 && scores.Palette[0].Mid === 0xffffee11 && scores.Palette[1].Max === 0,scores.Particles.Direction[0].x);
+			score.Score = 1; check("score-update",scores.Update(.5) === 0 && scores.Scores[0].Score === 10000 && scores.Particles.Position[0].x === 21 && scores.Scores[0].Brightness === .5 && scores.Particles.Speed[0] === 9.5,scores.Particles.Position[0].x);
+			check("score-expiry",scores.Update(.5) === 0 && scores.Scores.length === 0 && scores.Particles.Position.length === 0,scores.Scores.length);
+			const explosion = new ghg.SExplosion(); explosion.Slices.push_back(new llc.range(0,3,llc.u1_t)); explosion.Slices.push_back(new llc.range(3,4,llc.u1_t)); explosion.Particles.Create(origin,direction,-31); explosion.Particles.Create(origin,direction,0);
+			llc.srand(1); check("explosion-source-remove-reprocess",explosion.Update(0) === 0 && explosion.Slices.length === 1 && explosion.Slices[0].Offset === 3 && explosion.Particles.Speed[0] === 0 && llc.rand() === 6334,explosion.Slices.length);
+			const explosions = new llc.array_pod(), savedRand = llc.rand; let draws = 0;
+			llc.rand = function () { ++draws; return savedRand(); };
+			const explosionIndex = ghg.decoExplosionAdd(explosions,4,5,64,origin,60); llc.rand = savedRand;
+			check("explosion-slices-and-draw-count",explosionIndex === 0 && JSON.stringify(explosions[0].Slices.map(function (slice) { return [slice.Offset,slice.Count]; })) === "[[0,15],[15,23],[38,15],[53,11]]" && explosions[0].Particles.Position.length === 4 && draws === 12 && explosions[0].IndexMesh === 4 && explosions[0].IndexImage === 5,draws);
+			explosions[0].Slices.clear(); check("explosion-reuse-empty",ghg.decoExplosionAdd(explosions,8,9,1,origin,13) === 0 && explosions.length === 1 && explosions[0].IndexMesh === 8 && explosions[0].Slices[0].Count === 1,explosions.length);
+			const deco = new ghg.SDecoState(); llc.srand(1);
+			check("deco-update-source-wind",ghg.decoUpdate(deco,.5,20,new llc.n2(100,100,llc.u1_t)) === 0 && deco.Debris.Particles.Position.length === 1 && deco.Debris.Particles.Position[0].x === 190 && deco.Debris.Particles.Position[0].y === -41 && deco.Debris.Brightness[0] === 2 && deco.AnimationTime === 0,deco.Debris.Particles.Position[0]);
 			}
 			const failures = checks.filter(function (entry) { return !entry.pass; });
 			const result = {pass: failures.length === 0, count: checks.length, failures: failures};
