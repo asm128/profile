@@ -15,7 +15,9 @@
 	<script src="llc_quat.js"></script>
 	<script src="llc_matrix.js"></script>
 	<script src="llc_matrix3.js"></script>
+	<script src="llc_rigid_body.js"></script>
 	<script src="llc_orbit.js"></script>
+	<script src="llc_engine_orbit.js"></script>
 	<script src="llc_string.js"></script>
 	<script src="llc_enum.js"></script>
 	<script src="llc_celestial_body.js"></script>
@@ -160,6 +162,35 @@
 			check("m4-viewport-x", viewport.MathElement(0, 0) === 960 && viewport.MathElement(3, 0) === 960, viewport.MathElement(0, 0));
 			check("m4-viewport-y", viewport.MathElement(1, 1) === -540 && viewport.MathElement(3, 1) === 540, viewport.MathElement(1, 1));
 
+			const bodyMass = new llc.SBodyMass();
+			check("body-mass-zero", bodyMass.GetMass() === Number.MAX_VALUE, bodyMass.GetMass());
+			bodyMass.InverseMass = llc.f2_t(.5);
+			const bodyFrame = new llc.SBodyFrame();
+			const bodyForces = new llc.SBodyForces();
+			bodyFrame.AccumulatedForce = new llc.n3(2, 0, 0, llc.f2_t);
+			bodyFrame.AccumulatedTorque = new llc.n3(0, 2, 0, llc.f2_t);
+			llc.integrateForces(.5, bodyFrame, bodyForces, bodyMass);
+			check("rigid-linear-force", bodyForces.Velocity.x === .5, bodyForces.Velocity.x);
+			check("rigid-angular-force", bodyForces.Rotation.y === 1, bodyForces.Rotation.y);
+			check("rigid-clear-force", bodyFrame.AccumulatedForce.LengthSquared() === 0 && bodyFrame.AccumulatedTorque.LengthSquared() === 0, bodyFrame.AccumulatedForce);
+			const bodyFlags = new llc.SBodyFlags();
+			const bodyCenter = new llc.SBodyCenter();
+			bodyForces.Velocity = new llc.n3(1, 0, 0, llc.f2_t);
+			llc.integratePosition(2, 2, bodyFlags, bodyCenter, bodyForces);
+			check("rigid-source-position-integration", bodyCenter.Position.x === 4, bodyCenter.Position.x);
+			const integrator = new llc.SRigidBodyIntegrator();
+			check("rigid-create-index", integrator.Create(2) === 0, integrator.Centers.length);
+			integrator.SetPosition(0, new llc.n3(3, 4, 5, llc.f2_t));
+			const rigidTransform = new llc.m4(null, llc.f2_t);
+			integrator.GetTransform(0, rigidTransform);
+			check("rigid-transform-position", rigidTransform.GetTranslation().operatorEquals(new llc.n3(3, 4, 5, llc.f2_t)), rigidTransform.GetTranslation());
+			check("rigid-transform-flags", integrator.Flags[0].UpdatedTransform && integrator.Flags[0].UpdatedTensorWorld, integrator.Flags[0]);
+			const readPosition = new llc.n3(0, 0, 0, llc.f2_t);
+			integrator.GetPosition(0, readPosition);
+			check("rigid-get-position", readPosition.operatorEquals(new llc.n3(3, 4, 5, llc.f2_t)), readPosition);
+			check("rigid-clone-index", integrator.Clone(0) === 2 && integrator.Centers[2].Position.x === 3, integrator.Centers.length);
+			check("rigid-delete-count", integrator.Delete(1) === 2 && integrator.Centers.length === 2, integrator.Centers.length);
+
 			check("degrees-to-radians", llc.degreesToRadians(180) === llc.math_pi, llc.degreesToRadians(180));
 			const axialOrientation = new llc.quat(0, 0, 0, 1, llc.f2_t);
 			check("orientation-result", llc.orientationFromEuler(llc.AXIS.Z_POSITIVE, 90, axialOrientation) === 0, axialOrientation);
@@ -169,6 +200,15 @@
 			const orbitVelocity = new llc.n3(0, 0, 0, llc.f2_t);
 			llc.orbitRotation(llc.AXIS.Y_POSITIVE, 4, 1, new llc.quat(0, 0, 0, 1, llc.f2_t), orbitVelocity);
 			check("orbit-rotation", Math.abs(orbitVelocity.y - Math.fround(llc.math_pi_2)) < 1e-6, orbitVelocity.y);
+			const initializedOrbitCenter = new llc.SBodyCenter(), initializedOrbitForces = new llc.SBodyForces();
+			llc.initOrbiterOrbit(initializedOrbitCenter, initializedOrbitForces, 15, 4, 1);
+			check("engine-orbit-rotation", initializedOrbitForces.Rotation.y < 0, initializedOrbitForces.Rotation.y);
+			const initializedBodyCenter = new llc.SBodyCenter();
+			llc.initOrbiterCenter(initializedBodyCenter, 25, 10, 2);
+			check("engine-center-position", initializedBodyCenter.Position.x === 20, initializedBodyCenter.Position.x);
+			check("engine-center-source-reset", initializedBodyCenter.Orientation.operatorEquals(new llc.quat(0, 0, 0, 1, llc.f2_t)), initializedBodyCenter.Orientation);
+			const createdOrbitBodies = new llc.SRigidBodyIntegrator();
+			check("engine-create-orbiter", llc.createOrbiter(createdOrbitBodies, llc.AXIS.X_POSITIVE, llc.AXIS.Y_POSITIVE, 5, 10, 1, 20, 100, .1, 24, 1) === 0 && createdOrbitBodies.Centers.length === 2, createdOrbitBodies.Centers.length);
 			check("body-type", llc.bodyTypeFromString("planet") === llc.CELESTIAL_BODY.Planet, llc.bodyTypeFromString("planet"));
 			check("body-subtype", llc.bodySubtypeFromString("gas_giant") === llc.PLANET_TYPE.GasGiant, llc.bodySubtypeFromString("gas_giant"));
 			check("camel-case-hyphen", llc.camelCase("gas-giant") === "GasGiant", llc.camelCase("gas-giant"));
