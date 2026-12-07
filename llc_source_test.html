@@ -8,6 +8,8 @@
 	<pre id="result">running</pre>
 	<script src="llc_eval.js"></script>
 	<script src="llc_typeint.js"></script>
+	<script src="llc_view_bit.js"></script>
+	<script src="llc_base64.js"></script>
 	<script src="llc_datatype.js"></script>
 	<script src="llc_math.js"></script>
 	<script src="llc_axis.js"></script>
@@ -52,6 +54,43 @@
 			const check = function check(name, condition, actual) {
 				checks.push({name: name, pass: Boolean(condition), actual: actual});
 			};
+			const asciiBytes = function asciiBytes(text) { return Array.from(text, character => character.charCodeAt(0)); };
+			const asciiText = function asciiText(bytes) { return String.fromCharCode.apply(null, bytes); };
+
+			const reversedBits = new Uint8Array([0x16]);
+			check("view-bit-reverse", llc.reverse_bits(new llc.view_bit(reversedBits, 8)) === 0 && reversedBits[0] === 0x68, reversedBits[0]);
+			const bitView = new llc.view_bit(new Uint8Array([0]), 8);
+			bitView.operatorSet(3, true);
+			check("view-bit-get-set", bitView.operatorIndex(3) && !bitView.operatorIndex(2), bitView.Data[0]);
+			const bitIterator = bitView.begin();
+			bitIterator.operatorIncrement().operatorIncrement().operatorIncrement();
+			check("view-bit-iterator", bitIterator.Index() === 3 && bitIterator.operatorBool(), bitIterator.Index());
+			check("base64-symbol-map-default", llc.B64_SYMBOL_MAP.Error === 0 && llc.B64_SYMBOL_MAP.Decode["/".charCodeAt(0)] === 63 && llc.B64_SYMBOL_MAP.Decode["=".charCodeAt(0)] === 0, llc.B64_SYMBOL_MAP);
+			check("base64-symbol-map-size-error", llc.base64SymbolMap("ABC", "=").Error === -1, llc.base64SymbolMap("ABC", "="));
+			check("base64-symbol-map-pad-error", llc.base64SymbolMap("=BCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", "=").Error === -2, "pad");
+			check("base64-symbol-map-duplicate-error", llc.base64SymbolMap("AACDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", "=").Error === -3, "duplicate");
+			const base64Vectors = [["", ""], ["f", "Zg=="], ["fo", "Zm8="], ["foo", "Zm9v"], ["foob", "Zm9vYg=="], ["fooba", "Zm9vYmE="], ["foobar", "Zm9vYmFy"]];
+			const base64RoundTrips = base64Vectors.map(vector => {
+				const encoded = [], decoded = [];
+				const encodeResult = llc.base64Encode(asciiBytes(vector[0]), encoded);
+				const decodeResult = llc.base64Decode(encoded, decoded);
+				return {plain: vector[0], encoded: asciiText(encoded), decoded: asciiText(decoded), encodeResult: encodeResult, decodeResult: decodeResult};
+			});
+			check("base64-source-vectors", base64RoundTrips.every((result, index) => result.encodeResult === 0 && result.decodeResult === 0 && result.encoded === base64Vectors[index][1] && result.decoded === result.plain), base64RoundTrips);
+			const base64AppendEncoded = asciiBytes("!");
+			const base64AppendDecoded = asciiBytes("!");
+			check("base64-encode-append", llc.base64Encode(asciiBytes("f"), base64AppendEncoded) === 0 && asciiText(base64AppendEncoded) === "!Zg==", asciiText(base64AppendEncoded));
+			check("base64-decode-append", llc.base64Decode("Zg==", base64AppendDecoded) === 0 && asciiText(base64AppendDecoded) === "!f", asciiText(base64AppendDecoded));
+			const base64FS = [];
+			const decodedFS = [];
+			check("base64-filesystem-alphabet", llc.base64EncodeFS([0xfb, 0xff], base64FS) === 0 && asciiText(base64FS) === "-_8=" && llc.base64DecodeFS(base64FS, decodedFS) === 0 && decodedFS.join(",") === "251,255", {encoded: asciiText(base64FS), decoded: decodedFS});
+			const base64NullTerminated = [];
+			check("base64-null-terminated-input", llc.base64Decode("Zg==\0", base64NullTerminated) === 0 && asciiText(base64NullTerminated) === "f", base64NullTerminated);
+			check("base64-reject-early-padding", llc.base64Decode("=m9v", []) < 0, "=m9v");
+			check("base64-reject-symbol-after-padding", llc.base64Decode("Zg=A", []) < 0, "Zg=A");
+			check("base64-reject-invalid-symbol", llc.base64Decode("Zm*v", []) < 0, "Zm*v");
+			check("base64-reject-noncanonical-two-pad", llc.base64Decode("Zh==", []) < 0, "Zh==");
+			check("base64-reject-noncanonical-one-pad", llc.base64Decode("Zm9=", []) < 0, "Zm9=");
 
 			check("min", llc.min(7, -2) === -2, llc.min(7, -2));
 			check("max", llc.max(7, -2) === 7, llc.max(7, -2));
