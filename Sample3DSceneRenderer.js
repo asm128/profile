@@ -32,6 +32,9 @@
 				if (this.LightBuffer) device.deleteTexture(this.LightBuffer);
 				if (this.CannonballProducts) device.deleteTexture(this.CannonballProducts); if (this.CannonballTarget) device.deleteTexture(this.CannonballTarget);
 				if (this.LabelProgram) device.deleteProgram(this.LabelProgram); if (this.LabelBuffer) device.deleteBuffer(this.LabelBuffer); if (this.LabelLayout) device.deleteVertexArray(this.LabelLayout);
+				if (this.ShotProgram) device.deleteProgram(this.ShotProgram); if (this.ShotReadProgram) device.deleteProgram(this.ShotReadProgram); if (this.ShotLayout) device.deleteVertexArray(this.ShotLayout);
+				if (this.ShotRenderTarget) { for (const name of ["Depth","SnapshotDepth","SnapshotColor"]) device.deleteTexture(this.ShotRenderTarget[name]); for (const name of ["DepthTarget","FrameTarget"]) device.deleteFramebuffer(this.ShotRenderTarget[name]); }
+				if (this.ShotPixels) { const pixels=this.ShotPixels;if(pixels.LineProgram)device.deleteProgram(pixels.LineProgram);if(pixels.LineDepthProgram)device.deleteProgram(pixels.LineDepthProgram);if(pixels.LineLayout)device.deleteVertexArray(pixels.LineLayout);if(pixels.LineTarget)device.deleteFramebuffer(pixels.LineTarget);if(pixels.LineTexture)device.deleteTexture(pixels.LineTexture);if(pixels.LineCurveProgram)device.deleteProgram(pixels.LineCurveProgram);for(const name of ["LineCurveTexture","LineIndexTexture"])if(pixels[name])device.deleteTexture(pixels[name]);for(const name of ["LineCurveTarget","LineIndexTarget"])if(pixels[name])device.deleteFramebuffer(pixels[name]);pixels.LineCurveProgram=pixels.LineCurveTexture=pixels.LineIndexTexture=pixels.LineCurveTarget=pixels.LineIndexTarget=null;pixels.LineProgram=pixels.LineDepthProgram=pixels.LineLayout=pixels.LineTarget=pixels.LineTexture=null; }
 			}
 			this.VertexBuffer.length = 0; this.IndexBuffer.length = 0; this.InputLayout.length = 0; this.VertexShader.length = 0; this.PixelShader.length = 0; this.ConstantBuffer.length = 0; this.SamplerStates.length = 0; this.ShaderResourceView.length = 0;
 			this.BlendState.length = 0; this.RasterizerState.length = 0; this.DepthStencilState.length = 0; this.LinkedPrograms.length = 0; this.BoundShaderResourceCount = 0;
@@ -39,6 +42,7 @@
 			this.CannonballProducts = this.CannonballTarget = null; this.CannonballWidth = this.CannonballHeight = 0; this.CannonballProductData = null;
 			this.CannonballBoundsData = this.CannonballBounds = null; this.CannonballCopiedPixels = 0;
 			this.LabelProgram = this.LabelBuffer = this.LabelLayout = this.LabelMetrics = this.LabelColor = null; this.LabelPixels = null;
+			this.ShotProgram=this.ShotReadProgram=this.ShotLayout=this.ShotUniforms=this.ShotRenderTarget=this.ShotSourceTarget=this.ShotPixels=this.ProjectileDepthInfo=this.ProjectileDepthRectangle=this.CannonballSphereBounds=this.CannonballSphereBoundsData=null;
 		}
 		CreateDeviceResources(device) {
 			this.ReleaseDeviceResources();
@@ -133,6 +137,7 @@
 				device.useProgram(program);
 				device.uniform1i(device.getUniformLocation(program, "texDiffuse"), 0); device.uniform1i(device.getUniformLocation(program, "texAuxiliary"), 1);
 				program.EngineLights = device.getUniformLocation(program,"EngineLights"); program.EngineLightCount = device.getUniformLocation(program,"EngineLightCount"); program.FragmentClip = device.getUniformLocation(program,"FragmentClip"); program.CannonballMode = device.getUniformLocation(program,"CannonballMode"); program.CannonballProducts = device.getUniformLocation(program,"CannonballProducts"); device.uniform1i(program.EngineLights,2); device.uniform1i(program.CannonballProducts,3);
+				program.ProjectileDepthMode = device.getUniformLocation(program,"ProjectileDepthMode"); program.ProjectileDepthSnapshot = device.getUniformLocation(program,"ProjectileDepthSnapshot"); device.uniform1i(program.ProjectileDepthSnapshot,6);
 				this.LinkedPrograms[programIndex] = program;
 			}
 			else device.useProgram(program);
@@ -146,6 +151,9 @@
 			}
 			this.BoundShaderResourceCount = iTextures.length;
 			if (lights !== undefined) { if (this.SetLights(lights) < 0) return -1; device.uniform1ui(program.EngineLightCount,lights.length); }
+			if (program.CannonballMode !== null && iTextures.length < 2) { device.activeTexture(device.TEXTURE1); device.bindTexture(device.TEXTURE_2D,this.CannonballTarget || this.ShaderResourceView[0] || this.LightBuffer); device.bindSampler(1,null); }
+			if (program.CannonballMode !== null && iTextures.length === 0) { device.activeTexture(device.TEXTURE0); device.bindTexture(device.TEXTURE_2D,this.ShaderResourceView[0] || this.LightBuffer); device.bindSampler(0,null); }
+			if (program.CannonballProducts !== null) { device.activeTexture(device.TEXTURE3); device.bindTexture(device.TEXTURE_2D,this.CannonballProducts || null); device.bindSampler(3,null); }
 			if (this.RasterizerState[cullMode].Cull === null) device.disable(device.CULL_FACE); else { device.enable(device.CULL_FACE); device.cullFace(this.RasterizerState[cullMode].Cull); } device.frontFace(device.CCW);
 			if (this.DepthClamp) device.enable(this.DepthClamp.DEPTH_CLAMP_EXT);
 			const blend = this.BlendState[alpha ? 1 : 0];
@@ -154,6 +162,8 @@
 			const depth = this.DepthStencilState[alpha ? 1 : 0];
 			if (depth.Enabled) device.enable(device.DEPTH_TEST); else device.disable(device.DEPTH_TEST);
 			device.depthMask(depth.Write); device.depthFunc(depth.Func); device.disable(device.STENCIL_TEST);
+			const integerDepth = this.ProjectileDepthInfo && this.CannonballMode !== 0; device.uniform1i(program.ProjectileDepthMode,integerDepth ? 1 : 0);
+			if (integerDepth) { const target=this.ProjectileDepthInfo, bounds=this.ProjectileDepthRectangle || {x:0,y:0,width:target.Width,height:target.Height}; device.bindFramebuffer(device.READ_FRAMEBUFFER,target.DepthTarget); device.readBuffer(device.COLOR_ATTACHMENT0); device.activeTexture(device.TEXTURE6); device.bindTexture(device.TEXTURE_2D,target.SnapshotDepth); device.bindSampler(6,null); if(bounds.width>0 && bounds.height>0) device.copyTexSubImage2D(device.TEXTURE_2D,0,bounds.x,bounds.y,bounds.x,bounds.y,bounds.width,bounds.height); device.bindFramebuffer(device.FRAMEBUFFER,target.FrameTarget); device.drawBuffers([device.COLOR_ATTACHMENT0,device.COLOR_ATTACHMENT1]); device.disable(device.DEPTH_TEST); device.depthMask(false); }
 			if (this.FragmentClip) device.drawArrays(device.TRIANGLES,indexRange.Offset,indexRange.Count); else device.drawElements(device.TRIANGLES, indexRange.Count, device.UNSIGNED_SHORT, indexRange.Offset * 2);
 			return 0;
 		}
