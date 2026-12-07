@@ -171,4 +171,28 @@
 		if (result < 0) return result;
 		return shipCreate(world);
 	};
+	ssg.ssiegeGameUpdate = function ssiegeGameUpdate(world, inputEvents, outputEvents, secondsElapsed) {
+		const funcHandleEvent = function (eventToProcess, worldOutputEvents) {
+			if (!eventToProcess) return false;
+			let result = 0;
+			switch (eventToProcess.Type) {
+			case ssg.SSG_EVENT_WORLD_EVENT: result = ssg.eventExtractAndHandle(eventToProcess, function (event) { return ssg.handleWORLD_EVENT(world, event, worldOutputEvents); }); break;
+			case ssg.SSG_EVENT_WORLD_ADMIN: result = ssg.eventExtractAndHandle(eventToProcess, function (event) { return ssg.handleWORLD_ADMIN(world, event, worldOutputEvents); }); break;
+			case ssg.SSG_EVENT_ACT_SAILING: result = ssg.eventExtractAndHandle(eventToProcess, function (event) { return ssg.handleACT_SAILING(world, event, worldOutputEvents); }); break;
+			case ssg.SSG_EVENT_ACTION_CHAR: result = ssg.eventExtractAndHandle(eventToProcess, function (event) { return ssg.handleACTION_CHAR(world, event, worldOutputEvents); }); break;
+			case ssg.SSG_EVENT_ACT_ENGINES: result = ssg.eventExtractAndHandle(eventToProcess, function (event) { return ssg.handleACT_ENGINES(world, event, worldOutputEvents); }); break;
+			case ssg.SSG_EVENT_ACT_AIRSHIP: result = ssg.eventExtractAndHandle(eventToProcess, function (event) { return ssg.handleACT_AIRSHIP(world, event, worldOutputEvents); }); break;
+			case ssg.SSG_EVENT_ACT_WHEELED: result = ssg.eventExtractAndHandle(eventToProcess, function (event) { return ssg.handleACT_WHEELED(world, event, worldOutputEvents); }); break;
+			case ssg.SSG_EVENT_CLIENT_ASKS: result = ssg.eventExtractAndHandle(eventToProcess, function (event) { return ssg.handleCLIENT_ASKS(world, event, worldOutputEvents); }); break;
+			case ssg.SSG_EVENT_WORLD_SETUP: result = ssg.eventExtractAndHandle(eventToProcess, function (event) { return ssg.handleWORLD_SETUP(world, event, worldOutputEvents); }); break;
+			case ssg.SSG_EVENT_WORLD_VALUE: result = ssg.eventExtractAndHandle(eventToProcess, function (event) { return ssg.handleWORLD_VALUE(world, event, worldOutputEvents); }); break;
+			default: console.warn("Unhandled SSG_EVENT", eventToProcess.Type); break;
+			}
+			return result === 1;
+		};
+		const inputView = inputEvents instanceof llc.view ? inputEvents : new llc.view(inputEvents);
+		if (inputView.enumerate(function (index, event) { if (funcHandleEvent(event, outputEvents)) inputView.Data[inputView.Offset + index] = null; return 0; }) < 0) return -1;
+		if (world.Engine.Update(secondsElapsed) < 0) return -1;
+		return 0;
+	};
 })(globalThis.llc || (globalThis.llc = {}), globalThis.ssg || (globalThis.ssg = {}));

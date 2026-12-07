@@ -6,8 +6,14 @@
 </head>
 <body>
 	<pre id="result">running</pre>
+	<script>addEventListener("error", function (event) { document.body.dataset.pass = "false"; document.getElementById("result").textContent = JSON.stringify({pass:false,error:event.message,file:event.filename,line:event.lineno},null,2); });</script>
 	<script src="llc_eval.js"></script>
 	<script src="llc_typeint.js"></script>
+	<script src="llc_view.js"></script>
+	<script src="llc_packed_int.js"></script>
+	<script src="llc_view_serialize.js"></script>
+	<script src="llc_apod_serialize.js"></script>
+	<script src="llc_event.js"></script>
 	<script src="llc_view_bit.js"></script>
 	<script src="llc_lifecycle.js"></script>
 	<script src="llc_deflate.js"></script>
@@ -63,6 +69,13 @@
 	<script src="llc_celestial_body.js"></script>
 	<script src="llc_planetary_system.js"></script>
 	<script src="llc_engine_planetary_system.js"></script>
+	<script src="ssiege_event_animal.js"></script>
+	<script src="ssiege_event_world.js"></script>
+	<script src="ssiege_event_vehicle.js"></script>
+	<script src="ssiege_event_user.js"></script>
+	<script src="ssiege_event.js"></script>
+	<script src="ssiege_event_args.js"></script>
+	<script src="ssiege_game_handle.js"></script>
 	<script src="ssiege_game.js"></script>
 	<script>
 		(function () {
@@ -756,6 +769,115 @@
 				}
 			}
 
+			{
+			const packedVectors = [
+				[1,0n,[0]], [1,127n,[254]], [2,127n,[254]], [2,128n,[1,128]], [2,32767n,[255,255]],
+				[4,0n,[0]], [4,1n,[4]], [4,63n,[252]], [4,64n,[1,64]], [4,255n,[1,255]], [4,256n,[5,0]],
+				[4,16383n,[253,255]], [4,16384n,[2,0,64]], [4,4194303n,[254,255,255]], [4,4194304n,[3,0,0,64]], [4,1073741823n,[255,255,255,255]],
+				[8,31n,[248]], [8,32n,[1,32]], [8,8191n,[249,255]], [8,8192n,[2,0,32]], [8,2305843009213693951n,[255,255,255,255,255,255,255,255]]
+			];
+			for (const [bytes,value,expected] of packedVectors) {
+				const packed = new llc.packed_uint(value,bytes), actual = Array.from(packed.cu8());
+				check("packed-bytes-"+bytes+"-"+value, JSON.stringify(actual) === JSON.stringify(expected) && BigInt(packed.Value()) === value, actual);
+				const output = [], saved = llc.savePacked(output,packed), input = new llc.view(Uint8Array.from(output.concat([91])));
+				const loaded = bytes === 8 ? new BigUint64Array(1) : bytes === 4 ? new Uint32Array(1) : bytes === 2 ? new Uint16Array(1) : new Uint8Array(1);
+				check("packed-load-"+bytes+"-"+value, saved === expected.length && llc.loadUInt(input,loaded) === expected.length && BigInt(loaded[0]) === value && input.size() === 1 && input.operatorIndex(0) === 91, output);
+			}
+			for (const bytes of [1,2,4,8]) {
+				const width = llc.uint_width_field_size(bytes), zero = new llc.packed_uint(0,bytes);
+				check("packed-default-"+bytes, zero.ValueWidth() === 1 && BigInt(zero.Value()) === 0n && width === (bytes === 8 ? 3 : bytes === 4 ? 2 : 1), zero.cu8()[0]);
+				let rejected = false; try { new llc.packed_uint(1n << BigInt(bytes * 8 - width),bytes); } catch (error) { rejected = error instanceof RangeError; }
+				check("packed-range-"+bytes,rejected,bytes);
+				const value = bytes === 1 ? 63n : bytes === 2 ? 8191n : bytes === 4 ? 1048575n : 562949953421311n;
+				const count = llc.uint_tail_width(value,bytes), tail = llc.uint_tail_base(value,bytes), mult = llc.uint_tail_multiplier(value,bytes);
+				check("packed-helpers-"+bytes, llc.uint_value_width(value,bytes) === count + 1 && BigInt(mult) === (value >> BigInt(count*8)) && BigInt(tail) === (count ? value & ((1n << BigInt(count*8))-1n) : value), String(tail));
+			}
+			const raw = new Uint8Array([10,20,30,40]), view = new llc.view(raw), slice = new llc.view();
+			check("view-slice",view.slice(slice,1,2) === 2 && slice.operatorIndex(0) === 20 && slice.byte_count() === 2 && slice.bit_count() === 16n && slice.cu8().begin()[1] === 30, slice.size());
+			check("view-slice-invalid",view.slice(slice,5) < 0 && view.slice(slice,3,2) < 0 && slice.size() === 2, slice.size());
+			let visited = 0, enumerated = 0;
+			check("view-for-each",view.for_each(function (value) { visited += value; return 0; },1,3) === 2 && visited === 50,visited);
+			check("view-enumerate",view.enumerate(function (index,value) { enumerated += index * value; return 0; }) === 4 && enumerated === 200,enumerated);
+			check("view-for-each-failure",view.for_each(function () { return -7; }) === -1,0);
+			const truncatedPacked = new llc.view(new Uint8Array([3,1])), packedOut = new Uint32Array([99]);
+			check("packed-short",llc.loadPacked(truncatedPacked,packedOut) < 0 && truncatedPacked.size() === 2 && packedOut[0] === 99,packedOut[0]);
+			const rawSaved = [77], rawPOD = new Uint32Array([0x12345678]);
+			check("pod-save",llc.savePOD(rawSaved,rawPOD) === 4 && JSON.stringify(rawSaved) === "[77,120,86,52,18]",rawSaved);
+			const podView = new llc.view(Uint8Array.from(rawSaved.slice(1))), podOut = new Uint32Array(1);
+			check("pod-load",llc.loadPOD(podView,podOut) === 4 && podOut[0] === 0x12345678 && podView.size() === 0,podOut[0]);
+			const byteSaved = [88];
+			check("view-save",llc.saveView(byteSaved,new Uint8Array([3,4,5])) === 4 && JSON.stringify(byteSaved) === "[88,12,3,4,5]",byteSaved);
+			const readInput = new llc.view(Uint8Array.from(byteSaved.slice(1))), readOutput = new llc.view();
+			check("view-read-no-consume",llc.viewRead(readOutput,readInput) === 4 && readInput.size() === 4 && readOutput.size() === 3,readOutput.size());
+			check("view-load-consume",llc.loadView(readInput,readOutput) === 0 && readInput.size() === 0 && readOutput.begin()[2] === 5,readOutput.size());
+			const eventPayload = new Uint8Array([5,6]), event = new llc.SEvent(7,eventPayload), eventBytes = [66];
+			eventPayload[0] = 19;
+			check("event-owned-copy-save",event.Save(eventBytes) === 0 && JSON.stringify(eventBytes) === "[66,7,8,5,6]",eventBytes);
+			const eventInput = new llc.view(Uint8Array.from(eventBytes.slice(1).concat([55]))), eventView = new llc.SEventView();
+			check("event-view-load",eventView.Load(eventInput) === 0 && eventView.Type === 7 && eventView.Data.size() === 2 && eventInput.operatorIndex(0) === 55,eventInput.size());
+			const eventCopy = new llc.SEvent(eventView), assignedEvent = new llc.SEvent().Assign(eventView);
+			eventView.Data.Data[eventView.Data.Offset] = 29;
+			check("event-owned-copy-assign",eventCopy.Data[0] === 5 && assignedEvent.Data[0] === 5 && eventView.Data.operatorIndex(0) === 29,eventCopy.Data[0]);
+			const savedView = []; check("event-view-save",eventView.Save(savedView) === 0 && JSON.stringify(savedView) === "[7,8,29,6]",savedView);
+			const loadedEvent = new llc.SEvent(), loadInput = new llc.view(Uint8Array.from([7,8,29,6,44]));
+			check("event-load",loadedEvent.Load(loadInput) === 0 && loadedEvent.Type === 7 && loadedEvent.Data[0] === 29 && loadInput.operatorIndex(0) === 44,loadedEvent.Type);
+			const parent = new llc.SEvent(3), child = new llc.SEventView();
+			check("event-wrap-extract",llc.eventWrapChild(parent,9,new Uint8Array([21,22])) === 0 && parent.ExtractChild(child) === 0 && child.Type === 9 && child.Data.operatorIndex(1) === 22,Array.from(parent.Data));
+			check("event-extract-handle",llc.eventExtractAndHandle(parent,function (item) { return item.Type + item.Data.operatorIndex(0); }) === 30,child.Type);
+			const eventQueue = [];
+			check("event-enqueue",llc.eventEnqueueChild(eventQueue,4,6,new Uint8Array([11])) === 0 && eventQueue[0].Type === 4 && JSON.stringify(Array.from(eventQueue[0].Data)) === "[6,4,11]",eventQueue.length);
+			const wideEvent = new llc.SEvent(0x1234,new Uint8Array([4]),Uint16Array), wideBytes = [];
+			check("event-wide-type",wideEvent.Save(wideBytes) === 0 && JSON.stringify(wideBytes) === "[52,18,4,4]",wideBytes);
+			const argsBytes = new Uint8Array(40), argsData = new DataView(argsBytes.buffer);
+			argsData.setUint32(0,3,true); argsData.setUint32(4,4,true); argsData.setFloat32(8,1.5,true); argsData.setFloat32(24,-2.5,true); argsData.setFloat32(32,.5,true); argsData.setUint32(36,9,true);
+			const args = new ssg.SArgsEvent(argsBytes); args.Value.AsFloat = 1;
+			check("ssiege-args-layout-union",args.IdSource === 3 && args.IdTarget === 4 && args.CoordSource.x === 1.5 && args.CoordTarget.y === -2.5 && args.Value.AsInt === 1065353216 && args.Id === 9,args.Id);
+			const argsText = []; check("ssiege-args-print",ssg.printArgsEvent(args,argsText) === 0 && argsText[0].includes("CoordSource  : {1.500000, 0.000000, 0.000000}"),argsText[0]);
+			const updateCalls = [], updateWorld = {Engine:{Update:function (seconds) { updateCalls.push(seconds); return 0; }}}, inputEvents = [null], outputEvents = [];
+			check("ssiege-update-empty",ssg.ssiegeGameUpdate(updateWorld,inputEvents,outputEvents,.125) === 0 && updateCalls[0] === .125,updateCalls);
+			llc.eventEnqueueChild(inputEvents,ssg.SSG_EVENT_ACT_ENGINES,ssg.ACT_ENGINES_On,new Uint8Array(0));
+			check("ssiege-update-source-noop-handler",ssg.ssiegeGameUpdate(updateWorld,inputEvents,outputEvents,.25) === 0 && inputEvents[1] !== null && updateCalls[1] === .25,inputEvents.length);
+			const originalEngineHandler = ssg.handleACT_ENGINES;
+			ssg.handleACT_ENGINES = function () { return 1; };
+			check("ssiege-update-consumed-event",ssg.ssiegeGameUpdate(updateWorld,inputEvents,outputEvents,.5) === 0 && inputEvents[1] === null && updateCalls[2] === .5,inputEvents.length);
+			ssg.handleACT_ENGINES = originalEngineHandler;
+			check("ssiege-update-engine-failure",ssg.ssiegeGameUpdate({Engine:{Update:function () { return -9; }}},[],[],1) === -1,0);
+			const routedHandlers = ["WORLD_EVENT","WORLD_ADMIN","ACTION_CHAR","ACT_WHEELED","ACT_AIRSHIP","ACT_SAILING","ACT_ENGINES","CLIENT_ASKS","WORLD_SETUP","WORLD_VALUE"];
+			for (const name of routedHandlers) {
+				const handler = ssg["handle"+name], routedQueue = [], received = [];
+				ssg["handle"+name] = function (world,item,queue) { received.push([world === updateWorld,item.Type,item.Data.size(),queue === outputEvents]); return 0; };
+				llc.eventEnqueueChild(routedQueue,ssg.SSG_EVENT[name],31,argsBytes);
+				const routedResult = ssg.ssiegeGameUpdate(updateWorld,routedQueue,outputEvents,.75);
+				ssg["handle"+name] = handler;
+				check("ssiege-update-route-"+name,routedResult === 0 && JSON.stringify(received) === "[[true,31,40,true]]" && routedQueue[0] !== null,received);
+			}
+			for (const [name,type] of [["WORLD_EVENT",ssg.WORLD_EVENT_Tick],["WORLD_ADMIN",ssg.WORLD_ADMIN_Create],["ACTION_CHAR",ssg.ACTION_CHAR_Shoot],["ACT_WHEELED",0],["ACT_AIRSHIP",0],["ACT_SAILING",0],["ACT_ENGINES",0],["CLIENT_ASKS",ssg.CLIENT_ASKS_Join],["WORLD_SETUP",ssg.WORLD_SETUP_Seed],["WORLD_VALUE",ssg.WORLD_VALUE_TimeScale]]) {
+				check("ssiege-source-handler-"+name,ssg["handle"+name](updateWorld,new llc.SEventView(type,argsBytes),outputEvents) === 0 && outputEvents.length === 0,name);
+			}
+			const originalGameSetup = ssg.ssiegeGameSetup; let initializedWorld = null;
+			ssg.ssiegeGameSetup = function (world) { initializedWorld = world; return 0; };
+			check("ssiege-admin-initialize",ssg.handleWORLD_ADMIN(updateWorld,new llc.SEventView(ssg.WORLD_ADMIN_Initialize,argsBytes),outputEvents) === 0 && initializedWorld === updateWorld,0);
+			ssg.ssiegeGameSetup = function () { return -8; };
+			check("ssiege-admin-initialize-failure",ssg.handleWORLD_ADMIN(updateWorld,new llc.SEventView(ssg.WORLD_ADMIN_Initialize,argsBytes),outputEvents) === -1,0);
+			ssg.ssiegeGameSetup = originalGameSetup;
+			const emptyViewBytes = [], emptyViewInput = new llc.view(new Uint8Array([0,55])), emptyLoadedView = new llc.view();
+			check("empty-view-save",llc.saveView(emptyViewBytes,new Uint8Array(0)) === 1 && JSON.stringify(emptyViewBytes) === "[0]",emptyViewBytes);
+			check("empty-view-load",llc.loadView(emptyViewInput,emptyLoadedView) === 0 && emptyLoadedView.Data === null && emptyLoadedView.size() === 0 && emptyViewInput.operatorIndex(0) === 55,emptyViewInput.size());
+			const typedQueue = [];
+			check("event-pod-view-enqueue",llc.eventEnqueueChild(typedQueue,2,3,new Uint16Array([0x1234,0x5678])) === 0 && JSON.stringify(Array.from(typedQueue[0].Data)) === "[3,16,52,18,120,86]",Array.from(typedQueue[0].Data));
+			const savedUInt = []; check("uint-save",llc.saveUInt(savedUInt,new Uint32Array([256])) === 2 && JSON.stringify(savedUInt) === "[5,0]",savedUInt);
+			const fieldsPacked = new llc.packed_uint({TailWidth:1,Multiplier:1,Tail:0},4);
+			check("packed-field-constructor",fieldsPacked.Value() === 256 && JSON.stringify(Array.from(fieldsPacked.cu8())) === "[5,0]",fieldsPacked.Value());
+			const sourceEventCopy = new llc.SEvent(event), sourceEventView = event.operatorSEventView(), sourceViewCopy = new llc.SEventView(sourceEventView);
+			event.Data[1] = 45;
+			check("event-copy-vs-view",sourceEventCopy.Data[1] === 6 && sourceEventView.Data.operatorIndex(1) === 45 && sourceViewCopy.Data.operatorIndex(1) === 45,sourceViewCopy.Type);
+			const shortPOD = new llc.view(new Uint8Array([1,2,3])), unchangedPOD = new Uint32Array([0x12345678]);
+			check("pod-short-preserves",llc.loadPOD(shortPOD,unchangedPOD) === -1 && shortPOD.size() === 3 && unchangedPOD[0] === 0x12345678,unchangedPOD[0]);
+			const shortViewInput = new llc.view(new Uint8Array([12,1])), unchangedView = new llc.view(new Uint8Array([9]));
+			check("view-short-preserves",llc.loadView(shortViewInput,unchangedView) === -1 && shortViewInput.size() === 2 && unchangedView.operatorIndex(0) === 9,unchangedView.size());
+			const shortEventInput = new llc.view(new Uint8Array([8,12,1])), unchangedEvent = new llc.SEvent(2,new Uint8Array([9]));
+			check("event-short-partial-load",unchangedEvent.Load(shortEventInput) === -1 && unchangedEvent.Type === 8 && unchangedEvent.Data[0] === 9 && shortEventInput.size() === 2,shortEventInput.size());
+			}
 			const failures = checks.filter(function (entry) { return !entry.pass; });
 			const result = {pass: failures.length === 0, count: checks.length, failures: failures};
 			document.body.dataset.pass = result.pass ? "true" : "false";

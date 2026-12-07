@@ -25,6 +25,11 @@ canvas { display:block; width:100%; height:100%; }
 </div>
 <script src="../llc_eval.js"></script>
 <script src="../llc_typeint.js"></script>
+<script src="../llc_view.js"></script>
+<script src="../llc_packed_int.js"></script>
+<script src="../llc_view_serialize.js"></script>
+<script src="../llc_apod_serialize.js"></script>
+<script src="../llc_event.js"></script>
 <script src="../llc_view_bit.js"></script>
 <script src="../llc_lifecycle.js"></script>
 <script src="../llc_deflate.js"></script>
@@ -80,6 +85,13 @@ canvas { display:block; width:100%; height:100%; }
 <script src="../llc_celestial_body.js"></script>
 <script src="../llc_planetary_system.js"></script>
 <script src="../llc_engine_planetary_system.js"></script>
+<script src="../ssiege_event_animal.js"></script>
+<script src="../ssiege_event_world.js"></script>
+<script src="../ssiege_event_vehicle.js"></script>
+<script src="../ssiege_event_user.js"></script>
+<script src="../ssiege_event.js"></script>
+<script src="../ssiege_event_args.js"></script>
+<script src="../ssiege_game_handle.js"></script>
 <script src="../ssiege_game.js"></script>
 <script>
 (function () {
@@ -105,11 +117,12 @@ canvas { display:block; width:100%; height:100%; }
   canvas.dataset.entities = String(world.Engine.Entities.size); canvas.dataset.bodies = String(world.SolarSystem.PlanetarySystem.Body.size);
   canvas.dataset.cranes = String(world.Engine.GetChildren(world.ShipCore).filter(function (id) { return world.Engine.Entities.Names[id] === "Ship Crane"; }).length);
   canvas.dataset.depthClamp = String(Boolean(device.getExtension("EXT_depth_clamp")));
+  const inputEvents = [], outputEvents = [];
   let lastTime = performance.now(), secondsTotal = 0, frameCount = 0, meterFrames = 0, meterStart = lastTime;
   function frame(now) {
    try {
     const seconds = (now - lastTime) * .001 * Number(timeControl.value); lastTime = now; secondsTotal += seconds;
-    if (world.Engine.Update(seconds) < 0) throw new Error("Engine update failed");
+    if (ssg.ssiegeGameUpdate(world, inputEvents, outputEvents, seconds) < 0) throw new Error("ssiegeGameUpdate failed");
     const width = Math.round(innerWidth * devicePixelRatio), height = Math.round(innerHeight * devicePixelRatio);
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     let position = world.Camera.Position, target = world.Camera.Target;
