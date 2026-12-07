@@ -369,11 +369,21 @@ const solarSystem = (() => {
     const mode = document.createElement("button");
     mode.type = "button";
     panel.append(mode);
-    const timeRate = document.createElement("button");
-    timeRate.type = "button";
-    timeRate.textContent = " Time 1×";
-    timeRate.title = "Hold - to slow to a stop. Hold + to speed up. Click to reset to 1x.";
+    const timeRate = document.createElement("input");
+    timeRate.type = "range";
+    timeRate.min = "0";
+    timeRate.max = "2.5";
+    timeRate.step = ".01";
+    timeRate.value = "1";
+    timeRate.setAttribute("aria-label", "Simulation speed");
+    timeRate.title = "Simulation speed: 0× to 2.5×";
     panel.append(timeRate);
+    const websiteToggle = document.createElement("button");
+    websiteToggle.type = "button";
+    websiteToggle.className = "website-toggle";
+    websiteToggle.setAttribute("aria-label", "Toggle website");
+    websiteToggle.setAttribute("aria-pressed", "false");
+    panel.append(websiteToggle);
     let timeScale = 1;
     const secondsToStop = 3;
     const speedupPerSecond = 1.0625;
@@ -391,11 +401,13 @@ const solarSystem = (() => {
     const movementKeys = new Set(["KeyW", "KeyS", "KeyA", "KeyD", "Space", "KeyQ", "KeyC", "KeyZ"]);
     const held = new Set();
     const heldTimeKeys = new Map();
-    timeRate.addEventListener("click", () => {
+    timeRate.addEventListener("input", () => {
       heldTimeKeys.clear();
-      timeScale = 1;
-      timeRate.textContent = " Time 1x";
-      timeRate.blur();
+      timeScale = Number(timeRate.value);
+    });
+    websiteToggle.addEventListener("click", () => {
+      const hidden = document.body.classList.toggle("website-hidden");
+      websiteToggle.setAttribute("aria-pressed", String(hidden));
     });
     let tracking = true, fast = false, selectedPlanet = planets[0], surface = null;
     const approachRadius = 3, eyeHeight = .00002; // In body radii.
@@ -733,9 +745,9 @@ const solarSystem = (() => {
           const seconds = secondsFromNormal + direction * duration;
           const next = seconds <= 0 ? 1 + seconds / secondsToStop : speedupPerSecond ** seconds;
           // Land on exact zero even when frame durations leave a tiny rounding remainder.
-          if(Number.isFinite(next * duration)) timeScale = next < 1e-12 ? 0 : next;
+          if(Number.isFinite(next * duration)) timeScale = Math.min(2.5, Math.max(0, next < 1e-12 ? 0 : next));
         }
-        timeRate.textContent = " Time " + Number(timeScale.toPrecision(3)) + "x";
+        timeRate.value = String(Math.min(2.5, Math.max(0, timeScale)));
       }
       return timeScale;
     }
@@ -1373,8 +1385,9 @@ const solarSystem = (() => {
     const {Engine: engine} = world;
     const {EnergyCores: energyCores, PortalDiscs: portalDiscs} = world.Fleet;
     const {Graphics: graphics, RenderNodes: nodes} = engine.Scene;
-    const shotLights = world.Fleet.Shots.map(shot => ({Shot: shot, Color: shot.LightColor}));
     const activeShotLights = [];
+    const debrisLightColors = [[1, 0xAF / 255, 0x80 / 255], [1, 0x80 / 255, 0x40 / 255],
+      [1, 0x80 / 255, 0x20 / 255], [1, 0, 0]];
     const orbitModelLocation = gl.getUniformLocation(program, "orbitModel");
     const orbitParametersLocation = gl.getUniformLocation(program, "orbitParameters");
     const orbitWaveFrequencyLocation = gl.getUniformLocation(program, "orbitWaveFrequency");
@@ -2022,8 +2035,9 @@ const solarSystem = (() => {
     }
 
     function frame(now) {
-      const width = Math.max(1, canvas.clientWidth);
-      const height = Math.max(1, canvas.clientHeight);
+      const pixelRatio = window.devicePixelRatio || 1;
+      const width = Math.max(1, Math.round(canvas.clientWidth * pixelRatio));
+      const height = Math.max(1, Math.round(canvas.clientHeight * pixelRatio));
       if(canvas.width !== width || canvas.height !== height || previous === undefined) {
         canvas.width = width;
         canvas.height = height;
@@ -2053,13 +2067,19 @@ const solarSystem = (() => {
         engine.UpdateTransforms();
       }
       activeShotLights.length = 0;
-      for(const {Shot, Color} of shotLights) {
-        if(Shot.Flash <= 0) continue;
-        activeShotLights.push({Node: Shot.Node, Position: Shot.FlashPosition, Color, Intensity: Shot.Flash * 1.5});
-        Shot.Flash = Math.max(0, Shot.Flash - elapsedSimulationSeconds / .12);
-      }
-      for(const {Shot, Color} of shotLights)
-        if(!nodes.Flags[Shot.Node].NoDraw) activeShotLights.push({Node: Shot.Node, Position: Shot.Position, Color, Intensity: 1});
+      world.Fleet.Chases.forEach((chase, chaseIndex) => {
+        chase.Combatants.forEach(ship => {
+          activeShotLights.push({Chase: chaseIndex, Position: ship.Position,
+            Color: ship.Team ? [0x88 / 255, 0x88 / 255, 1] : [1, 0x88 / 255, 1], Intensity: 1});
+          ship.Parts.forEach(part => part.Shots.forEach(shot => {
+            shot.Flash = Math.max(0, shot.Flash - elapsedSimulationSeconds / .12);
+            if(!nodes.Flags[shot.Node].NoDraw)
+              activeShotLights.push({Chase: chaseIndex, Position: shot.Position, Color: shot.LightColor, Intensity: 1});
+          }));
+        });
+        chase.Debris.Particles.forEach((particle, index) => activeShotLights.push({Chase: chaseIndex,
+          Position: particle.Position, Color: debrisLightColors[index % debrisLightColors.length], Intensity: particle.Brightness}));
+      });
 
 
       const near = camera.updateView(duration);
@@ -2245,7 +2265,7 @@ const solarSystem = (() => {
           n3.transformMat4(light, nodes.Transforms[core].Model.subarray(12, 15), reactorView);
           light[3] = nodes.Flags[core].NoDraw ? 0 : 1 / (radius * location.Scale);
         });
-        location.ShotLights = activeShotLights.filter(light => location.IncludesNode(light.Node));
+        location.ShotLights = activeShotLights.filter(light => light.Chase === location.Chase);
         return true;
       });
       for(const location of visibleFleets) {

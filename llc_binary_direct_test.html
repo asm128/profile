@@ -1,0 +1,78 @@
+<!doctype html><meta charset="utf-8"><title>LLC binary direct test</title><pre id="result"></pre>
+<script src="llc_binary_direct.js"></script><script>
+"use strict";
+(() => {
+  const binary = llcBinaryDirect;
+  const packedU8Reference = [{Value: 0x00, Bytes: [0x00]}, {Value: 0x01, Bytes: [0x02]}, {Value: 0x7F, Bytes: [0xFE]}];
+  const packedU16Reference = [{Value: 0x0000, Bytes: [0x00]}, {Value: 0x0001, Bytes: [0x02]}, {Value: 0x007F, Bytes: [0xFE]}, {Value: 0x0080, Bytes: [0x01, 0x80]}, {Value: 0x0100, Bytes: [0x03, 0x00]}, {Value: 0x7FFF, Bytes: [0xFF, 0xFF]}];
+  const packedU32Reference = [{Value: 0x00000000, Bytes: [0x00]}, {Value: 0x00000001, Bytes: [0x04]}, {Value: 0x0000003F, Bytes: [0xFC]}, {Value: 0x00000040, Bytes: [0x01, 0x40]}, {Value: 0x00003FFF, Bytes: [0xFD, 0xFF]}, {Value: 0x00004000, Bytes: [0x02, 0x00, 0x40]}, {Value: 0x003FFFFF, Bytes: [0xFE, 0xFF, 0xFF]}, {Value: 0x00400000, Bytes: [0x03, 0x00, 0x00, 0x40]}, {Value: 0x3FFFFFFF, Bytes: [0xFF, 0xFF, 0xFF, 0xFF]}];
+  const packedU64Reference = [
+    {Value: 0n, Bytes: [0x00]}, {Value: 1n, Bytes: [0x08]}, {Value: 31n, Bytes: [0xF8]},
+    {Value: 32n, Bytes: [0x01, 0x20]}, {Value: 256n, Bytes: [0x09, 0x00]}, {Value: 0x1FFFn, Bytes: [0xF9, 0xFF]},
+    {Value: 0x2000n, Bytes: [0x02, 0x00, 0x20]}, {Value: 0x1FFFFFn, Bytes: [0xFA, 0xFF, 0xFF]},
+    {Value: 0x200000n, Bytes: [0x03, 0x00, 0x00, 0x20]}, {Value: 0x1FFFFFFFn, Bytes: [0xFB, 0xFF, 0xFF, 0xFF]},
+    {Value: 0x20000000n, Bytes: [0x04, 0x00, 0x00, 0x00, 0x20]}, {Value: 0x1FFFFFFFFFn, Bytes: [0xFC, 0xFF, 0xFF, 0xFF, 0xFF]},
+    {Value: 0x2000000000n, Bytes: [0x05, 0x00, 0x00, 0x00, 0x00, 0x20]}, {Value: 0x1FFFFFFFFFFFn, Bytes: [0xFD, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]},
+    {Value: 0x200000000000n, Bytes: [0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20]}, {Value: 0x1FFFFFFFFFFFFFn, Bytes: [0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]},
+    {Value: 0x20000000000000n, Bytes: [0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20]}, {Value: 0x1FFFFFFFFFFFFFFFn, Bytes: [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]},
+  ];
+  const equalBytes = (actual, expected, name) => { if(actual.length !== expected.length || actual.some((value, index) => value !== expected[index])) throw new Error(`${name}: [${actual}] != [${expected}]`); };
+  const testPacked = (vectors, width) => vectors.forEach(vector => { const output = binary.createOutput(); binary.savePacked(output, vector.Value, width); const bytes = binary.outputView(output); equalBytes(bytes, vector.Bytes, `packed u${width * 8}`); const input = binary.createInput(bytes); if(binary.loadPacked(input, width) !== vector.Value || input.Offset !== bytes.length) throw new Error(`packed u${width * 8} round trip`); });
+  testPacked(packedU8Reference, 1); testPacked(packedU16Reference, 2); testPacked(packedU32Reference, 4); testPacked(packedU64Reference, 8);
+  const truncatedPacked = binary.createInput(Uint8Array.of(0x03, 0xAA)); let packedError = false;
+  try { binary.loadPacked(truncatedPacked, 4); } catch(error) { packedError = error instanceof RangeError; }
+  if(!packedError || truncatedPacked.Offset !== 0) throw new Error("packed failure changed the owning input");
+  let packedRange = false; try { binary.savePacked(binary.createOutput(), 0x40000000, 4); } catch(error) { packedRange = error instanceof RangeError; }
+  if(!packedRange) throw new Error("packed u32 accepted an unrepresentable value");
+  const scalar = binary.createOutput();
+  binary.saveU0(scalar, 0xAB); binary.saveS0(scalar, -1); binary.saveU1(scalar, 0xCDEF); binary.saveS1(scalar, -2);
+  binary.saveU2(scalar, 0x89ABCDEF); binary.saveS2(scalar, -3); binary.saveU3(scalar, 0x0123456789ABCDEFn); binary.saveS3(scalar, -4n);
+  binary.saveF2(scalar, 1); binary.saveF3(scalar, -2.5); binary.saveBool(scalar, true);
+  const scalarBytes = binary.outputView(scalar), scalarInput = binary.createInput(scalarBytes);
+  const scalarValues = [binary.loadU0(scalarInput), binary.loadS0(scalarInput), binary.loadU1(scalarInput), binary.loadS1(scalarInput), binary.loadU2(scalarInput), binary.loadS2(scalarInput), binary.loadU3(scalarInput), binary.loadS3(scalarInput), binary.loadF2(scalarInput), binary.loadF3(scalarInput), binary.loadBool(scalarInput)];
+  const scalarExpected = [0xAB, -1, 0xCDEF, -2, 0x89ABCDEF, -3, 0x0123456789ABCDEFn, -4n, 1, -2.5, true];
+  if(scalarValues.some((value, index) => value !== scalarExpected[index]) || scalarInput.Offset !== scalarBytes.length) throw new Error("scalar round trip");
+  equalBytes(scalarBytes, [0xAB, 0xFF, 0xEF, 0xCD, 0xFE, 0xFF, 0xEF, 0xCD, 0xAB, 0x89, 0xFD, 0xFF, 0xFF, 0xFF, 0xEF, 0xCD, 0xAB, 0x89, 0x67, 0x45, 0x23, 0x01, 0xFC, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x80, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0xC0, 0x01], "scalar little-endian bytes");
+  const scalarSavedAgain = binary.createOutput();
+  binary.saveU0(scalarSavedAgain, scalarValues[0]); binary.saveS0(scalarSavedAgain, scalarValues[1]); binary.saveU1(scalarSavedAgain, scalarValues[2]); binary.saveS1(scalarSavedAgain, scalarValues[3]);
+  binary.saveU2(scalarSavedAgain, scalarValues[4]); binary.saveS2(scalarSavedAgain, scalarValues[5]); binary.saveU3(scalarSavedAgain, scalarValues[6]); binary.saveS3(scalarSavedAgain, scalarValues[7]);
+  binary.saveF2(scalarSavedAgain, scalarValues[8]); binary.saveF3(scalarSavedAgain, scalarValues[9]); binary.saveBool(scalarSavedAgain, scalarValues[10]);
+  equalBytes(binary.outputView(scalarSavedAgain), scalarBytes, "scalar save-load-save identity");
+  const rawPOD = Uint8Array.of(0x01, 0x00, 0xC0, 0x7F), podOutput = binary.createOutput(); binary.savePOD(podOutput, rawPOD);
+  equalBytes(binary.loadPOD(binary.createInput(binary.outputView(podOutput)), rawPOD.length), rawPOD, "raw POD bit identity");
+  const truncatedPOD = binary.createInput(Uint8Array.of(1)); let podError = false;
+  try { binary.loadPOD(truncatedPOD, 2); } catch(error) { podError = error instanceof RangeError; }
+  if(!podError || truncatedPOD.Offset !== 0) throw new Error("POD failure changed the owning input");
+  const rawLabel = Uint8Array.from([0x41, 0x80, 0xFF]), labelOutput = binary.createOutput();
+  if(binary.saveLabel(labelOutput, rawLabel) !== 4) throw new Error("label serialized width"); const labelBytes = binary.outputView(labelOutput), labelStream = new Uint8Array(labelBytes.length + 1); labelStream.set(labelBytes); labelStream[labelBytes.length] = 0x5A;
+  const labelInput = binary.createInput(labelStream), loadedLabel = binary.loadLabel(labelInput); equalBytes(loadedLabel, rawLabel, "raw label");
+  if(labelInput.Offset !== labelBytes.length || labelInput.Data[labelInput.Offset] !== 0x5A || loadedLabel.buffer === labelInput.Data.buffer) throw new Error("label ownership/cursor");
+  const viewOutput = binary.createOutput(); if(binary.saveView(viewOutput, 2, Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8])) !== 9) throw new Error("view serialized width"); const viewBytes = binary.outputView(viewOutput);
+  const viewInput = binary.createInput(viewBytes), loadedView = binary.loadView(viewInput, 4);
+  if(loadedView.ElementCount !== 2 || viewInput.Offset !== viewBytes.length) throw new Error("view round trip"); equalBytes(loadedView.Data, [1, 2, 3, 4, 5, 6, 7, 8], "view bytes");
+  if(loadedView.Data.buffer !== viewInput.Data.buffer) throw new Error("non-owning view did not alias input");
+  const arrayInput = binary.createInput(viewBytes), loadedArray = binary.loadArray(arrayInput, 4);
+  if(loadedArray.ElementCount !== 2 || arrayInput.Offset !== viewBytes.length || loadedArray.Data.buffer === arrayInput.Data.buffer) throw new Error("owned array load ownership/cursor"); equalBytes(loadedArray.Data, loadedView.Data, "owned array bytes");
+  const emptyViewOutput = binary.createOutput(); binary.saveView(emptyViewOutput, 0, new Uint8Array(0)); const emptyViewInput = binary.createInput(binary.outputView(emptyViewOutput)), emptyView = binary.loadView(emptyViewInput, 1);
+  if(emptyView.ElementCount !== 0 || emptyView.Data.length !== 0 || emptyViewInput.Offset !== 1) throw new Error("empty view encoding");
+  const truncatedView = binary.createInput(Uint8Array.from([0x08, 1, 2, 3])); let truncated = false;
+  try { binary.loadView(truncatedView, 4); } catch(error) { truncated = error instanceof RangeError; }
+  if(!truncated || truncatedView.Offset !== 0) throw new Error("view failure changed the owning input");
+  let zeroElementSize = false; try { binary.loadView(binary.createInput(Uint8Array.from([0])), 0); } catch(error) { zeroElementSize = error instanceof RangeError; }
+  if(!zeroElementSize) throw new Error("zero-sized C++ element accepted");
+  const pascal = binary.viewPascal(Uint8Array.of(2, 0, 0, 0, 0x34, 0x12, 0x78, 0x56), 2);
+  if(pascal.ElementCount !== 2 || pascal.BytesRead !== 8) throw new Error("Pascal view count/width"); equalBytes(pascal.Data, [0x34, 0x12, 0x78, 0x56], "Pascal view bytes");
+  let pascalError = false; try { binary.viewPascal(Uint8Array.of(2, 0, 0, 0, 0x34, 0x12), 2); } catch(error) { pascalError = error instanceof RangeError; }
+  if(!pascalError) throw new Error("Pascal view accepted truncated payload");
+  const sliceOutput = binary.createOutput(); binary.saveSlice(sliceOutput, {Begin: 0x01020304, End: 0xA0B0C0D0}, binary.saveU2); const sliceBytes = binary.outputView(sliceOutput);
+  const slice = binary.loadSlice(binary.createInput(sliceBytes), binary.loadU2);
+  if(slice.Begin !== 0x01020304 || slice.End !== 0xA0B0C0D0) throw new Error("slice POD order");
+  const nestedOutput = binary.createOutput(); if(binary.saveNestedViews(nestedOutput, [{ElementCount: 2, Data: Uint8Array.from([9, 8])}, {ElementCount: 3, Data: Uint8Array.from([7, 6, 5])}]) !== 7) throw new Error("nested serialized width"); const nested = binary.outputView(nestedOutput);
+  const nestedInput = binary.createInput(nested); equalBytes(binary.loadView(nestedInput, 1).Data, [9, 8], "nested first"); equalBytes(binary.loadView(nestedInput, 1).Data, [7, 6, 5], "nested second");
+  if(nestedInput.Offset !== nested.length) throw new Error("nested view bytes");
+  const mapOutput = binary.createOutput(); if(binary.saveMap(mapOutput, [0x1122, 0x3344], (output, index, value) => { binary.saveU2(output, index); return binary.saveU1(output, value); }) !== 0) throw new Error("map return value"); const mapBytes = binary.outputView(mapOutput);
+  equalBytes(mapBytes, [2, 0, 0, 0, 0, 0, 0, 0, 0x22, 0x11, 1, 0, 0, 0, 0x44, 0x33], "map POD count/order");
+  const failedMapOutput = binary.createOutput(); if(binary.saveMap(failedMapOutput, [1, 2], () => -7) !== -7 || binary.outputView(failedMapOutput).length !== 4) throw new Error("map callback failure propagation");
+  document.getElementById("result").textContent = JSON.stringify({ok: true, packedVectors: packedU8Reference.length + packedU16Reference.length + packedU32Reference.length + packedU64Reference.length, scalarBytes: scalarBytes.length, labelBytes: Array.from(labelBytes), viewBytes: viewBytes.length, nestedBytes: nested.length, mapBytes: mapBytes.length});
+})();
+</script>

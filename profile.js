@@ -284,6 +284,6 @@ document.addEventListener("DOMContentLoaded", () => {
     metricDescriptions.source_size.textContent = `${source.count} ${source.live ? "same-origin" : "published"} source files, uncompressed`;
     comparisonMetric.textContent = `${percentage}% ${difference >= 0 ? "smaller" : "larger"}`;
   }, {once: true});
-  solarSystem.start(document.getElementById("webgl-canvas"));
+  galaxyHellProfileDirect.start(document.getElementById("webgl-canvas"));
   initLogo();
 });

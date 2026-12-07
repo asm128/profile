@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>RUNNING LLC engine direct test</title>
+<body>
+<pre id="result">RUNNING</pre>
+<script src="galaxy_hell_state.js"></script>
+<script src="galaxy_hell_physics.js"></script>
+<script src="llc_binary_direct.js"></script>
+<script src="llc_engine_direct.js"></script>
+<script>
+"use strict";
+
+const result = document.getElementById("result");
+const lines = [];
+const pass = message => lines.push("PASS " + message);
+const assert = (condition, message) => {
+  if(!condition)
+    throw new Error(message);
+  pass(message);
+};
+const bytesEqual = (left, right) => left.length === right.length && left.every((value, index) => value === right[index]);
+const rawName = (...bytes) => Uint8Array.of(...bytes);
+
+try {
+  const {
+    EID_INVALID, BUFFER_USAGE, LIGHT_TYPE,
+    SVirtualEntityManager, SRenderNodeManager, SEngineGraphics, SEngineScene, SEngine,
+    SRenderNodeList, SLight, SLightDirectional, SLightPoint, SLightSpot, SCamera, SLinearMapPod, lightFilter,
+    SParamsBox, SParamsSphere, SParamsDisc, SParamsCircle, SParamsRingSide, SParamsTube, SParamsCylinderWall, SParamsGrid, SParamsHelix,
+    geometryBuildBox, geometryBuildGrid, geometryBuildSphere, geometryBuildCircleSide, geometryBuildCylinderWall,
+    geometryBuildFigure0, geometryBuildHelixHalf, geometryBuildHelix, geometryBuildRingSide, geometryBuildRingFlat,
+    geometryBuildDisc, geometryBuildRing, geometryBuildCylinder,
+  } = llcEngineDirect;
+  const {n3f32} = galaxyHellState;
+
+  const entities = new SVirtualEntityManager();
+  const root = entities.Create();
+  const childA = entities.Create();
+  const childB = entities.Create();
+  assert(entities.Children[root] === null, "entity Create preserves null child ownership");
+  assert(entities.SetParent(childA, root) === 0 && entities.SetParent(childB, root) === 1, "parent insertion preserves child order");
+  assert(entities.GetIndexChild(root, 0) === childA && entities.GetIndexChild(root, 1) === childB, "entity child IDs remain stable");
+  assert(entities.SetParent(childA, EID_INVALID) === 0 && entities.GetChildCount(root) === 1, "reparent removes the old child without reordering survivors");
+
+  const emptyGeometry = () => ({Positions: [], Normals: [], TextureCoords: [], Colors: [], PositionIndices: []});
+  const boxGeometry = emptyGeometry();
+  geometryBuildBox(boxGeometry, new SParamsBox());
+  assert(boxGeometry.Positions.length === 24 && boxGeometry.Normals.length === 24 && boxGeometry.TextureCoords.length === 24 && boxGeometry.PositionIndices.length === 36,
+    "box geometry keeps current voxel face and index counts");
+  assert(boxGeometry.Positions[0].x === -.5 && boxGeometry.Positions[0].y === .5 && boxGeometry.Positions[0].z === -.5,
+    "box geometry keeps current origin subtraction");
+
+  const gridGeometry = emptyGeometry();
+  geometryBuildGrid(gridGeometry, new SParamsGrid({CellCount: [2, 1]}));
+  assert(gridGeometry.Positions.length === 6 && gridGeometry.PositionIndices.length === 12,
+    "grid geometry keeps current vertex and triangulation counts");
+  assert(gridGeometry.TextureCoords[0].x === 0 && gridGeometry.TextureCoords[0].y === 1 && gridGeometry.TextureCoords[5].x === 1 && gridGeometry.TextureCoords[5].y === 0,
+    "grid geometry keeps current inverted texture-coordinate Y");
+
+  const sphereGeometry = emptyGeometry();
+  geometryBuildSphere(sphereGeometry, new SParamsSphere({CellCount: [4, 2]}));
+  assert(sphereGeometry.Positions.length === 15 && sphereGeometry.Normals.length === 15 && sphereGeometry.PositionIndices.length === 48,
+    "sphere geometry keeps current grid topology");
+  assert(sphereGeometry.Positions[0].x === 0 && sphereGeometry.Positions[0].y === -.5 && sphereGeometry.Positions[0].z === 0,
+    "sphere geometry keeps current pole orientation");
+
+  const circleGeometry = emptyGeometry();
+  geometryBuildCircleSide(circleGeometry, new SParamsCircle({Slices: 4}));
+  assert(circleGeometry.Positions.length === 6 && circleGeometry.Normals.length === 6 && circleGeometry.PositionIndices.length === 15,
+    "circle side keeps current center, closing vertex and degenerate first triangle");
+  assert(circleGeometry.TextureCoords[1].x === 1 && circleGeometry.TextureCoords[1].y === .5,
+    "circle side keeps current half-radius texture-vector rotation");
+
+  const discGeometry = emptyGeometry();
+  geometryBuildDisc(discGeometry, new SParamsDisc({Slices: 4}));
+  assert(discGeometry.Positions.length === 12 && discGeometry.Normals.length === 12 && discGeometry.PositionIndices.length === 30,
+    "disc keeps current paired circle sides");
+
+  const wallGeometry = emptyGeometry();
+  geometryBuildCylinderWall(wallGeometry, new SParamsCylinderWall({CellCount: [4, 2]}));
+  assert(wallGeometry.Positions.length === 15 && wallGeometry.Normals.length === 15 && wallGeometry.PositionIndices.length === 48,
+    "cylinder wall keeps current grid topology");
+
+  const cylinderGeometry = emptyGeometry();
+  geometryBuildCylinder(cylinderGeometry, new SParamsCylinderWall({CellCount: [4, 2]}));
+  assert(cylinderGeometry.Positions.length === 51 && cylinderGeometry.Normals.length === 51 && cylinderGeometry.PositionIndices.length === 150,
+    "cylinder keeps current default sixteen-slice caps around its wall");
+
+  const ringSideGeometry = emptyGeometry();
+  geometryBuildRingSide(ringSideGeometry, new SParamsRingSide({Slices: 4}));
+  assert(ringSideGeometry.Positions.length === 10 && ringSideGeometry.Normals.length === 10 && ringSideGeometry.PositionIndices.length === 24,
+    "ring side keeps current reshaped grid topology");
+
+  const ringFlatGeometry = emptyGeometry();
+  geometryBuildRingFlat(ringFlatGeometry, new SParamsRingSide({Slices: 4}));
+  assert(ringFlatGeometry.Positions.length === 20 && ringFlatGeometry.PositionIndices.length === 48,
+    "flat ring keeps current two-sided topology");
+
+  const tubeGeometry = emptyGeometry();
+  geometryBuildRing(tubeGeometry, new SParamsTube({CellCount: [4, 1]}));
+  assert(tubeGeometry.Positions.length === 40 && tubeGeometry.Normals.length === 40 && tubeGeometry.PositionIndices.length === 96,
+    "tube keeps current two ring sides and two cylinder walls");
+
+  const helixHalfGeometry = emptyGeometry();
+  geometryBuildHelixHalf(helixHalfGeometry, new SParamsHelix({CellCount: [4, 2]}));
+  assert(helixHalfGeometry.Positions.length === 15 && helixHalfGeometry.Normals.length === 16 && helixHalfGeometry.PositionIndices.length === 48,
+    "half helix keeps current per-triangle normal count");
+  const helixGeometry = emptyGeometry();
+  geometryBuildHelix(helixGeometry, new SParamsHelix({CellCount: [4, 2]}));
+  assert(helixGeometry.Positions.length === 30 && helixGeometry.Normals.length === 32 && helixGeometry.PositionIndices.length === 96,
+    "helix keeps current mirrored half topology");
+  const figureGeometry = emptyGeometry();
+  geometryBuildFigure0(figureGeometry, new SParamsHelix({CellCount: [4, 2]}));
+  assert(figureGeometry.Positions.length === 15 && figureGeometry.PositionIndices.length === 48,
+    "figure geometry builder remains distinct from the engine Figure0 constructor");
+
+  const renderNodes = new SRenderNodeManager();
+  const node0 = renderNodes.Create();
+  assert(renderNodes.Lights[node0] === null && renderNodes.Cameras[node0] === null, "render-node Create preserves null light and camera ownership");
+  renderNodes.Lights[node0] = [];
+  renderNodes.Cameras[node0] = [];
+  renderNodes.Lights[node0].push(new SLight(LIGHT_TYPE.Directional, 3));
+  renderNodes.Cameras[node0].push(new SCamera());
+  const node1 = renderNodes.Clone(node0);
+  assert(renderNodes.Lights[node0] === renderNodes.Lights[node1] && renderNodes.Cameras[node0] === renderNodes.Cameras[node1], "render-node clone shares light and camera owners");
+  renderNodes.Flags[node0].NoDraw = true;
+  assert(renderNodes.Flags[node1].NoDraw === false, "render-node clone copies flags by value");
+
+  const geometry = {
+    Positions: [new n3f32(0, 0, 0), new n3f32(1, 0, 0), new n3f32(0, 1, 0)],
+    Normals: [new n3f32(0, 0, 1), new n3f32(0, 0, 1), new n3f32(0, 0, 1)],
+    TextureCoords: [{x: 0, y: 0}, {x: 1, y: 0}, {x: 0, y: 1}],
+    Colors: [],
+    PositionIndices: [0, 1, 2],
+  };
+  const scene = new SEngineScene();
+  scene.Graphics = new SEngineGraphics();
+  const renderNode = scene.CreateRenderNode(geometry, rawName(0x74, 0x72, 0x69), true);
+  const createdNode = scene.RenderNodes.RenderNodes[renderNode];
+  const createdMesh = scene.Graphics.Meshes.Elements[createdNode.Mesh];
+  assert(scene.Graphics.Buffers.size() === 4, "geometry creates the current four render buffers");
+  assert(createdMesh.GeometryBuffers.join(",") === "0,1,2,3", "geometry buffer ordering is index, position, normal, UV");
+  assert(scene.Graphics.Buffers.Elements[0].Desc.Usage === BUFFER_USAGE.Index && scene.Graphics.Buffers.Elements[0].Data.length === 3, "small geometry uses the byte index buffer");
+  assert(createdMesh.GeometrySlices.length === 1 && createdMesh.GeometrySlices[0].Slice.Count === 3, "skin creation owns the complete geometry slice");
+  assert(scene.Graphics.Skins.size() === 1 && scene.Graphics.Surfaces.size() === 1 && scene.Graphics.Shaders.size() === 1, "skin, surface and shader manager ordering is preserved");
+  assert(scene.Graphics.Surfaces.Elements[0].Data.length === 32 * 32 * 4, "generated surface keeps the current 32 by 32 BGRA storage");
+  const renderNodeClone = scene.Clone(renderNode, true, true, true);
+  assert(scene.RenderNodes.RenderNodes[renderNodeClone].Mesh === createdNode.Mesh, "scene clone reuses its geometry mesh");
+  assert(scene.RenderNodes.RenderNodes[renderNodeClone].Skin !== createdNode.Skin, "scene clone can own a distinct skin");
+  assert(scene.Graphics.Skins.Elements[scene.RenderNodes.RenderNodes[renderNodeClone].Skin].Textures[0] !== scene.Graphics.Skins.Elements[createdNode.Skin].Textures[0], "scene clone can own a distinct surface");
+
+  scene.RenderNodes.BaseTransforms[renderNode].Model.SetTranslation(new n3f32(0, 0, 2), true);
+  scene.RenderNodes.BaseTransforms[renderNodeClone].Model.SetTranslation(new n3f32(0, 0, 4), true);
+  scene.Graphics.Skins.Elements[scene.RenderNodes.RenderNodes[renderNodeClone].Skin].Material.Color.Diffuse.a = .5;
+  const renderList = new SRenderNodeList();
+  scene.BuildRenderList(new n3f32(), new n3f32(0, 0, 1), renderList);
+  assert(renderList.Solid.length === 1 && renderList.Solid[0] === renderNode, "solid render list keeps the visible opaque node");
+  assert(renderList.Alpha.length === 1 && renderList.Alpha[0] === renderNodeClone, "alpha render list keeps the visible transparent node");
+
+  const engine = new SEngine();
+  engine.Scene.Graphics = new SEngineGraphics();
+  const recycle = new SLinearMapPod();
+  const entity0 = engine.CreateEntityFromGeometry(rawName(0x72, 0x6F, 0x6F, 0x74), new n3f32(1, 2, 3), true, 77, recycle, output => {
+    output.Positions.push(...geometry.Positions);
+    output.Normals.push(...geometry.Normals);
+    output.TextureCoords.push(...geometry.TextureCoords);
+    output.PositionIndices.push(...geometry.PositionIndices);
+    return 0;
+  });
+  const entity1 = engine.CreateEntityFromGeometry(rawName(0x63, 0x68, 0x69, 0x6C, 0x64), new n3f32(2, 2, 2), true, 77, recycle, () => { throw new Error("recycled geometry callback executed"); });
+  assert(engine.Scene.Graphics.Meshes.size() === 1 && engine.Scene.RenderNodes.size() === 2, "recycled geometry clones the render node without duplicating the mesh");
+  const sphere0 = engine.CreateSphere(new SParamsSphere({CellCount: [4, 2]}), rawName(0x73, 0x30));
+  const sphere1 = engine.CreateSphere(new SParamsSphere({CellCount: [4, 2]}), rawName(0x73, 0x31));
+  assert(engine.Scene.RenderNodes.RenderNodes[engine.GetRenderNode(sphere0)].Mesh === engine.Scene.RenderNodes.RenderNodes[engine.GetRenderNode(sphere1)].Mesh,
+    "shape constructors reuse current equal parameter structs");
+  const shapeEngine = new SEngine();
+  shapeEngine.Scene.Graphics = new SEngineGraphics();
+  const createdShapes = [
+    shapeEngine.CreateBox(new SParamsBox()), shapeEngine.CreateGrid(new SParamsGrid({CellCount: [2,1]})),
+    shapeEngine.CreateSphere(new SParamsSphere({CellCount: [4,2]})), shapeEngine.CreateCircleSide(new SParamsCircle({Slices: 4})),
+    shapeEngine.CreateDisc(new SParamsDisc({Slices: 4})), shapeEngine.CreateCylinderWall(new SParamsCylinderWall({CellCount: [4,2]})),
+    shapeEngine.CreateCylinder(new SParamsCylinderWall({CellCount: [4,2]})), shapeEngine.CreateRingSide(new SParamsRingSide({Slices: 4})),
+    shapeEngine.CreateRingFlat(new SParamsRingSide({Slices: 4})), shapeEngine.CreateTube(new SParamsTube({CellCount: [4,1]})),
+    shapeEngine.CreateHelixHalf(new SParamsHelix({CellCount: [4,2]})), shapeEngine.CreateHelix(new SParamsHelix({CellCount: [4,2]})),
+    shapeEngine.CreateFigure0(new SParamsHelix({CellCount: [4,2]})),
+  ];
+  assert(createdShapes.every(index => index >= 0) && shapeEngine.Scene.RenderNodes.size() === createdShapes.length,
+    "engine exposes every current geometry constructor");
+  const helixNode = shapeEngine.Scene.RenderNodes.RenderNodes[shapeEngine.GetRenderNode(createdShapes[11])];
+  const figureNode = shapeEngine.Scene.RenderNodes.RenderNodes[shapeEngine.GetRenderNode(createdShapes[12])];
+  assert(shapeEngine.Scene.Graphics.Buffers.Elements[shapeEngine.Scene.Graphics.Meshes.Elements[helixNode.Mesh].GeometryBuffers[0]].Data.length
+    === shapeEngine.Scene.Graphics.Buffers.Elements[shapeEngine.Scene.Graphics.Meshes.Elements[figureNode.Mesh].GeometryBuffers[0]].Data.length,
+    "engine Figure0 keeps current CreateFigure0 to geometryBuildHelix behavior");
+  assert(engine.SetParent(entity1, entity0) === 0 && engine.GetChildren(entity0)[0] === entity1, "engine parenting preserves entity hierarchy");
+  engine.Integrator.Centers[engine.GetRigidBody(entity0)].Position = new n3f32(2, 3, 4);
+  engine.Integrator.Centers[engine.GetRigidBody(entity1)].Position = new n3f32(1, 0, 0);
+  engine.Integrator.SetActive(engine.GetRigidBody(entity0), true);
+  engine.Update(0);
+  assert(engine.Scene.RenderNodes.Transforms[engine.GetRenderNode(entity0)].Model.GetTranslation().x === 2, "engine update applies the rigid-body transform to its render node");
+
+  const manager = engine.Scene.RenderNodes;
+  manager.Lights[engine.GetRenderNode(entity0)] = [];
+  manager.Cameras[engine.GetRenderNode(entity0)] = [];
+  manager.Lights[engine.GetRenderNode(entity0)].push(new SLight(LIGHT_TYPE.Directional, 0));
+  manager.Lights[engine.GetRenderNode(entity0)].push(new SLight(LIGHT_TYPE.Point, 0));
+  manager.Lights[engine.GetRenderNode(entity0)].push(new SLight(LIGHT_TYPE.Spot, 0));
+  manager.Cameras[engine.GetRenderNode(entity0)].push(new SCamera());
+  manager.LightsDirectional.push([new SLightDirectional({Direction: new n3f32(0, 1, 0)})]);
+  manager.LightsPoint.push([new SLightPoint({Range: 5})]);
+  manager.LightsSpot.push([new SLightSpot({Direction: new n3f32(0, 0, 1), Range: 3, SpotPower: 7})]);
+  const lightsWorld = [];
+  assert(engine.Scene.BuildLightList(lightsWorld) === 0 && lightsWorld.length === 3, "scene builds the shared directional, point and spot light list");
+  assert(lightsWorld.every(light => light.Position.x === 2 && light.Position.y === 3 && light.Position.z === 4), "render lights inherit the owning node world position");
+  assert(lightsWorld[0].Direction.y === 1 && lightsWorld[1].Range === 5 && lightsWorld[2].Range === 3 && lightsWorld[2].SpotPower === 7,
+    "render lights preserve source direction, range and spot power");
+  const lightsNode = [];
+  lightFilter(new n3f32(4, 3, 4), lightsWorld, lightsNode);
+  assert(lightsNode.length === 3, "node light filtering keeps directional and in-range local lights");
+  lightFilter(new n3f32(20, 3, 4), lightsWorld, lightsNode);
+  assert(lightsNode.length === 1 && lightsNode[0].Type === LIGHT_TYPE.Directional, "node light filtering removes out-of-range point and spot lights");
+  const body = engine.GetRigidBody(entity0);
+  engine.Integrator.Forces[body].Velocity = new n3f32(1.25, -2.5, 3.75);
+  engine.Integrator.Masses[body].InverseMass = .25;
+  engine.Integrator.Flags[body].Collides = true;
+
+  const output = llcBinaryDirect.createOutput();
+  engine.Save(output);
+  const saved = new Uint8Array(llcBinaryDirect.outputView(output));
+  const loaded = new SEngine();
+  loaded.Scene.Graphics = new SEngineGraphics();
+  const input = llcBinaryDirect.createInput(saved);
+  loaded.Load(input);
+  assert(input.Offset === saved.length, "engine load consumes the complete typed binary stream");
+  assert(loaded.Entities.Names[entity0] instanceof Uint8Array && bytesEqual(loaded.Entities.Names[entity0], rawName(0x72, 0x6F, 0x6F, 0x74)), "entity names remain counted raw bytes");
+  assert(loaded.Entities.Children[entity0][0] === entity1, "binary load reconstructs child ownership and order");
+  assert(loaded.Scene.Graphics.Buffers.Elements[0].Data.length === engine.Scene.Graphics.Buffers.Elements[0].Data.length, "binary load reconstructs graphics buffer bytes");
+  assert(loaded.Integrator.Forces[body].Velocity.x === engine.Integrator.Forces[body].Velocity.x && loaded.Integrator.Flags[body].Collides, "binary load reconstructs rigid-body state");
+  const outputAgain = llcBinaryDirect.createOutput();
+  loaded.Save(outputAgain);
+  const savedAgain = llcBinaryDirect.outputView(outputAgain);
+  assert(bytesEqual(saved, savedAgain), "browser save-load-save is byte identical");
+
+  result.textContent = lines.join("\n") + "\n\n" + lines.length + " checks passed; " + saved.length + " engine bytes round-tripped.";
+  document.title = "PASS LLC engine direct test";
+}
+catch(error) {
+  result.textContent = lines.join("\n") + "\nFAIL " + error.stack;
+  document.title = "FAIL LLC engine direct test";
+  throw error;
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Galaxy Hell deterministic tick trace</title>
+<pre id="result">pending</pre>
+<script>
+window.addEventListener("error", event => {
+  result.textContent = JSON.stringify({ok: false, message: event.message, source: event.filename, line: event.lineno, column: event.colno, stack: event.error && event.error.stack});
+});
+window.addEventListener("unhandledrejection", event => {
+  result.textContent = JSON.stringify({ok: false, rejection: String(event.reason), stack: event.reason && event.reason.stack});
+});
+</script>
+<script src="galaxy_hell_state.js"></script>
+<script src="galaxy_hell_physics.js"></script>
+<script src="llc_binary_direct.js"></script>
+<script src="llc_engine_direct.js"></script>
+<script>globalThis.gpk = {};</script>
+<script src="gpk_font.js"></script>
+<script src="gpk_gui_text.js"></script>
+<script src="galaxy_hell_deco.js"></script>
+<script src="galaxy_hell_geometry_lh.js"></script>
+<script src="galaxy_hell_raster_lh.js"></script>
+<script src="galaxy_hell_gui_direct.js"></script>
+<script src="galaxy_hell_setup.js"></script>
+<script src="galaxy_hell_serialize.js"></script>
+<script src="galaxy_hell_update.js"></script>
+<script src="galaxy_hell_draw_direct.js"></script>
+<script>
+"use strict";
+(async () => {
+  const requestedTicks = Number(new URLSearchParams(location.search).get("ticks"));
+  const traceTicks = Number.isSafeInteger(requestedTicks) && requestedTicks > 0 ? requestedTicks : 120;
+  const metrics = {x: 640, y: 360};
+  const emptyInput = {KeyboardCurrent: {KeyState: {}}};
+  const hexDigest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), value => value.toString(16).padStart(2, "0")).join("");
+  const digestArray = bytes => hexDigest(Uint8Array.from(bytes));
+  const digestView = view => hexDigest(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+
+  const saveDecorations = deco => {
+    const output = [];
+    galaxyHellSerialize.saveU2(output, deco.Stars.Position.length);
+    for(let index = 0; index < deco.Stars.Position.length; ++index) {
+      galaxyHellSerialize.saveF2(output, deco.Stars.Position[index].x);
+      galaxyHellSerialize.saveF2(output, deco.Stars.Position[index].y);
+      galaxyHellSerialize.saveF2(output, deco.Stars.Speed[index]);
+      galaxyHellSerialize.saveF2(output, deco.Stars.Brightness[index]);
+    }
+    galaxyHellSerialize.saveParticles3(output, deco.Debris.Particles);
+    galaxyHellSerialize.saveViewF2(output, deco.Debris.Brightness);
+    galaxyHellSerialize.saveParticles3(output, deco.ScoreParticles.Particles);
+    galaxyHellSerialize.saveU2(output, deco.ScoreParticles.Scores.length);
+    for(const score of deco.ScoreParticles.Scores) {
+      galaxyHellSerialize.saveS2(output, score.Score);
+      galaxyHellSerialize.saveF2(output, score.Brightness);
+      galaxyHellSerialize.saveU0(output, score.IndexColor);
+    }
+    galaxyHellSerialize.saveU2(output, deco.Explosions.length);
+    for(const explosion of deco.Explosions) {
+      galaxyHellSerialize.saveU2(output, explosion.IndexMesh);
+      galaxyHellSerialize.saveU2(output, explosion.IndexImage);
+      galaxyHellSerialize.saveU2(output, explosion.Slices.length);
+      for(const slice of explosion.Slices) {
+        galaxyHellSerialize.saveU1(output, slice.Offset);
+        galaxyHellSerialize.saveU1(output, slice.Count);
+      }
+      galaxyHellSerialize.saveParticles3(output, explosion.Particles);
+    }
+    galaxyHellSerialize.saveF3(output, deco.AnimationTime);
+    return output;
+  };
+
+  const saveLights = drawCache => {
+    const output = [];
+    galaxyHellSerialize.saveViewN3F2(output, drawCache.LightPointsWorld);
+    galaxyHellSerialize.saveU2(output, drawCache.LightColorsWorld.length);
+    for(const color of drawCache.LightColorsWorld) {
+      galaxyHellSerialize.saveU0(output, color.b);
+      galaxyHellSerialize.saveU0(output, color.g);
+      galaxyHellSerialize.saveU0(output, color.r);
+      galaxyHellSerialize.saveU0(output, color.a);
+    }
+    return output;
+  };
+
+  const game = new galaxyHellSetup.SGalaxyHell();
+  const drawCache = new galaxyHellDrawDirect.SGalaxyHellDrawCache();
+  drawCache.RenderTargetMetrics = metrics;
+  drawCache.UseGPU = false;
+  game.DrawCache = drawCache;
+  galaxyHellState.random.Seed = 1;
+  galaxyHellSetup.solarSystemSetup(game, metrics);
+  game.PlayState.GlobalState.Stage = 27;
+  galaxyHellSetup.stageSetup(game);
+  game.PlayState.GlobalState.UserTime = {Started: 0, Loaded: 0, Played: 0};
+  const moduleViewports = Array.from({length: galaxyHellSetup.MAX_ORBITER_COUNT}, () => new galaxyHellGUIDirect.SUIPlayShipPartViewport());
+
+  const ticks = [];
+  for(let tick = 0; tick < traceTicks; ++tick) {
+    galaxyHellUpdate.solarSystemUpdate(game, galaxyHellUpdate.UPDATE_STEP_TIME, emptyInput);
+    galaxyHellDrawDirect.solarSystemDraw(game, drawCache);
+
+    const spaceshipBytes = [];
+    galaxyHellSerialize.saveSpaceshipManager(spaceshipBytes, game.ShipState.SpaceshipManager);
+    const weaponBytes = [];
+    galaxyHellSerialize.saveWeaponManager(weaponBytes, game.ShipState.WeaponManager);
+    const playBytes = [];
+    galaxyHellSerialize.savePlayState(playBytes, game.PlayState);
+    const sceneBytes = [];
+    galaxyHellSerialize.saveShipSceneGlobal(sceneBytes, game.ShipState.Scene.Global);
+    const controllerBytes = [];
+    galaxyHellSerialize.saveShipControllers(controllerBytes, game.ShipControllers);
+    const engineOutput = llcBinaryDirect.createOutput();
+    game.ShipState.Engine.Save(engineOutput);
+    const engineBytes = llcBinaryDirect.outputView(engineOutput);
+    const decoBytes = saveDecorations(game.DecoState);
+    const lightBytes = saveLights(drawCache);
+    const colorBytes = drawCache.RenderTarget.Color.Texels;
+    const depthBytes = new Uint8Array(drawCache.RenderTarget.DepthStencil.Texels.buffer);
+    const manager = game.ShipState.SpaceshipManager;
+    const activeExplosions = game.DecoState.Explosions.filter(explosion => explosion.Slices.length);
+    const moduleGUI = [];
+    for(let indexModule = 0; indexModule < moduleViewports.length; ++indexModule) {
+      const indexOrbiter = manager.ShipParts[0][indexModule];
+      const orbiter = manager.Orbiters[indexOrbiter];
+      const weapon = game.ShipState.WeaponManager.Weapons[orbiter.Weapon];
+      const viewport = moduleViewports[indexModule];
+      galaxyHellGUIDirect.uiPlayerUpdatePlayGauges(viewport, orbiter, weapon);
+      moduleGUI.push({
+        module: indexModule,
+        health: orbiter.Health.Value,
+        healthLimit: orbiter.Health.Limit,
+        delay: weapon.Trigger.Delay.Value,
+        delayLimit: weapon.Trigger.Delay.Limit,
+        overheat: weapon.Trigger.Overheat.Value,
+        overheatLimit: weapon.Trigger.Overheat.Limit,
+        lifeGaugeValue: viewport.GaugeLife.CurrentValue,
+        lifeSHA256: await digestView(viewport.RenderTargetOrbiter.Color.Texels),
+        delaySHA256: await digestView(viewport.RenderTargetWeaponLoad.Color.Texels),
+        overheatSHA256: await digestView(viewport.RenderTargetWeaponType.Color.Texels),
+      });
+    }
+    ticks.push({
+      tick,
+      randomSeed: galaxyHellState.random.Seed >>> 0,
+      timeStage: game.PlayState.TimeStage,
+      timeRealStage: game.PlayState.TimeRealStage,
+      ships: manager.ShipCores.length,
+      livingShips: manager.ShipCores.reduce((count, ship) => count + (ship.Health > 0 ? 1 : 0), 0),
+      livingModules: manager.Orbiters.reduce((count, module) => count + (module.Health.Value > 0 ? 1 : 0), 0),
+      actions: manager.ShipOrbiterActionQueue.reduce((count, queue) => count + queue.length, 0),
+      shots: game.ShipState.WeaponManager.Shots.reduce((count, shots) => count + shots.Particles.Position.length, 0),
+      debrisSparks: game.DecoState.Debris.Particles.Position.length,
+      scoreParticles: game.DecoState.ScoreParticles.Particles.Position.length,
+      explosions: activeExplosions.length,
+      explosionSlices: activeExplosions.reduce((count, explosion) => count + explosion.Slices.length, 0),
+      explosionParticles: activeExplosions.reduce((count, explosion) => count + explosion.Particles.Position.length, 0),
+      dynamicLights: drawCache.LightPointsWorld.length,
+      moduleGUI,
+      subsystemBytes: {
+        spaceships: spaceshipBytes.length,
+        weapons: weaponBytes.length,
+        engine: engineBytes.length,
+        play: playBytes.length,
+        scene: sceneBytes.length,
+        controllers: controllerBytes.length,
+        decorations: decoBytes.length,
+        lights: lightBytes.length,
+        color: colorBytes.byteLength,
+        depth: depthBytes.byteLength,
+      },
+      subsystemSHA256: {
+        spaceships: await digestArray(spaceshipBytes),
+        weapons: await digestArray(weaponBytes),
+        engine: await digestView(engineBytes),
+        play: await digestArray(playBytes),
+        scene: await digestArray(sceneBytes),
+        controllers: await digestArray(controllerBytes),
+        decorations: await digestArray(decoBytes),
+        lights: await digestArray(lightBytes),
+        color: await digestView(colorBytes),
+        depth: await digestView(depthBytes),
+      },
+    });
+  }
+  const trace = {ok: true, schema: "galaxy-hell-current-tick-trace-v1", fixedStep: galaxyHellUpdate.UPDATE_STEP_TIME, metrics, ticks};
+  result.textContent = JSON.stringify(trace, (_, value) => typeof value === "bigint" ? value.toString() : value);
+  document.title = "PASS Galaxy Hell deterministic tick trace";
+})();
+</script>
+</html>

@@ -255,3 +255,21 @@ footer { padding: 16px 0 24px; color: var(--muted); }
   background: var(--panel);
   font: inherit;
 }
+
+.solar-camera-controls input[type="range"] {
+  width: 9rem;
+  vertical-align: middle;
+}
+
+.solar-camera-controls .website-toggle {
+  width: 128px;
+  height: 32px;
+  margin-left: .35rem;
+  padding: 0;
+  vertical-align: middle;
+}
+
+.profile-home.website-hidden #site-main,
+.profile-home.website-hidden #site-footer {
+  display: none;
+}

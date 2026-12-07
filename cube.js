@@ -366,6 +366,8 @@ function startCube(gl, canvas, frameStats) {
 
 function initLogo() {
   const canvas = document.getElementById("hero-cube-canvas");
+  if(typeof galaxyGame === "undefined" || typeof gpkEngine === "undefined" || typeof llcMath === "undefined" || typeof llcEvent === "undefined")
+    return startCanvasFallback(canvas, createFrameStats());
   const gl = canvas.getContext("webgl");
   const frameStats = createFrameStats();
   return gl ? startCube(gl, canvas, frameStats) : startCanvasFallback(canvas, frameStats);
