@@ -18,7 +18,7 @@
 			const nodes = new llc.SRenderNodeManager();
 			for (let iModel = 0; iModel < this.ModelNodes.size; ++iModel) {
 				const mesh = this.Engine.Scene.RenderNodes.RenderNodes[this.ModelNodes.Values[iModel]].Mesh;
-				this.ModelNodes.Values[iModel] = nodes.Create(); if (this.ModelNodes.Values[iModel] < 0) return this.ModelNodes.Values[iModel];
+				this.ModelNodes.Values[iModel] = nodes.Create(); if (this.ModelNodes.Values[iModel] < 0) return -1;
 				const node = nodes.RenderNodes[this.ModelNodes.Values[iModel]]; node.Mesh = mesh; node.Slice = 0; nodes.Flags[this.ModelNodes.Values[iModel]].NoDraw = true;
 			}
 			this.Engine.Scene.RenderNodes = nodes; return 0;
@@ -28,7 +28,7 @@
 		GetTransform(entity) { return this.Engine.Scene.RenderNodes.Transforms[this.Engine.GetRenderNode(entity)].Model; }
 		GetModelMesh(model) { return this.Engine.Scene.RenderNodes.RenderNodes[this.ModelNodes.Values[this.ModelNodes.Keys.indexOf(model)]].Mesh; }
 		GetImage(iSurface,image) { const surface = this.Engine.Scene.Graphics.Surfaces.Elements[iSurface]; image.Data = new Uint32Array(surface.Data.buffer,surface.Data.byteOffset,surface.Data.byteLength / 4); image.Size = surface.Desc.Dimensions.u2(); return 0; }
-		BindShaders() { const shaders = this.Engine.Scene.Graphics.Shaders = new llc.SShaderManager(); let result = shaders.Create(); if (result < 0) return result; shaders.Elements[0] = ghg.psGalaxyHell; if (!shaders.Elements[0]) return -1; shaders.Names[0] = "psGalaxyHell"; result = shaders.Create(); if (result < 0) return result; shaders.Elements[1] = ghg.psGalaxyHellFragment; if (!shaders.Elements[1]) return -1; shaders.Names[1] = "psGalaxyHellFragment"; return 0; }
+		BindShaders() { const shaders = this.Engine.Scene.Graphics.Shaders = new llc.SShaderManager(); let result = shaders.Create(); if (result < 0) return -1; shaders.Elements[0] = ghg.psGalaxyHell; if (!shaders.Elements[0]) return -1; shaders.Names[0] = "psGalaxyHell"; result = shaders.Create(); if (result < 0) return -1; shaders.Elements[1] = ghg.psGalaxyHellFragment; if (!shaders.Elements[1]) return -1; shaders.Names[1] = "psGalaxyHellFragment"; return 0; }
 		GetShipPivot(indexShip) { return this.Engine.GetBodyCenter(this.ShipCoreEntity[indexShip]); }
 		GetShipPosition(indexShip,output) { const position = this.GetShipPivot(indexShip).Position; if (output === undefined) return position; output.x = position.x; output.y = position.y; output.z = position.z; return 0; }
 		GetShipPartEntity(iPart) { return this.Engine.Entities.GetIndexChild(this.ShipPartEntity[iPart],0); }

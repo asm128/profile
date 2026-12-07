@@ -25,6 +25,7 @@
 	<script src="llc_noise.js"></script>
 	<script src="llc_game_stage.js"></script>
 	<script src="llc_game.js"></script>
+	<script src="llc_chrono.js"></script>
 	<script src="llc_parse.js"></script>
 	<script src="llc_json.js"></script>
 	<script src="llc_axis.js"></script>
@@ -93,6 +94,7 @@
 	<script src="ssiege_event_args.js"></script>
 	<script src="ssiege_game_handle.js"></script>
 	<script src="ssiege_game.js"></script>
+	<script src="galaxy_hell_setup.js"></script>
 	<script>
 		(function () {
 			"use strict";
@@ -1051,6 +1053,43 @@
 			const helix = new llc.SGeometryQuads(); check("quad-helix-source",llc.geometryBuildHelix(helix,1,2,1,zero,unit) === 0 && helix.Triangles.length === 8 && helix.Normals.length === 4 && helix.TextureCoords.length === 8 && helix.Triangles[0].A.z === 0 && helix.Triangles[0].B.z === -2 && helix.Triangles[2].B.z === 2 && helix.Normals[1].z === 0,helix.Triangles[2]);
 			const figure = new llc.SGeometryQuads(); check("quad-figure-source",llc.geometryBuildFigure0(figure,2,2,1,zero) === 0 && figure.Triangles.length === 8 && figure.Normals.length === 4 && figure.Triangles[0].A.z === 1 && figure.Triangles[0].C.x === 1 && figure.TextureCoords[0].B.y === 1,figure.Triangles[0]);
 			const tender = new llc.SGeometryQuads(); check("quad-tender-source",llc.geometryBuildTender(tender,1,4,1,zero,unit) === 0 && tender.Triangles.length === 8 && tender.Normals.length === 4 && tender.Triangles[0].A.x === 1 && tender.Triangles[0].B.x === llc.f2_t(Math.SQRT1_2) && tender.Triangles[0].B.y === llc.f2_t(Math.SQRT1_2),tender.Triangles[0]);
+			}
+			{
+			const modelState = new ghg.SShipManager(), modelEngine = modelState.Engine, modelMap = modelState.ModelNodes;
+			let geometryCalls = 0;
+			const sourceBoxGeometry = function (geometry) { ++geometryCalls; return llc.geometryBuildBox(geometry,new llc.SParamsBox()); };
+			const firstEntity = modelEngine.CreateEntityFromGeometry("integer model",new llc.n3(.5,.5,.5,llc.f2_t),false,100,modelMap,sourceBoxGeometry), secondEntity = modelEngine.CreateEntityFromGeometry("integer clone",new llc.n3(.5,.5,.5,llc.f2_t),false,100,modelMap,sourceBoxGeometry);
+			check("engine-integer-parameter-reuse",geometryCalls === 1 && firstEntity === 0 && secondEntity === 1 && modelMap.Keys[0] === 100 && typeof modelMap.Keys[0] === "number" && modelState.GetNode(firstEntity).Mesh === modelState.GetNode(secondEntity).Mesh && modelEngine.GetRenderNode(firstEntity) !== modelEngine.GetRenderNode(secondEntity),geometryCalls);
+			check("engine-source-geometry-failure-return",modelEngine.CreateEntityFromGeometry("failure",new llc.n3(),false,999,new llc.linear_map_pod(),function () { return -9; }) === -1,0);
+			const skinCount = 256; for (let iSkin = 0; iSkin < skinCount; ++iSkin) modelEngine.Scene.Graphics.Skins.Create();
+			for (const key of [llc.SHIP_GEOMETRY.Gun,llc.SHIP_GEOMETRY.Shotgun,llc.SHIP_GEOMETRY.Wafer,llc.SHIP_GEOMETRY.Cannon,llc.SHIP_GEOMETRY.WaferShotgun]) modelMap.push_back(key,modelMap.Values[0]);
+			modelEngine.Entities.clear(); modelEngine.Integrator.Clear();
+			check("source-ship-create",ghg.shipCreate(modelState,0,0,-1) === 0 && modelState.SpaceshipManager.ShipCores.length === 1 && modelState.SpaceshipManager.Orbiters.length === 6 && modelState.ShipPartEntity.length === 6 && modelEngine.Entities.size === 13 && modelEngine.Integrator.Flags.length === 13,modelEngine.Entities.size);
+			check("source-ship-root",modelEngine.Scene.RenderNodes.Flags[modelEngine.GetRenderNode(modelState.ShipCoreEntity[0])].NoDraw && modelState.SpaceshipManager.ShipCores[0].Team === 0 && modelState.SpaceshipManager.ShipParts[0].join(",") === "0,1,2,3,4,5" && modelEngine.GetChildren(modelState.ShipCoreEntity[0]).length === 6,modelState.SpaceshipManager.ShipParts[0]);
+			check("source-ship-module-hierarchy",modelState.ShipPartEntity.every(function (entity,index) { const child = modelState.GetShipPartEntity(index); return modelEngine.GetParentIndex(child) === entity && modelEngine.GetParentIndex(entity) === modelState.ShipCoreEntity[0] && modelEngine.GetBodyCenter(child).Position.x === 2.5 && modelState.GetNode(child).Skin === 255 && modelState.GetNode(child).Shader === 0 && modelEngine.Scene.RenderNodes.Flags[modelEngine.GetRenderNode(child)].NoDraw && modelEngine.GetBodyFlags(child).Active && modelState.SpaceshipManager.ShipOrbiterActionQueue[index].length === 0; }),modelState.ShipPartEntity);
+			const sixOrientations = modelState.ShipPartEntity.map(function (entity) { return modelEngine.GetBodyCenter(entity).Orientation; });
+			check("source-ship-six-orbit-orientations",sixOrientations.every(function (value,index) { const expected = new llc.quat(0,0,0,1,llc.f2_t); expected.MakeFromEuler(0,llc.f2_t(llc.math_2pi/6*index),0); return value.x === expected.x && value.y === expected.y && value.z === expected.z && value.w === expected.w; }),sixOrientations);
+			const levelGame = new ghg.SGalaxyHell(); levelGame.ShipState = modelState; levelGame.PlayState.GlobalState.Stage = 27;
+			const fileToMemory = llc.fileToMemory; let levelPath = ""; llc.fileToMemory = function (path) { levelPath = path; return -1; };
+			const stageResult = ghg.stageSetup(levelGame); llc.fileToMemory = fileToMemory;
+			check("stage-source-display-28",stageResult === 0 && levelPath === "./levels/29.json" && levelGame.PlayState.GlobalState.Stage === 28 && modelState.SpaceshipManager.ShipCores.length === 31 && modelState.SpaceshipManager.Orbiters.length === 186 && modelEngine.Entities.size === 403 && modelState.WeaponManager.Weapons.length === 186,modelState.SpaceshipManager.ShipCores.length);
+			const playerParts = modelState.SpaceshipManager.ShipParts[0], playerWeapons = playerParts.map(function (part) { return modelState.WeaponManager.Weapons[modelState.SpaceshipManager.Orbiters[part].Weapon]; });
+			check("stage-source-six-player-weapons",JSON.stringify(playerWeapons.map(function (weapon) { return [weapon.Type,weapon.Shot.Type,weapon.Shot.Damage,weapon.Shot.ParticleCount,weapon.Shot.Speed]; })) === JSON.stringify([[1,65536,112,1,72],[5,262144,112,7,72],[5,8,80,6,80],[5,65536,128,5,88],[0,262144,128,1,160],[0,8,80,1,160]]),playerWeapons.map(function (weapon) { return [weapon.Type,weapon.Shot.Type,weapon.Shot.Damage,weapon.Shot.ParticleCount,weapon.Shot.Speed]; }));
+			check("stage-source-player-module-health",modelState.SpaceshipManager.ShipCores[0].Health === 800 && modelState.SpaceshipManager.GetShipHealth(0) === 800 && modelState.SpaceshipManager.ShipOrbiterActionQueue[playerParts[0]].length === 6 && playerParts.every(function (part) { return !modelEngine.Scene.RenderNodes.Flags[modelEngine.GetRenderNode(modelState.GetShipPartEntity(part))].NoDraw; }),modelState.SpaceshipManager.ShipCores[0].Health);
+			const enemyParts = modelState.SpaceshipManager.ShipParts[1], enemyWeapons = enemyParts.map(function (part) { return modelState.WeaponManager.Weapons[modelState.SpaceshipManager.Orbiters[part].Weapon]; });
+			check("stage-source-enemy-delay-multipliers",enemyWeapons.map(function (weapon) { return weapon.Trigger.Delay.Limit; }).join(",") === "2,6,10,14,18,22" && enemyWeapons.every(function (weapon) { return weapon.Shot.Type === llc.WEAPON_LOAD.Cannonball && weapon.Shot.Damage === 156; }),enemyWeapons.map(function (weapon) { return weapon.Trigger.Delay.Limit; }));
+			check("stage-source-heat-and-stagger",playerWeapons[4].Trigger.Overheat.Limit === 1 && playerWeapons[4].Trigger.OverheatPerShot === .25 && playerWeapons[4].Trigger.Delay.Value === llc.f2_t(llc.f2_t(llc.f2_t(.12)/6)*4) && playerWeapons[0].Shot.DamageType === 0 && levelGame.PlayState.SimulatedTime.Step === ghg.SPlayState.Slowing,playerWeapons[4].Trigger.Delay.Value);
+			const jsonGame = new ghg.SGalaxyHell(); jsonGame.PlayState.GlobalState.Stage = 5; jsonGame.PlayState.TimeStage = 10; llc.fileToMemory = function (path,bytes) { bytes.push(...new TextEncoder().encode("{}")); return 0; }; const jsonResult = ghg.stageSetup(jsonGame); llc.fileToMemory = fileToMemory;
+			check("stage-source-json-branch",jsonResult === 0 && jsonGame.PlayState.GlobalState.Stage === 6 && jsonGame.PlayState.TimeStage === 0 && jsonGame.ShipState.SpaceshipManager.ShipCores.length === 0,0);
+			const oldNow = Date.now; Date.now = function () { return 1730000000999; }; check("chrono-source-time-seconds",llc.timeCurrent() === 1730000000n,llc.timeCurrent().toString()); Date.now = oldNow;
+			const badPilotGame = new ghg.SGalaxyHell(); badPilotGame.Pilots.push_back = function () { return -9; };
+			check("pilot-source-failure-conversion",badPilotGame.PilotCreate(new ghg.SShipPilot()) === -1 && badPilotGame.PilotsReset() === -1,0);
+			const resetGame = new ghg.SGalaxyHell(); resetGame.ShipState = modelState; resetGame.Pilots.push_back(new ghg.SShipPilot()); resetGame.ShipControllers.push_back(new ghg.SShipController()); const priorPilot = resetGame.Pilots[0], priorDeco = resetGame.DecoState;
+			check("galaxy-reset-source",ghg.solarSystemReset(resetGame) === 0 && resetGame.ShipState.SpaceshipManager.ShipCores.length === 0 && resetGame.ShipState.ModelNodes.size === 6 && resetGame.ShipState.Engine.Scene.Graphics.Skins.size === 256 && resetGame.PlayState.GlobalState.Stage === 0 && resetGame.DecoState !== priorDeco && resetGame.DecoState.FontManager.Fonts.length === 13 && resetGame.ShipControllers.length === 1 && resetGame.Pilots[0] === priorPilot,resetGame.DecoState.FontManager.Fonts.length);
+			llc.fileToMemory = function () { return -1; }; Date.now = function () { return 1730000000999; }; const firstStageResult = ghg.stageSetup(resetGame); llc.fileToMemory = fileToMemory; Date.now = oldNow;
+			check("stage-zero-source-reset",firstStageResult === 0 && resetGame.PlayState.GlobalState.Stage === 1 && resetGame.PlayState.GlobalState.UserTime.Started === 1730000000n && resetGame.PlayState.GlobalState.UserTime.Loaded === 1730000000n && modelState.SpaceshipManager.ShipCores.length === 4 && modelState.SpaceshipManager.Orbiters.length === 24 && modelState.GetShipPosition(0).x === -30 && modelState.GetShipPosition(0).z === 15,modelState.SpaceshipManager.ShipCores.length);
+			const firstStageWeapons = modelState.SpaceshipManager.ShipParts[0].map(function (part) { return modelState.WeaponManager.Weapons[modelState.SpaceshipManager.Orbiters[part].Weapon]; });
+			check("stage-zero-source-player-arsenal",firstStageWeapons.every(function (weapon) { return weapon.Type === llc.WEAPON_TYPE.Gun && weapon.Shot.Type === llc.WEAPON_LOAD.Bullet && weapon.Trigger.Delay.Limit === llc.f2_t(.08) && weapon.Shot.Damage === 20 && weapon.Shot.ParticleCount === 1; }),firstStageWeapons.length);
 			}
 			const failures = checks.filter(function (entry) { return !entry.pass; });
 			const result = {pass: failures.length === 0, count: checks.length, failures: failures};

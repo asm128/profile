@@ -109,14 +109,14 @@
 			const entity = this.Entities.Entities[iEntity];
 			entity.RigidBody = this.Integrator.Create();
 			this.Integrator.BoundingVolumes[entity.RigidBody].HalfSizes = new llc.n3(halfSizes.x, halfSizes.y, halfSizes.z, llc.f2_t);
-			const reuse = recycleRenderNodeMap.find(function (value) { return params.operatorEquals(value); }, 0);
+			const reuse = recycleRenderNodeMap.find(function (value) { return typeof params === "object" ? params.operatorEquals(value) : params === value; }, 0);
 			if (recycleRenderNodeMap.size > reuse && reuse >= 0) entity.RenderNode = this.Scene.Clone(recycleRenderNodeMap.Values[reuse], true, true, true);
 			else {
 				const geometry = new llc.SGeometryBuffers();
 				const result = funcGeometry(geometry);
-				if (result < 0) return result;
+				if (result < 0) return -1;
 				entity.RenderNode = this.Scene.CreateRenderNode(geometry, name, createSkin);
-				recycleRenderNodeMap.push_back(new params.constructor(params), entity.RenderNode);
+				recycleRenderNodeMap.push_back(typeof params === "object" ? new params.constructor(params) : params, entity.RenderNode);
 			}
 			return iEntity;
 		}

@@ -12,9 +12,9 @@
 	ghg.SShipPilot = class SShipPilot extends llc.SPlayer {};
 	ghg.SGalaxyHell = class SGalaxyHell {
 		constructor() { this.ShipState = new ghg.SShipManager(); this.DecoState = new ghg.SDecoState(); this.PlayState = new ghg.SPlayState(); this.CustomTimeScale = 1; this.Pilots = new llc.array_pod(); this.ShipControllers = new llc.array_pod(); this.DrawCache = new ghg.SGalaxyHellDrawCache(); }
-		PilotCreate(shipPilot) { const pilot = Object.assign(new ghg.SShipPilot(),shipPilot); const result = this.Pilots.push_back(pilot); if (result < 0) return result; return this.ShipControllers.push_back(new ghg.SShipController()); }
+		PilotCreate(shipPilot) { const pilot = Object.assign(new ghg.SShipPilot(),shipPilot); const result = this.Pilots.push_back(pilot); if (result < 0) return -1; return this.ShipControllers.push_back(new ghg.SShipController()); }
 		PilotsReset() {
-			while (this.Pilots.length < this.PlayState.Constants.Players) { const pilot = new ghg.SShipPilot(); pilot.Name = "Player " + (this.Pilots.length + 1); pilot.Color = ghg.PLAYER_COLORS[this.Pilots.length % ghg.PLAYER_COLORS.length]; const result = this.Pilots.push_back(pilot); if (result < 0) return result; }
+			while (this.Pilots.length < this.PlayState.Constants.Players) { const pilot = new ghg.SShipPilot(); pilot.Name = "Player " + (this.Pilots.length + 1); pilot.Color = ghg.PLAYER_COLORS[this.Pilots.length % ghg.PLAYER_COLORS.length]; const result = this.Pilots.push_back(pilot); if (result < 0) return -1; }
 			return this.ShipControllers.resize(this.PlayState.Constants.Players,new ghg.SShipController());
 		}
 	};
