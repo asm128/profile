@@ -11,6 +11,7 @@
 	<script src="llc_view_bit.js"></script>
 	<script src="llc_lifecycle.js"></script>
 	<script src="llc_deflate.js"></script>
+	<script src="llc_file.js"></script>
 	<script src="llc_base64.js"></script>
 	<script src="llc_datatype.js"></script>
 	<script src="llc_math.js"></script>
@@ -36,6 +37,7 @@
 	<script src="llc_ascii_color.js"></script>
 	<script src="rand.js"></script>
 	<script src="llc_color_type.js"></script>
+	<script src="llc_png.js"></script>
 	<script src="llc_geometry_buffers.js"></script>
 	<script src="llc_voxel.js"></script>
 	<script src="llc_geometry.js"></script>
@@ -589,6 +591,12 @@
 			planetary.ImageCloudColor[1] = "earth_cloud_color.png";
 			planetary.ImageCloudAlpha[1] = "earth_cloud_alpha.png";
 			const planetaryEngine = new llc.SEngine(), planetaryEntityMap = new llc.SPlanetarySystemEntityMap(), planetaryImageLoads = [];
+			const imageEngine = new llc.SEngine();
+			const solarImageFolder = "file:///D:/enterprise/programming_sciences/codebases/Rowan/llb/llc_samples_data/llc_solar_system";
+			const imageBlack = imageEngine.CreateImageFromFile(solarImageFolder, "black.png");
+			const blackSurface = imageEngine.Scene.Graphics.Surfaces.Elements[imageBlack];
+			check("engine-image-file-load", imageBlack === 0 && blackSurface.Desc.Dimensions.x === 1 && blackSurface.Desc.Dimensions.y === 1 && blackSurface.Desc.BitDepth === 8 && blackSurface.Desc.ColorType === 4 && blackSurface.Data.join(",") === "0,0,0,255", blackSurface);
+			check("engine-image-source-map-behavior", imageEngine.CreateImageFromFile(solarImageFolder, "black.png") === 1 && imageEngine.Images.size === 0, [imageEngine.Scene.Graphics.Surfaces.size, imageEngine.Images.size]);
 			llc.rasterFontDefaults(planetaryEngine.Scene.Graphics.Fonts);
 			planetaryEngine.CreateImageFromFile = function CreateImageFromFile(folder, fileName) {
 				planetaryImageLoads.push(folder + "/" + fileName);

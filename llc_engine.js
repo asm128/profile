@@ -36,7 +36,7 @@
 		constructor() {
 			this.Scene = new llc.SEngineScene(); this.Entities = new llc.SVirtualEntityManager(); this.Integrator = new llc.SRigidBodyIntegrator();
 			this.ParamsBox = new llc.linear_map_pod(); this.ParamsDisc = new llc.linear_map_pod(); this.ParamsCircleSide = new llc.linear_map_pod(); this.ParamsCylinderWall = new llc.linear_map_pod(); this.ParamsCylinder = new llc.linear_map_pod(); this.ParamsFigure0 = new llc.linear_map_pod(); this.ParamsGrid = new llc.linear_map_pod(); this.ParamsHelixHalf = new llc.linear_map_pod(); this.ParamsHelix = new llc.linear_map_pod(); this.ParamsSphere = new llc.linear_map_pod(); this.ParamsTube = new llc.linear_map_pod(); this.ParamsRingSide = new llc.linear_map_pod(); this.ParamsRingFlat = new llc.linear_map_pod();
-			this.Images = new llc.linear_map_pod();
+			this.Images = new llc.linear_map_pod(); this.PNGCache = new llc.SPNGData();
 		}
 		GetRigidBody(idEntity) { return this.Entities.Entities[idEntity].RigidBody; }
 		GetRenderNode(idEntity) { return this.Entities.Entities[idEntity].RenderNode; }
@@ -153,6 +153,18 @@
 			if (iSphere < 0) return iSphere;
 			if (this.Entities.SetParent(iSphere, iEntity) < 0) return -1;
 			return iEntity;
+		}
+		CreateImageFromFile(fileFolder, fileName) {
+			const filePath = fileFolder + "/" + fileName;
+			let index = this.Images.find(filePath);
+			if (index !== -1) return this.Images.Values[index];
+			index = this.Scene.Graphics.Surfaces.Create(filePath);
+			const surface = this.Scene.Graphics.Surfaces.Elements[index];
+			if (llc.pngFileLoad(this.PNGCache, filePath, surface.Data) < 0) return -1;
+			surface.Desc.Dimensions = new llc.n2(this.PNGCache.Header.Size.x, this.PNGCache.Header.Size.y, llc.u1_t);
+			surface.Desc.BitDepth = this.PNGCache.Header.BitDepth;
+			surface.Desc.ColorType = this.PNGCache.Header.ColorType;
+			return index;
 		}
 		CreateBox(params, entityName) { return this.CreateEntityFromGeometry(entityName === undefined ? "Box" : entityName, params.HalfSizes, true, params, this.ParamsBox, function (geometry) { return llc.geometryBuildBox(geometry, params); }); }
 		CreateCylinder(params, entityName) { const radius = llc.max(params.Radius.Min, params.Radius.Max); return this.CreateEntityFromGeometry(entityName === undefined ? "Cylinder" : entityName, new llc.n3(radius, params.Height * .5, radius, llc.f2_t), true, params, this.ParamsCylinder, function (geometry) { return llc.geometryBuildCylinder(geometry, params); }); }

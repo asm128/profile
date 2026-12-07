@@ -17,6 +17,7 @@
 	<script src="llc_color_type.js"></script>
 	<script src="llc_lifecycle.js"></script>
 	<script src="llc_deflate.js"></script>
+	<script src="llc_file.js"></script>
 	<script src="llc_png.js"></script>
 	<script>
 		(async function () {
@@ -51,6 +52,8 @@
 				const invalidCRC = blackSource.slice(); invalidCRC[invalidCRC.length - 1] ^= 1;
 				check("png-reject-signature", llc.pngFileLoad(new llc.SPNGData(), invalidSignature) < 0, invalidSignature[0]);
 				check("png-reject-crc", llc.pngFileLoad(new llc.SPNGData(), invalidCRC) < 0, invalidCRC[invalidCRC.length - 1]);
+				const fileOutput = [], filePNG = new llc.SPNGData();
+				check("png-file-overload", llc.pngFileLoad(filePNG, root + "black.png", fileOutput) === 0 && fileOutput.join(",") === "0,0,0,255", fileOutput);
 			}
 			catch (error) {
 				checks.push({name: "png-test-exception", pass: false, actual: String(error && error.stack ? error.stack : error)});

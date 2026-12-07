@@ -252,7 +252,12 @@
 	};
 
 	llc.pngFileLoad = function pngFileLoad(pngData, source, outData) {
-		if (typeof source === "string" || !(source instanceof Uint8Array)) return -1;
+		if (typeof source === "string") {
+			const fileInMemory = [];
+			if (!llc.fileToMemory || llc.fileToMemory(source, fileInMemory) < 0) return -1;
+			return llc.pngFileLoad(pngData, new Uint8Array(fileInMemory), outData);
+		}
+		if (!(source instanceof Uint8Array)) return -1;
 		const indicesIDAT = [];
 		if (pngActualFileLoad(source, pngData, indicesIDAT) < 0) return -1;
 		for (let i = 0; i < indicesIDAT.length; ++i) {
