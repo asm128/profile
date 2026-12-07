@@ -44,6 +44,7 @@
 	<script src="llc_enum.js"></script>
 	<script src="llc_celestial_body.js"></script>
 	<script src="llc_planetary_system.js"></script>
+	<script src="ssiege_game.js"></script>
 	<script>
 		(function () {
 			"use strict";
@@ -439,6 +440,30 @@
 			check("planetary-parent-moon", planetary.Parent[2] === 1, planetary.Parent[2]);
 			check("planetary-earth-radius", planetary.Body.Values[1].Body.Radius === Math.fround(6378), planetary.Body.Values[1].Body.Radius);
 			check("planetary-earth-shader", planetary.Shader[1] === "psEarth", planetary.Shader[1]);
+			const planetarySystemSetupSource = llc.planetarySystemSetup;
+			const ssiegeSetupArguments = [];
+			llc.planetarySystemSetup = function planetarySystemSetup(solarSystem, engineArgument, jsonPath) { ssiegeSetupArguments.push(solarSystem, engineArgument, jsonPath); return 0; };
+			llc.srand(1);
+			const ssiegeWorld = {SolarSystem: {}, Camera: new llc.SCamera(), ShipCore: llc.EID_INVALID, ShipRing: llc.EID_INVALID, ShipEngines: [], ShipWeapons: [], Engine: new llc.SEngine()};
+			const ssiegeSetupResult = ssg.ssiegeGameSetup(ssiegeWorld);
+			llc.planetarySystemSetup = planetarySystemSetupSource;
+			check("ssiege-game-setup-call", ssiegeSetupResult === 0 && ssiegeSetupArguments[0] === ssiegeWorld.SolarSystem && ssiegeSetupArguments[1] === ssiegeWorld.Engine && ssiegeSetupArguments[2] === "llc_solar_system.json", ssiegeSetupArguments);
+			check("ssiege-game-ship-ids", ssiegeWorld.ShipCore === 0 && ssiegeWorld.ShipRing === 1, [ssiegeWorld.ShipCore, ssiegeWorld.ShipRing]);
+			check("ssiege-game-ship-entity-count", ssiegeWorld.Engine.Entities.size === 111 && ssiegeWorld.Engine.Integrator.Flags.length === 111 && ssiegeWorld.Engine.Scene.RenderNodes.size === 111, ssiegeWorld.Engine.Entities.size);
+			check("ssiege-game-ship-resource-reuse", ssiegeWorld.Engine.Scene.Graphics.Buffers.size === 40 && ssiegeWorld.Engine.Scene.Graphics.Meshes.size === 10 && ssiegeWorld.Engine.Scene.Graphics.Skins.size === 111 && ssiegeWorld.Engine.Scene.Graphics.Surfaces.size === 111 && ssiegeWorld.Engine.Scene.Graphics.Shaders.size === 111, ssiegeWorld.Engine.Scene.Graphics);
+			check("ssiege-game-ship-parameter-reuse", ssiegeWorld.Engine.ParamsSphere.size === 1 && ssiegeWorld.Engine.ParamsTube.size === 2 && ssiegeWorld.Engine.ParamsDisc.size === 1 && ssiegeWorld.Engine.ParamsBox.size === 4 && ssiegeWorld.Engine.ParamsCylinder.size === 2, [ssiegeWorld.Engine.ParamsSphere.size, ssiegeWorld.Engine.ParamsTube.size, ssiegeWorld.Engine.ParamsDisc.size, ssiegeWorld.Engine.ParamsBox.size, ssiegeWorld.Engine.ParamsCylinder.size]);
+			const ssiegeCoreChildren = ssiegeWorld.Engine.GetChildren(ssiegeWorld.ShipCore);
+			check("ssiege-game-six-cranes", ssiegeCoreChildren.join(",") === "3,21,39,57,75,93,1", ssiegeCoreChildren);
+			check("ssiege-game-ring-energy", ssiegeWorld.Engine.GetChildren(ssiegeWorld.ShipRing).length === 1 && ssiegeWorld.Engine.Entities.Names[ssiegeWorld.Engine.GetChildren(ssiegeWorld.ShipRing)[0]] === "Energy Disc", ssiegeWorld.Engine.GetChildren(ssiegeWorld.ShipRing));
+			const ssiegeFirstCrane = ssiegeCoreChildren[0], ssiegeFirstCraneChildren = ssiegeWorld.Engine.GetChildren(ssiegeFirstCrane);
+			check("ssiege-game-crane-root", ssiegeWorld.Engine.Entities.Names[ssiegeFirstCrane] === "Ship Crane" && ssiegeFirstCraneChildren.join(",") === "4,17", ssiegeFirstCraneChildren);
+			check("ssiege-game-crane-box-frame", ssiegeWorld.Engine.Entities.Names[ssiegeFirstCraneChildren[0]] === "Crane Base" && ssiegeWorld.Engine.GetChildCount(ssiegeFirstCraneChildren[0]) === 12, ssiegeWorld.Engine.GetChildren(ssiegeFirstCraneChildren[0]));
+			const ssiegeWheel = ssiegeFirstCraneChildren[1], ssiegeBar = ssiegeWorld.Engine.GetChildren(ssiegeWheel)[0], ssiegeGrip = ssiegeWorld.Engine.GetChildren(ssiegeBar)[0];
+			check("ssiege-game-crane-chain", ssiegeWorld.Engine.Entities.Names[ssiegeWheel] === "Ship Crane Wheel Right?" && ssiegeWorld.Engine.Entities.Names[ssiegeBar] === "Ship Crane Bar Right?" && ssiegeWorld.Engine.Entities.Names[ssiegeGrip] === "Ship Crane Grip Right?" && ssiegeWorld.Engine.Entities.Names[ssiegeWorld.Engine.GetChildren(ssiegeGrip)[0]] === "Energy Disc", [ssiegeWheel, ssiegeBar, ssiegeGrip]);
+			const ssiegeExpectedCorePosition = ssiegeWorld.Camera.Position.operatorMultiply(.95).operatorAdd(new llc.n3(-.005, 0, 0, llc.f2_t));
+			check("ssiege-game-core-position", ssiegeWorld.Engine.GetBodyCenter(ssiegeWorld.ShipCore).Position.operatorEquals(ssiegeExpectedCorePosition), ssiegeWorld.Engine.GetBodyCenter(ssiegeWorld.ShipCore).Position);
+			check("ssiege-game-core-rotation", ssiegeWorld.Engine.GetBodyForces(ssiegeWorld.ShipCore).Rotation.operatorEquals(new llc.n3(0, 0, llc.f2_t(llc.math_pi_2 * .15), llc.f2_t)), ssiegeWorld.Engine.GetBodyForces(ssiegeWorld.ShipCore).Rotation);
+			check("ssiege-game-ring-parent", ssiegeWorld.Engine.GetParentIndex(ssiegeWorld.ShipRing) === ssiegeWorld.ShipCore, ssiegeWorld.Engine.GetParentIndex(ssiegeWorld.ShipRing));
 
 			const failures = checks.filter(function (entry) { return !entry.pass; });
 			const result = {pass: failures.length === 0, count: checks.length, failures: failures};
