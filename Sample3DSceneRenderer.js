@@ -30,12 +30,14 @@
 				for (const program of this.LinkedPrograms) if (program) device.deleteProgram(program);
 				if (this.LightBuffer) device.deleteTexture(this.LightBuffer);
 				if (this.CannonballProducts) device.deleteTexture(this.CannonballProducts); if (this.CannonballTarget) device.deleteTexture(this.CannonballTarget);
+				if (this.LabelProgram) device.deleteProgram(this.LabelProgram); if (this.LabelBuffer) device.deleteBuffer(this.LabelBuffer); if (this.LabelLayout) device.deleteVertexArray(this.LabelLayout);
 			}
 			this.VertexBuffer.length = 0; this.IndexBuffer.length = 0; this.InputLayout.length = 0; this.VertexShader.length = 0; this.PixelShader.length = 0; this.ConstantBuffer.length = 0; this.SamplerStates.length = 0; this.ShaderResourceView.length = 0;
 			this.BlendState.length = 0; this.RasterizerState.length = 0; this.DepthStencilState.length = 0; this.LinkedPrograms.length = 0; this.BoundShaderResourceCount = 0;
 			this.LightBuffer = null; this.LightHeight = 0; this.FragmentVertexBuffer.length = 0; this.FragmentClip = false;
 			this.CannonballProducts = this.CannonballTarget = null; this.CannonballWidth = this.CannonballHeight = 0; this.CannonballProductData = null;
 			this.CannonballBoundsData = this.CannonballBounds = null; this.CannonballCopiedPixels = 0;
+			this.LabelProgram = this.LabelBuffer = this.LabelLayout = this.LabelMetrics = this.LabelColor = null; this.LabelPixels = null;
 		}
 		CreateDeviceResources(device) {
 			this.ReleaseDeviceResources();

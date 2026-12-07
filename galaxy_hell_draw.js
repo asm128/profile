@@ -1,6 +1,17 @@
 (function (ghg,llc) {
 	"use strict";
 	const MAX_LIGHT_RANGE = 10;
+	ghg.getShipLabelCoords = function getShipLabelCoords(game,iShip,matrixVP,targetMetrics,font,dstCoords) {
+		dstCoords.clear();
+		const shipCore = game.ShipState.SpaceshipManager.ShipCores[iShip];
+		if (iShip >= game.PlayState.Constants.Players || shipCore.Team) return 0;
+		const transform = game.ShipState.GetTransform(game.ShipState.ShipCoreEntity[iShip]);
+		let position = transform.GetTranslation().operatorAdd(new llc.n3(0,8,0,llc.f2_t)); position = matrixVP.Transform(position);
+		position.x = llc.clamped(position.x,20,llc.f2_t(targetMetrics.x-20)); position.y = llc.clamped(position.y,20,llc.f2_t(targetMetrics.y-20));
+		const pixel = new llc.n2(position.x,position.y,llc.s2_t), text = game.Pilots[iShip].Name, rectangle = new llc.rect2(new llc.n2(0,0,llc.s1_t),new llc.n2(font.CharSize.x*text.length,font.CharSize.y,llc.s1_t),llc.s1_t);
+		rectangle.Offset = pixel.operatorSubtract(new llc.n2(rectangle.Size.x>>1,rectangle.Size.y>>1,llc.s2_t)).s1();
+		return llc.textLineRaster(targetMetrics,font.CharSize,rectangle,font.Texture,text,dstCoords);
+	};
 	ghg.psGalaxyHellFragment = function psGalaxyHellFragment(constants,input,output) {
 		if (input.Surfaces.length === 0 || input.Surfaces[0].Data.length === 0) return -1;
 		const image = input.Surfaces[0], metrics = image.Desc.Dimensions, unit = new llc.n2(llc.f2_t(metrics.x - llc.f2_t(.000001)),llc.f2_t(metrics.y - llc.f2_t(.000001)),llc.f2_t);
