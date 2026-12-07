@@ -627,7 +627,7 @@ const galaxyShip = (() => {
 
   const seekerRange = 1000 * shipScale;
   const seekerRangeSquared = seekerRange ** 2;
-  const seekerDelay = 2.5; // seconds of free flight from launch
+  const seekerDelay = 2.5; // Galaxy Hell steers guided shots while this much lifetime remains.
   const inRangeTargets = [];
   const shipTargetStarts = [];
 
@@ -945,10 +945,8 @@ const galaxyShip = (() => {
             n3.scaleAndAdd(shot.Position, start, shot.Direction, shot.Speed * travel);
             shot.Lifetime -= travel;
             if(hitModule(engine, chase, targets, part.Definition.Damage, start, shot.Position)) shot.Lifetime = 0;
-            else if(part.Effect.Steering && shot.Lifetime > 0) {
-              const age = part.Definition.ShotLifetime - shot.Lifetime;
-              if(age > seekerDelay) steerShot(shot, targets, part.Effect.Steering, Math.min(travel, age - seekerDelay));
-            }
+            else if(part.Effect.Steering && shot.Lifetime >= seekerDelay)
+              steerShot(shot, targets, part.Effect.Steering, travel);
           }
           if(part.Health.Value <= 0 || chase.Finished) continue;
           part.Delay += step;
