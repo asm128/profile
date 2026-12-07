@@ -183,5 +183,5 @@ const ssiegeShip = (() => {
       engine.SetOrientation(grip, quat.normalize(rotation, rotation));
     }
   }
-  return {create, gripCenter, gripDirection, gripReach, alignGrips, poseArms, gripHeight, gripMin, gripMax, ringSpin};
+  return {create, gripCenter, gripDirection, gripReach, directionInParent, alignGrips, poseArms, gripHeight, gripMin, gripMax, ringSpin};
 })();
