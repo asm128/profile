@@ -38,32 +38,61 @@
 		return llc.get_value_camelcased(llc.PLANET_TYPE, String(bodyType), 255);
 	};
 
-	llc.loadPlanet = function loadPlanet(body, source) {
-		body.Subtype = llc.bodySubtypeFromString(source.subtype === undefined ? "" : source.subtype);
-		body.Density = llc.u2_t(source.density); body.Gravity = llc.f2_t(source.gravity); body.Perihelion = llc.f2_t(source.perihelion); body.Aphelion = llc.f2_t(source.aphelion);
-		body.MeanTemperature = llc.u2_t(source.mean_temperature); body.SurfacePressure = llc.u2_t(source.surface_pressure); body.NumberOfMoons = llc.u2_t(source.number_of_moons);
-		body.RingSystem = Boolean(source.ring_system); body.GlobalMagneticField = Boolean(source.global_magnetic_field); body.LengthOfDay = llc.f2_t(source.length_of_day);
+	llc.loadPlanet = function loadPlanet(body, reader, index) {
+		const value = {Value: ""};
+		llc.jsonObjectGetAsString(reader, index, "subtype", value); body.Subtype = llc.bodySubtypeFromString(value.Value);
+		if (llc.jsonObjectGetAsInteger(reader, index, "density", value, llc.u2_t) >= 0) body.Density = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "gravity", value, llc.f2_t) >= 0) body.Gravity = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "perihelion", value, llc.f2_t) >= 0) body.Perihelion = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "aphelion", value, llc.f2_t) >= 0) body.Aphelion = value.Value;
+		if (llc.jsonObjectGetAsInteger(reader, index, "mean_temperature", value, llc.u2_t) >= 0) body.MeanTemperature = value.Value;
+		if (llc.jsonObjectGetAsInteger(reader, index, "surface_pressure", value, llc.u2_t) >= 0) body.SurfacePressure = value.Value;
+		if (llc.jsonObjectGetAsInteger(reader, index, "number_of_moons", value, llc.u2_t) >= 0) body.NumberOfMoons = value.Value;
+		if (llc.jsonObjectGetAsBoolean(reader, index, "ring_system", value) >= 0) body.RingSystem = value.Value;
+		if (llc.jsonObjectGetAsBoolean(reader, index, "global_magnetic_field", value) >= 0) body.GlobalMagneticField = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "length_of_day", value, llc.f2_t) >= 0) body.LengthOfDay = value.Value;
 		return 0;
 	};
 
-	llc.loadStar = function loadStar(body, source) {
-		body.Gm = llc.u2_t(source.gm); body.Volume = llc.u2_t(source.volume); body.VolumetricMeanRadius = llc.u2_t(source.volumetric_mean_radius); body.MeanDensity = llc.u2_t(source.mean_density);
-		body.SurfaceGravity = llc.f2_t(source.surface_gravity); body.Ellipticity = llc.f2_t(source.ellipticity); body.MomentOfInertia = llc.f2_t(source.moment_of_inertia);
-		body.VisualMagnitude = llc.f2_t(source.visual_magnitude); body.AbsoluteMagnitude = llc.f2_t(source.absolute_magnitude); body.Luminosity = llc.f2_t(source.luminosity);
-		body.MassConversionRate = llc.u2_t(source.mass_conversion_rate); body.MeanEnergyProduction = llc.f2_t(source.mean_energy_production); body.SurfaceEmission = llc.f2_t(source.surface_emission);
-		body.CentralPressure = llc.f2_t(source.central_pressure); body.CentralTemperature = llc.f2_t(source.central_temperature); body.CentralDensity = llc.f2_t(source.central_density);
+	llc.loadStar = function loadStar(body, reader, index) {
+		const value = {Value: 0};
+		if (llc.jsonObjectGetAsInteger(reader, index, "gm", value, llc.u2_t) >= 0) body.Gm = value.Value;
+		if (llc.jsonObjectGetAsInteger(reader, index, "volume", value, llc.u2_t) >= 0) body.Volume = value.Value;
+		if (llc.jsonObjectGetAsInteger(reader, index, "volumetric_mean_radius", value, llc.u2_t) >= 0) body.VolumetricMeanRadius = value.Value;
+		if (llc.jsonObjectGetAsInteger(reader, index, "mean_density", value, llc.u2_t) >= 0) body.MeanDensity = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "surface_gravity", value, llc.f2_t) >= 0) body.SurfaceGravity = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "ellipticity", value, llc.f2_t) >= 0) body.Ellipticity = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "moment_of_inertia", value, llc.f2_t) >= 0) body.MomentOfInertia = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "visual_magnitude", value, llc.f2_t) >= 0) body.VisualMagnitude = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "absolute_magnitude", value, llc.f2_t) >= 0) body.AbsoluteMagnitude = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "luminosity", value, llc.f2_t) >= 0) body.Luminosity = value.Value;
+		if (llc.jsonObjectGetAsInteger(reader, index, "mass_conversion_rate", value, llc.u2_t) >= 0) body.MassConversionRate = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "mean_energy_production", value, llc.f2_t) >= 0) body.MeanEnergyProduction = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "surface_emission", value, llc.f2_t) >= 0) body.SurfaceEmission = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "central_pressure", value, llc.f2_t) >= 0) body.CentralPressure = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "central_temperature", value, llc.f2_t) >= 0) body.CentralTemperature = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "central_density", value, llc.f2_t) >= 0) body.CentralDensity = value.Value;
 		return 0;
 	};
 
-	llc.loadCelestialBody = function loadCelestialBody(body, type, source) {
-		body.EscapeVelocity = llc.f2_t(source.escape_velocity); body.Mass = llc.f2_t(source.mass); body.Diameter = llc.u2_t(source.diameter); body.Orbit.Radius = llc.f2_t(source.distance_from_sun);
-		body.EscapeVelocity = llc.f2_t(source.escape_velocity); body.Body.RotationPeriod = llc.f2_t(source.rotation_period); body.Orbit.RotationPeriod = llc.f2_t(source.orbital_period);
-		body.OrbitalVelocity = llc.f2_t(source.orbital_velocity); body.Orbit.AxialTilt = llc.f2_t(source.orbital_inclination); body.OrbitalEccentricity = llc.f2_t(source.orbital_eccentricity); body.Body.AxialTilt = llc.f2_t(source.obliquity_to_orbit);
+	llc.loadCelestialBody = function loadCelestialBody(body, type, reader, index) {
+		const value = {Value: 0};
+		if (llc.jsonObjectGetAsDecimal(reader, index, "escape_velocity", value, llc.f2_t) >= 0) body.EscapeVelocity = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "mass", value, llc.f2_t) >= 0) body.Mass = value.Value;
+		if (llc.jsonObjectGetAsInteger(reader, index, "diameter", value, llc.u2_t) >= 0) body.Diameter = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "distance_from_sun", value, llc.f2_t) >= 0) body.Orbit.Radius = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "escape_velocity", value, llc.f2_t) >= 0) body.EscapeVelocity = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "rotation_period", value, llc.f2_t) >= 0) body.Body.RotationPeriod = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "orbital_period", value, llc.f2_t) >= 0) body.Orbit.RotationPeriod = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "orbital_velocity", value, llc.f2_t) >= 0) body.OrbitalVelocity = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "orbital_inclination", value, llc.f2_t) >= 0) body.Orbit.AxialTilt = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "orbital_eccentricity", value, llc.f2_t) >= 0) body.OrbitalEccentricity = value.Value;
+		if (llc.jsonObjectGetAsDecimal(reader, index, "obliquity_to_orbit", value, llc.f2_t) >= 0) body.Body.AxialTilt = value.Value;
 		body.Body.Radius = llc.f2_t(body.Diameter * Math.fround(.5)); body.Body.TiltAxis = llc.AXIS.X_POSITIVE; body.Orbit.TiltAxis = llc.AXIS.Y_NEGATIVE;
 		switch (type) {
 		default:
-		case llc.CELESTIAL_BODY.Planet: llc.loadPlanet(body.Detail.Planet, source); break;
-		case llc.CELESTIAL_BODY.Star: llc.loadStar(body.Detail.Star, source); break;
+		case llc.CELESTIAL_BODY.Planet: llc.loadPlanet(body.Detail.Planet, reader, index); break;
+		case llc.CELESTIAL_BODY.Star: llc.loadStar(body.Detail.Star, reader, index); break;
 		}
 		return 0;
 	};

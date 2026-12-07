@@ -15,6 +15,8 @@
 	<script src="llc_base64.js"></script>
 	<script src="llc_datatype.js"></script>
 	<script src="llc_math.js"></script>
+	<script src="llc_parse.js"></script>
+	<script src="llc_json.js"></script>
 	<script src="llc_axis.js"></script>
 	<script src="llc_minmax.js"></script>
 	<script src="llc_range.js"></script>
@@ -578,7 +580,33 @@
 				Moon: {type: "moon", subtype: "terrestrial", parent: "Earth", mass: 0.07346, diameter: 3475, density: 3344, gravity: 1.6, escape_velocity: 2.4, rotation_period: 655.7, length_of_day: 708.7, distance_from_sun: 0.384, perihelion: 0.363, aphelion: 0.406, orbital_period: 27.3, orbital_velocity: 1, orbital_inclination: 5.1, orbital_eccentricity: 0.055, obliquity_to_orbit: 6.7, mean_temperature: -20, surface_pressure: 0, number_of_moons: 0, ring_system: false, global_magnetic_field: false}
 			};
 			const planetary = new llc.SPlanetarySystem();
-			check("planetary-furthest", llc.planetarySystemSetup(planetary, solarFixture) === 1, llc.planetarySystemSetup(new llc.SPlanetarySystem(), solarFixture));
+			const parsedInteger = {Value: 0n};
+			check("integer-bigint-narrow-source-bits", llc.u0_t(0xfedcba9876543210n) === 0x10 && llc.u1_t(0xfedcba9876543210n) === 0x3210 && llc.u2_t(0xfedcba9876543210n) === 0x76543210 && llc.s2_t(0xfffffffffffffffen) === -2, [llc.u0_t(0xfedcba9876543210n), llc.u1_t(0xfedcba9876543210n), llc.u2_t(0xfedcba9876543210n), llc.s2_t(0xfffffffffffffffen)]);
+			check("parse-decimal-u64", llc.parseIntegerDecimal("18446744073709551615!", parsedInteger) === 20 && parsedInteger.Value === 0xffffffffffffffffn, String(parsedInteger.Value));
+			check("parse-hexadecimal-u32", llc.parseIntegerHexadecimal("AbCDef!", parsedInteger, llc.u2_t) === 6 && parsedInteger.Value === 0xabcdef, parsedInteger.Value);
+			const skipIndex = {Value: 0};
+			check("parse-space-skip", llc.skipToNextCharacter(skipIndex, " \t\nword") === 0 && skipIndex.Value === 3 && llc.isSpaceCharacter("\f") && !llc.isSpaceCharacter("w"), skipIndex.Value);
+			const jsonReader = new llc.SJSONReader(), jsonText = '{"a":1,"b":[true,-2,1.5],"c":{}}';
+			check("json-token-reader", llc.jsonParse(jsonReader, jsonText) === 0 && jsonReader.StateRead.DoneReading && jsonReader.StateRead.NestLevel === 0 && jsonReader.Token.length === jsonReader.View.length && jsonReader.Tree.length === jsonReader.Token.length, jsonReader.Token.length);
+			check("json-key-value-token-offset", llc.jsonObjectValueGet(jsonReader, 0, "a") === 4 && jsonReader.Token[4].Value === 1n && jsonReader.Token[4].Type === llc.JSON_TYPE.INTEGER && jsonReader.View[2] === "a", jsonReader.View);
+			const jsonKeys = [], jsonIndices = [];
+			check("json-object-keys", llc.jsonObjectKeyList(jsonReader, 0, jsonIndices, jsonKeys) === 3 && jsonKeys.join(",") === "a,b,c" && llc.jsonObjectKeyCount(jsonReader, 0) === 3, jsonKeys);
+			const jsonArray = llc.jsonObjectValueGet(jsonReader, 0, "b"), jsonValue = {Value: 0};
+			check("json-array-value", llc.jsonArraySize(jsonReader, jsonArray) === 3 && llc.jsonObjectGetInteger(jsonReader, llc.jsonArrayValueGet(jsonReader, jsonArray, 1), jsonValue, llc.s2_t) >= 0 && jsonValue.Value === -2, jsonValue.Value);
+			check("json-raw-decimal-getter", llc.jsonObjectGetDecimal(jsonReader, llc.jsonArrayValueGet(jsonReader, jsonArray, 2), jsonValue) >= 0 && jsonValue.Value === 1.5, jsonValue.Value);
+			check("json-raw-integer-as-decimal", llc.jsonObjectGetAsDecimal(jsonReader, 0, "a", jsonValue) === 4 && jsonValue.Value === Number.MIN_VALUE, jsonValue.Value);
+			const cachedJSONRoot = jsonReader.Tree[0];
+			check("json-invalidate-ensure", llc.jsonTreeInvalidate(jsonReader) === 0 && jsonReader.Tree[0].Token === null && llc.jsonTreeEnsure(jsonReader) === 0 && jsonReader.Tree[0] === cachedJSONRoot && jsonReader.Tree[0].Token === jsonReader.Token[0], Boolean(jsonReader.Tree[0].Token));
+			check("json-reset-cached-tree", jsonReader.Reset() === 0 && jsonReader.Token.length === 0 && jsonReader.View.length === 0 && jsonReader.Tree[0] === cachedJSONRoot && !jsonReader.StateRead.DoneReading, jsonReader.Tree.length);
+			const actualSolarFile = new llc.SJSONFile();
+			const actualSolarPath = "file:///D:/enterprise/programming_sciences/codebases/Rowan/llb/llc/llc_engine/llc_solar_system.json";
+			check("json-source-solar-file", llc.jsonFileRead(actualSolarFile, actualSolarPath) === 0 && llc.jsonObjectKeyCount(actualSolarFile.Reader, 0) === 13, actualSolarFile.Reader.Token.length);
+			const actualSolarSystem = new llc.SPlanetarySystem();
+			check("planetary-source-file-overload", llc.planetarySystemSetup(actualSolarSystem, actualSolarPath) >= 0 && actualSolarSystem.Body.size === 13 && actualSolarSystem.Body.Keys[3] === "Earth" && actualSolarSystem.Parent[4] === 3, actualSolarSystem.Body.Keys);
+			check("planetary-source-earth-values", actualSolarSystem.Body.Values[3].Diameter === 12756 && actualSolarSystem.Body.Values[3].Orbit.Radius === Math.fround(149.6) && actualSolarSystem.Body.Values[3].Detail.Planet.Gravity === Math.fround(9.8), actualSolarSystem.Body.Values[3].Orbit.Radius);
+			const solarFixtureReader = new llc.SJSONReader();
+			check("planetary-fixture-reader", llc.jsonParse(solarFixtureReader, JSON.stringify(solarFixture)) === 0, solarFixtureReader.Token.length);
+			check("planetary-furthest", llc.planetarySystemSetup(planetary, solarFixtureReader) === 1, planetary.Body.size);
 			check("planetary-count", planetary.Body.size === 3, planetary.Body.size);
 			check("planetary-parent-earth", planetary.Parent[1] === 0, planetary.Parent[1]);
 			check("planetary-parent-moon", planetary.Parent[2] === 1, planetary.Parent[2]);
@@ -650,6 +678,14 @@
 			check("ssiege-game-core-position", ssiegeWorld.Engine.GetBodyCenter(ssiegeWorld.ShipCore).Position.operatorEquals(ssiegeExpectedCorePosition), ssiegeWorld.Engine.GetBodyCenter(ssiegeWorld.ShipCore).Position);
 			check("ssiege-game-core-rotation", ssiegeWorld.Engine.GetBodyForces(ssiegeWorld.ShipCore).Rotation.operatorEquals(new llc.n3(0, 0, llc.f2_t(llc.math_pi_2 * .15), llc.f2_t)), ssiegeWorld.Engine.GetBodyForces(ssiegeWorld.ShipCore).Rotation);
 			check("ssiege-game-ring-parent", ssiegeWorld.Engine.GetParentIndex(ssiegeWorld.ShipRing) === ssiegeWorld.ShipCore, ssiegeWorld.Engine.GetParentIndex(ssiegeWorld.ShipRing));
+			const actualWorldEngine = new llc.SEngine(), actualWorldSolar = new llc.SEnginePlanetarySystem();
+			llc.rasterFontDefaults(actualWorldEngine.Scene.Graphics.Fonts);
+			const actualWorldSetupResult = llc.planetarySystemSetup(actualWorldSolar, actualWorldEngine, actualSolarPath, solarImageFolder);
+			check("engine-source-solar-file-world", actualWorldSetupResult === 0 && actualWorldSolar.PlanetarySystem.Body.size === 13 && actualWorldSolar.EntityMap.Bodies.length === 13 && actualWorldSolar.EntityMap.Orbits.length === 13, [actualWorldSetupResult, actualWorldEngine.Entities.size]);
+			const actualEarthNode = actualWorldEngine.Scene.RenderNodes.RenderNodes[actualWorldEngine.GetRenderNode(actualWorldSolar.EntityMap.Bodies[3])];
+			const actualEarthSkin = actualWorldEngine.Scene.Graphics.Skins.Elements[actualEarthNode.Skin];
+			const actualEarthSurface = actualWorldEngine.Scene.Graphics.Surfaces.Elements[actualEarthSkin.Textures[0]];
+			check("engine-source-earth-texture", actualEarthSurface.Desc.Dimensions.x > 1 && actualEarthSurface.Data.length === actualEarthSurface.Desc.Dimensions.x * actualEarthSurface.Desc.Dimensions.y * 4 && actualWorldEngine.Scene.Graphics.Shaders.Names[actualEarthNode.Shader] === "psEarth", [actualEarthSurface.Desc.Dimensions.x, actualEarthSurface.Desc.Dimensions.y, actualEarthSurface.Data.length]);
 
 			const failures = checks.filter(function (entry) { return !entry.pass; });
 			const result = {pass: failures.length === 0, count: checks.length, failures: failures};

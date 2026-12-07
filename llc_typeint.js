@@ -2,7 +2,7 @@
 	"use strict";
 
 	const integerNumber = function integerNumber(value) {
-		return typeof value === "bigint" ? Number(value) : Math.trunc(value);
+		return typeof value === "bigint" ? Number(BigInt.asIntN(32, value)) : Math.trunc(value);
 	};
 	const integerBigInt = function integerBigInt(value) {
 		return typeof value === "bigint" ? value : BigInt(Math.trunc(value));

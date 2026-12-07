@@ -283,7 +283,7 @@
 	llc.planetarySystemSetup = function planetarySystemSetup(first, second, third, fourth) {
 		if (first instanceof llc.SPlanetarySystem && second instanceof llc.SPlanetarySystemEntityMap && third instanceof llc.SEngine)
 			return planetarySystemSetupEngine(first, second, third, fourth);
-		if (first instanceof llc.SEnginePlanetarySystem && third && typeof third === "object") {
+		if (first instanceof llc.SEnginePlanetarySystem) {
 			if (planetarySystemSetupData(first.PlanetarySystem, third) < 0) return -1;
 			return planetarySystemSetupEngine(first.PlanetarySystem, first.EntityMap, second, fourth);
 		}
