@@ -18,6 +18,8 @@
 	<script src="llc_linear_map_pod.js"></script>
 	<script src="llc_linear_map_pobj.js"></script>
 	<script src="llc_n2.js"></script>
+	<script src="llc_grid.js"></script>
+	<script src="llc_image.js"></script>
 	<script src="llc_n3.js"></script>
 	<script src="llc_quat.js"></script>
 	<script src="llc_matrix.js"></script>
@@ -91,6 +93,31 @@
 			check("base64-reject-invalid-symbol", llc.base64Decode("Zm*v", []) < 0, "Zm*v");
 			check("base64-reject-noncanonical-two-pad", llc.base64Decode("Zh==", []) < 0, "Zh==");
 			check("base64-reject-noncanonical-one-pad", llc.base64Decode("Zm9=", []) < 0, "Zm9=");
+			const gridData = new Uint16Array([1, 2, 3, 4, 5, 6]);
+			const sourceGrid = new llc.grid(gridData, 3, 2);
+			check("grid-source-rotation-values", llc.GRID_ROTATION.DEFAULT === 0 && llc.GRID_ROTATION._0 === 0x1 && llc.GRID_ROTATION._90 === 0x2 && llc.GRID_ROTATION._180 === 0x4 && llc.GRID_ROTATION._270 === 0x8, llc.GRID_ROTATION);
+			check("grid-source-metrics", sourceGrid.metrics().operatorEquals(new llc.n2(3, 2, llc.u2_t)) && sourceGrid.metrics16().operatorEquals(new llc.n2(3, 2, llc.u1_t)) && sourceGrid.size() === 6 && sourceGrid.area() === 6 && sourceGrid.byte_count() === 12, sourceGrid.metrics());
+			check("grid-source-index", sourceGrid.operatorIndex(1).join(",") === "4,5,6" && sourceGrid.operatorIndex(new llc.n2(1, 1, llc.u2_t)) === 5, sourceGrid.operatorIndex(1));
+			sourceGrid.operatorSet(new llc.n2(2, 0, llc.u2_t), 9);
+			check("grid-source-set", gridData[2] === 9, gridData);
+			check("grid-source-fill-range", sourceGrid.fill(7, 2, 4) === 0 && gridData.join(",") === "1,2,7,7,5,6", gridData);
+			check("grid-source-fill-invalid-count", sourceGrid.fill(0, 0, 7) < 0, gridData);
+			const sourceImage = new llc.imgu0_t();
+			check("image-source-resize", sourceImage.resize(new llc.n2(2, 2, llc.u2_t)) === 0 && sourceImage.size() === 4 && sourceImage.area() === 4 && sourceImage.byte_count() === 4, sourceImage);
+			sourceImage.Texels.set([1, 2, 3, 4]);
+			check("image-source-resize-preserves", sourceImage.resize(new llc.n2(3, 2, llc.u2_t)) === 0 && sourceImage.Texels.join(",") === "1,2,3,4,0,0", sourceImage.Texels);
+			check("image-source-resize-fill", sourceImage.resize(new llc.n2(2, 3, llc.u2_t), 8) === 6 && sourceImage.Texels.join(",") === "8,8,8,8,8,8", sourceImage.Texels);
+			const copiedImage = new llc.imgu0_t(sourceImage);
+			sourceImage.Texels[0] = 3;
+			check("image-source-copy", copiedImage.Texels !== sourceImage.Texels && copiedImage.Texels[0] === 8 && copiedImage.metrics().operatorEquals(new llc.n2(2, 3, llc.u2_t)), copiedImage);
+			const monoImage = new llc.imgmonou3_t();
+			check("image-mono-resize", monoImage.resize(9, 2) === 0 && monoImage.Texels.length === 1 && monoImage.size() === 18 && monoImage.byte_count() === 8 && monoImage.metrics().operatorEquals(new llc.n2(9, 2, llc.u2_t)), monoImage);
+			monoImage.View.operatorSet(17, true);
+			check("image-mono-bit", monoImage.View.operatorIndex(17) && monoImage.Texels[0] === (1n << 17n), monoImage.Texels[0]);
+			check("image-mono-resize-preserves", monoImage.resize(65, 1) === 0 && monoImage.Texels.length === 2 && monoImage.View.operatorIndex(17), monoImage.Texels);
+			check("image-mono-reject-oversize", monoImage.resize(65536, 65536) < 0, monoImage.metrics());
+			const renderTarget = new llc.rt(llc.imgu0_t, llc.imgf2_t);
+			check("image-render-target-resize", renderTarget.resize(new llc.n2(2, 2, llc.u2_t), 5, .25) === 0 && renderTarget.Color.Texels.join(",") === "5,5,5,5" && renderTarget.DepthStencil.Texels.every(value => value === .25), renderTarget);
 
 			check("min", llc.min(7, -2) === -2, llc.min(7, -2));
 			check("max", llc.max(7, -2) === 7, llc.max(7, -2));
