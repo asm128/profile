@@ -7,8 +7,11 @@
 <body>
 	<pre id="result">running</pre>
 	<script src="llc_eval.js"></script>
+	<script src="llc_typeint.js"></script>
 	<script src="llc_math.js"></script>
 	<script src="llc_axis.js"></script>
+	<script src="llc_n2.js"></script>
+	<script src="llc_n3.js"></script>
 	<script>
 		(function () {
 			"use strict";
@@ -25,6 +28,18 @@
 			check("in-range-stop-exclusive", llc.in_range(9, 4, 9) === false, llc.in_range(9, 4, 9));
 			check("round-up-u32", llc.round_up(17, 8) === 3, llc.round_up(17, 8));
 			check("round-up-u64", llc.round_up(17n, 8n) === 3n, String(llc.round_up(17n, 8n)));
+			check("u0-cast", llc.u0_t(511) === 255, llc.u0_t(511));
+			check("s0-cast", llc.s0_t(255) === -1, llc.s0_t(255));
+			check("u1-cast", llc.u1_t(-1) === 65535, llc.u1_t(-1));
+			check("s1-cast", llc.s1_t(65535) === -1, llc.s1_t(65535));
+			check("u2-cast", llc.u2_t(-1) === 4294967295, llc.u2_t(-1));
+			check("s2-cast", llc.s2_t(4294967295) === -1, llc.s2_t(4294967295));
+			check("u3-cast", llc.u3_t(-1) === 0xffffffffffffffffn, String(llc.u3_t(-1)));
+			check("s3-cast", llc.s3_t(0xffffffffffffffffn) === -1n, String(llc.s3_t(0xffffffffffffffffn)));
+			check("f2-cast", llc.f2_t(1 / 3) === Math.fround(1 / 3), llc.f2_t(1 / 3));
+			check("endianness", llc.test_endianness() === 0, llc.test_endianness());
+			check("byte-at", llc.byte_at(0x12345678, 2) === 0x34, llc.byte_at(0x12345678, 2));
+			check("byte-to", llc.byte_to(0x34, 2, llc.u2_t) === 0x00340000, llc.byte_to(0x34, 2, llc.u2_t));
 
 			const floatBits = new Uint32Array([0x7fc00001, 0x3f800000]);
 			const equalFloatBits = new Float32Array(floatBits.buffer.slice(0));
@@ -48,6 +63,34 @@
 			check("direction-alias", llc.DIRECTION.FRONT === llc.AXIS.X_POSITIVE, llc.DIRECTION.FRONT);
 			check("align-center", llc.ALIGN.CENTER === 0x0f, llc.ALIGN.CENTER);
 			check("align-depth-center", llc.ALIGN.DCENTER === 0x30, llc.ALIGN.DCENTER);
+
+			const n2a = new llc.n2(3, 4, llc.f2_t);
+			check("n2-length", n2a.Length() === 5, n2a.Length());
+			check("n2-area", n2a.Area() === 12, n2a.Area());
+			check("n2-dot", n2a.Dot(new llc.n2(2, -1, llc.f2_t)) === 2, n2a.Dot(new llc.n2(2, -1, llc.f2_t)));
+			check("n2-swizzle", n2a.yx().operatorEquals(new llc.n2(4, 3, llc.f2_t)), n2a.yx());
+			check("n2-set-axis", new llc.n2(1, 2, llc.s2_t).SetAxis(1, 9) === 1, new llc.n2(1, 2, llc.s2_t).SetAxis(1, 9));
+			check("n2-u64-multiply", new llc.n2(3n, 5n, llc.u3_t).operatorMultiply(4n).operatorEquals(new llc.n2(12n, 20n, llc.u3_t)), "u64");
+			const n2rotated = new llc.n2(1, 0, llc.f3_t).Rotate(llc.math_pi_2);
+			check("n2-rotate-x", Math.abs(n2rotated.x) < 1e-15, n2rotated.x);
+			check("n2-rotate-y", n2rotated.y === 1, n2rotated.y);
+			let enumerated = 0;
+			check("n2-enumerate-count", new llc.n2(3, 2, llc.u2_t).enumerate(function () { ++enumerated; }) === 6 && enumerated === 6, enumerated);
+
+			const n3a = new llc.n3(1, 2, 3, llc.f2_t);
+			check("n3-volume", n3a.Volume() === 6, n3a.Volume());
+			check("n3-swizzle", n3a.zyx().operatorEquals(new llc.n3(3, 2, 1, llc.f2_t)), n3a.zyx());
+			check("n3-dot", n3a.Dot(new llc.n3(4, 5, 6, llc.f2_t)) === 32, n3a.Dot(new llc.n3(4, 5, 6, llc.f2_t)));
+			check("n3-cross", new llc.n3(1, 0, 0, llc.f3_t).Cross(new llc.n3(0, 1, 0, llc.f3_t)).operatorEquals(new llc.n3(0, 0, 1, llc.f3_t)), "cross");
+			const setOthers = new llc.n3(1, 2, 3, llc.s2_t);
+			check("n3-set-others-return", setOthers.SetOthers(1, 7) === -1, setOthers.SetOthers(1, 7));
+			check("n3-set-others-value", setOthers.operatorEquals(new llc.n3(7, 2, 7, llc.s2_t)), setOthers);
+			const n3rotatedY = new llc.n3(1, 0, 0, llc.f3_t).RotateY(llc.math_pi_2);
+			check("n3-rotate-y-x", Math.abs(n3rotatedY.x) < 1e-15, n3rotatedY.x);
+			check("n3-rotate-y-z", n3rotatedY.z === 1, n3rotatedY.z);
+			const n3rotatedX = new llc.n3(0, 1, 1, llc.f3_t).RotateX(llc.math_pi_2);
+			check("n3-current-rotate-x-y", Math.abs(n3rotatedX.y - 1) < 1e-15, n3rotatedX.y);
+			check("n3-current-rotate-x-z", Math.abs(n3rotatedX.z + 1) < 1e-15, n3rotatedX.z);
 
 			const failures = checks.filter(function (entry) { return !entry.pass; });
 			const result = {pass: failures.length === 0, count: checks.length, failures: failures};
