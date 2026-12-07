@@ -8,6 +8,7 @@
 	<pre id="result">running</pre>
 	<script src="llc_eval.js"></script>
 	<script src="llc_typeint.js"></script>
+	<script src="llc_datatype.js"></script>
 	<script src="llc_math.js"></script>
 	<script src="llc_axis.js"></script>
 	<script src="llc_minmax.js"></script>
@@ -26,6 +27,9 @@
 	<script src="llc_engine_rendercolor.js"></script>
 	<script src="llc_engine_entity.js"></script>
 	<script src="llc_engine_rendernode.js"></script>
+	<script src="llc_engine_renderbuffer.js"></script>
+	<script src="llc_engine_rendermesh.js"></script>
+	<script src="llc_engine_rendersurface.js"></script>
 	<script src="llc_rigid_body.js"></script>
 	<script src="llc_orbit.js"></script>
 	<script src="llc_engine_orbit.js"></script>
@@ -61,6 +65,24 @@
 			check("color-type-rgba", llc.COLOR_TYPE.RGBA === 6 && llc.COLOR_TYPE.FILE === 255, llc.COLOR_TYPE);
 			const geometryBuffers = new llc.SGeometryBuffers();
 			check("geometry-buffers", geometryBuffers.Positions.length === 0 && geometryBuffers.PositionIndices.length === 0, geometryBuffers);
+			check("datatype-float3-bits", llc.GTYPEID_ELEMENTSIZE(llc.DATA_TYPE_FLOAT32_3) === 32 && llc.GTYPEID_ELEMENTCOUNT(llc.DATA_TYPE_FLOAT32_3) === 3, llc.DATA_TYPE_FLOAT32_3);
+			check("datatype-float3-flags", llc.GTYPEID_ISSIGNED(llc.DATA_TYPE_FLOAT32_3) && llc.GTYPEID_ISFLOAT(llc.DATA_TYPE_FLOAT32_3) && !llc.GTYPEID_ISNORMALIZED(llc.DATA_TYPE_FLOAT32_3), llc.DATA_TYPE_FLOAT32_3);
+			check("datatype-total-bytes", llc.GTYPEID_TOTALBYTES(llc.DATA_TYPE_FLOAT32_3) === 12, llc.GTYPEID_TOTALBYTES(llc.DATA_TYPE_FLOAT32_3));
+			const float3ID = new llc.SDataTypeID(llc.DATA_TYPE_FLOAT32_3);
+			check("datatype-struct-roundtrip", float3ID.operatorDATA_TYPE() === llc.DATA_TYPE_FLOAT32_3 && float3ID.operatorEquals(llc.DATA_TYPE_FLOAT32_3), float3ID);
+			check("datatype-source-norm-256", llc.GTYPEID_ELEMENTCOUNT(llc.DATA_TYPE_INT64_NORM_256) === 256 && llc.GTYPEID_ISSIGNED(llc.DATA_TYPE_INT64_NORM_256) && llc.GTYPEID_ISNORMALIZED(llc.DATA_TYPE_INT64_NORM_256), llc.DATA_TYPE_INT64_NORM_256);
+			const indices8 = new llc.SRenderBuffer(), vertices8 = new llc.SRenderBuffer(), normals8 = new llc.SRenderBuffer(), uv8 = new llc.SRenderBuffer();
+			llc.createBuffers(255, indices8, vertices8, normals8, uv8);
+			check("render-buffer-vertex-format", vertices8.Desc.Format.operatorEquals(llc.DATA_TYPE_FLOAT32_3) && vertices8.Desc.Usage === llc.BUFFER_USAGE.Position, vertices8.Desc);
+			check("render-buffer-index8", indices8.Desc.Format.operatorEquals(llc.DATA_TYPE_UINT8), indices8.Desc.Format);
+			const indices16 = new llc.SRenderBuffer(); llc.createBuffers(256, indices16, new llc.SRenderBuffer(), new llc.SRenderBuffer(), new llc.SRenderBuffer());
+			check("render-buffer-index16", indices16.Desc.Format.operatorEquals(llc.DATA_TYPE_UINT16), indices16.Desc.Format);
+			const indices32 = new llc.SRenderBuffer(); llc.createBuffers(65536, indices32, new llc.SRenderBuffer(), new llc.SRenderBuffer(), new llc.SRenderBuffer());
+			check("render-buffer-index32", indices32.Desc.Format.operatorEquals(llc.DATA_TYPE_UINT32), indices32.Desc.Format);
+			const geometryMesh = new llc.SGeometryMesh();
+			check("render-mesh-source-uninitialized-description", geometryMesh.Desc.Type === undefined && geometryMesh.Desc.Mode === undefined && geometryMesh.Desc.NormalMode === undefined && geometryMesh.GeometryBuffers.length === 0, geometryMesh);
+			const surface = new llc.SSurface();
+			check("render-surface-defaults", surface.Desc.ColorType === llc.COLOR_TYPE.GRAYSCALE && surface.Desc.Dimensions.operatorEquals(new llc.n2(0, 0, llc.u1_t)), surface.Desc);
 			check("round-up-u32", llc.round_up(17, 8) === 3, llc.round_up(17, 8));
 			check("round-up-u64", llc.round_up(17n, 8n) === 3n, String(llc.round_up(17n, 8n)));
 			check("u0-cast", llc.u0_t(511) === 255, llc.u0_t(511));
