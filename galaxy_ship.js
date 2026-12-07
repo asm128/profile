@@ -792,7 +792,7 @@ const galaxyShip = (() => {
     }
   }
 
-  function fireModule(engine, part, ship, targets) {
+  function fireModule(engine, part, ship, targets, pull = true) {
     const def = part.Definition, seed = noise1DBase32(ship.Entity + part.Entity) + part.Sequence;
     const aim = n3.create(), bore = part.Grips ? n3.create() : null;
     const aimThreshold = Math.min(.999, Math.max(Math.sqrt(3) * .5, def.Stability));
@@ -820,6 +820,7 @@ const galaxyShip = (() => {
       } else part.Aiming = false;
       if(part.Grips) ssiegeShip.gripDirection(engine, part.Grips[0], bore);
     }
+    if(!pull) return;
     const emitted = part.Sequence * def.ParticleCount, first = emitted % part.Shots.length;
     const volleyRoll = noise1DBase32(seed) / 2 ** 32;
     for(let i = 0; i < def.ParticleCount; ++i) {
@@ -913,7 +914,7 @@ const galaxyShip = (() => {
       player.Parts.forEach((part, index) => {
         if(part.Health.Value <= 0) return;
         n3.subtract(offset, part.Position, player.Position);
-        const folded = !part.Aiming && (part.CoolingDown || part.Delay < part.Interval
+        const folded = !part.Aiming && !part.Thrusting && (part.CoolingDown || part.Delay < part.Interval
           || n3.dot(offset, player.Heading) > 0);
         const step = Math.min(1, duration * 3);
         part.Fold += Math.max(-step, Math.min(step, Number(folded) - part.Fold));
@@ -957,7 +958,10 @@ const galaxyShip = (() => {
           } else part.Heat -= step;
           const busy = part.CoolingDown ? Math.max(part.Interval - part.Delay, part.Heat)
             : part.Delay < part.Interval ? part.Interval - part.Delay : 0;
-          if(!busy) fireModule(engine, part, ship, targets);
+          const preparing = part.Grips && !part.CoolingDown
+            && part.Delay >= part.Interval - Math.min(1, part.Interval);
+          if(preparing || !busy) fireModule(engine, part, ship, targets, !busy);
+          else if(part.Grips) part.Aiming = false;
         }
       }
     }
@@ -966,14 +970,14 @@ const galaxyShip = (() => {
         for(const shot of part.Shots) drawShot(engine, shot, part);
   }
 
-  function alignPlayerGrips(engine, fleet) {
+  function alignPlayerGrips(engine, fleet, duration = 1 / 60) {
     const bore = n3.create(), radial = n3.create();
     for(const chase of fleet.Chases) for(const player of chase.Players) {
       for(const part of player.Parts) {
         if(!part.Health.Value) continue;
         const direction = part.Aiming ? part.LaunchDirection : player.Heading;
         n3.subtract(radial, part.HitCenters[1], player.Position);
-        if(part.Fold < .5) ssiegeShip.alignGrips(engine, part.Grips, direction);
+        if(part.Fold < .5) ssiegeShip.alignGrips(engine, part.Grips, direction, Math.min(1, duration * 3));
         ssiegeShip.gripDirection(engine, part.Grips[0], bore);
         const thrustThreshold = part.Thrusting ? .75 : Math.sqrt(3) * .5;
         part.Thrusting = part.Fold < .5 && !part.Aiming && n3.dot(bore, player.Heading) >= thrustThreshold

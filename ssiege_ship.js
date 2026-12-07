@@ -155,21 +155,32 @@ const ssiegeShip = (() => {
     return length ? Math.hypot(local[0], local[1]) / length : 0;
   }
 
-  function alignGrips(engine, grips, direction) {
-    const {n3} = llcMath, entities = engine.Entities.Entities, centers = engine.Integrator.Centers;
-    const current = n3.create(), target = n3.create();
+  function alignGrips(engine, grips, direction, blend = 1) {
+    const {n3, quat} = llcMath, entities = engine.Entities.Entities, centers = engine.Integrator.Centers;
+    const rotation = quat.create(), local = n3.create();
     for(const grip of grips) {
       const orientation = centers[entities[grip].RigidBody].Orientation;
-      directionInParent(engine, grip, direction, target);
-      n3.transformQuat(current, [0, 1, 0], orientation);
-      const targetLength = Math.hypot(target[0], target[1]);
-      const currentLength = Math.hypot(current[0], current[1]);
-      if(targetLength < 1e-7 || currentLength < 1e-7) continue;
-      const cross = (current[0] * target[1] - current[1] * target[0]) / (currentLength * targetLength);
-      const dot = (current[0] * target[0] + current[1] * target[1]) / (currentLength * targetLength);
-      const correction = Math.atan2(cross, dot);
-      const hingeSpeed = Math.max(-2 * ringSpin, Math.min(2 * ringSpin, -spin + 2 * correction));
-      engine.SetRotation(grip, [current[0] * ringSpin, current[1] * ringSpin, current[2] * ringSpin + hingeSpeed]);
+      quat.copy(rotation, orientation);
+      for(let id = entities[grip].Parent; id !== gpkEngine.EID_INVALID; id = entities[id].Parent)
+        quat.multiply(rotation, centers[entities[id].RigidBody].Orientation, rotation);
+      quat.set(rotation, -rotation[0], -rotation[1], -rotation[2], rotation[3]);
+      n3.transformQuat(local, direction, quat.normalize(rotation, rotation));
+      const radial = Math.hypot(local[0], local[2]);
+      if(radial > 1e-7) {
+        const angle = Math.atan2(radial, local[1]);
+        quat.setAxisAngle(rotation, n3.set(local, local[2] / radial, 0, -local[0] / radial), angle);
+      } else if(local[1] < 0) quat.set(rotation, 1, 0, 0, 0);
+      else continue;
+      quat.multiply(rotation, orientation, rotation);
+      quat.normalize(rotation, rotation);
+      const sign = orientation[0] * rotation[0] + orientation[1] * rotation[1]
+        + orientation[2] * rotation[2] + orientation[3] * rotation[3] < 0 ? -1 : 1;
+      quat.set(rotation,
+        orientation[0] + (sign * rotation[0] - orientation[0]) * blend,
+        orientation[1] + (sign * rotation[1] - orientation[1]) * blend,
+        orientation[2] + (sign * rotation[2] - orientation[2]) * blend,
+        orientation[3] + (sign * rotation[3] - orientation[3]) * blend);
+      engine.SetOrientation(grip, quat.normalize(rotation, rotation));
     }
   }
   return {create, gripCenter, gripDirection, gripReach, alignGrips, poseArms, gripHeight, gripMin, gripMax, ringSpin};
