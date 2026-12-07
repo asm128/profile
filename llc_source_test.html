@@ -24,6 +24,7 @@
 	<script src="llc_math.js"></script>
 	<script src="llc_noise.js"></script>
 	<script src="llc_game_stage.js"></script>
+	<script src="llc_game.js"></script>
 	<script src="llc_parse.js"></script>
 	<script src="llc_json.js"></script>
 	<script src="llc_axis.js"></script>
@@ -41,6 +42,8 @@
 	<script src="llc_font_defaults.js"></script>
 	<script src="llc_gui_text.js"></script>
 	<script src="llc_n3.js"></script>
+	<script src="llc_tri2.js"></script>
+	<script src="llc_tri3.js"></script>
 	<script src="llc_particle.js"></script>
 	<script src="llc_quat.js"></script>
 	<script src="llc_matrix.js"></script>
@@ -57,6 +60,7 @@
 	<script src="llc_geometry_buffers.js"></script>
 	<script src="llc_voxel.js"></script>
 	<script src="llc_geometry.js"></script>
+	<script src="llc_geometry_lh.js"></script>
 	<script src="llc_engine_rendercolor.js"></script>
 	<script src="llc_engine_entity.js"></script>
 	<script src="llc_engine_rendernode.js"></script>
@@ -67,6 +71,10 @@
 	<script src="llc_engine_shader.js"></script>
 	<script src="llc_rigid_body.js"></script>
 	<script src="llc_engine.js"></script>
+	<script src="llc_spaceship.js"></script>
+	<script src="llc_galaxy_hell_ships.js"></script>
+	<script src="llc_galaxy_hell_draw.js"></script>
+	<script src="llc_galaxy_hell.js"></script>
 	<script src="llc_engine_d3d.js"></script>
 	<script src="Sample3DSceneRenderer.js"></script>
 	<script src="llc_engine_d3d_app.js"></script>
@@ -979,6 +987,70 @@
 			explosions[0].Slices.clear(); check("explosion-reuse-empty",ghg.decoExplosionAdd(explosions,8,9,1,origin,13) === 0 && explosions.length === 1 && explosions[0].IndexMesh === 8 && explosions[0].Slices[0].Count === 1,explosions.length);
 			const deco = new ghg.SDecoState(); llc.srand(1);
 			check("deco-update-source-wind",ghg.decoUpdate(deco,.5,20,new llc.n2(100,100,llc.u1_t)) === 0 && deco.Debris.Particles.Position.length === 1 && deco.Debris.Particles.Position[0].x === 190 && deco.Debris.Particles.Position[0].y === -41 && deco.Debris.Brightness[0] === 2 && deco.AnimationTime === 0,deco.Debris.Particles.Position[0]);
+			}
+			{
+			const game = new llc.SGame(), player = new llc.SPlayer();
+			check("game-source-defaults",game.Setup.OffsetStage === 0 && game.Setup.NetworkMode === llc.NETWORK_MODE_Offline && game.State.Stage === 0 && !game.State.Paused && game.State.CameraSwitchDelay === 0 && game.State.UserTime.Played === 0 && game.Stages.length === 0 && player.Name === "Player 1" && player.Color === 0xffff0000 && player.Mode === llc.PLAYER_MODE_AI,player.Name);
+			const space = new llc.SSpaceshipManager();
+			for (const health of [10,-2,5,7]) { const orbiter = new llc.SSpaceshipOrbiter(); orbiter.Health.Limit = 10; orbiter.Health.Value = health; space.Orbiters.push_back(orbiter); }
+			for (const team of [1,0,1]) { const core = new llc.SSpaceshipCore(); core.Team = team; space.ShipCores.push_back(core); }
+			space.ShipParts.push_back([0,1]); space.ShipParts.push_back([2]); space.ShipParts.push_back([3]);
+			check("spaceship-source-orbiter-defaults",space.Orbiters[0].Type === llc.SHIP_PART_TYPE.Cargo && space.Orbiters[0].Weapon === 0xffffffff && space.Orbiters[0].ActiveAction === 0xffffffff && new llc.SSpaceshipCore().Nitro.Value === 0,space.Orbiters[0].Weapon);
+			check("spaceship-module-health-sum",space.GetShipHealth(0) === 8 && space.GetShipHealth(1) === 5 && space.GetShipHealth(2) === 7,[space.GetShipHealth(0),space.GetShipHealth(1),space.GetShipHealth(2)]);
+			check("spaceship-team-health-sum",space.GetTeamHealth(1) === 15 && space.GetTeamHealth(0) === 5 && space.GetTeamHealth(9) === 0,space.GetTeamHealth(1));
+			const shipScore = new llc.SSpaceshipScore(); check("spaceship-score-width-defaults",Object.values(shipScore).filter(function (value) { return value === 0n; }).length === 7 && shipScore.KilledOrbiters === 0 && Object.keys(shipScore).length === 10,0);
+			space.ShipScores.push_back(shipScore); space.ShipOrbiterActionQueue.push_back([llc.SHIP_ACTION.Hit]);
+			check("spaceship-clear-all",space.Clear() === 0 && [space.ShipCores,space.ShipScores,space.ShipParts,space.Orbiters,space.ShipOrbiterActionQueue].every(function (values) { return values.length === 0; }),0);
+			const manager = new ghg.SShipManager(), engine = manager.Engine;
+			const coreEntity = engine.CreateBox(new llc.SParamsBox(),"test core"), partEntity = engine.CreateBox(new llc.SParamsBox(),"test part"), moduleEntity = engine.CreateBox(new llc.SParamsBox(),"test module");
+			engine.SetParent(moduleEntity,partEntity); manager.ShipCoreEntity.push_back(coreEntity); manager.ShipPartEntity.push_back(partEntity);
+			check("ship-engine-accessors",manager.GetNode(coreEntity) === engine.Scene.RenderNodes.RenderNodes[engine.GetRenderNode(coreEntity)] && manager.GetTransform(coreEntity) === engine.Scene.RenderNodes.Transforms[engine.GetRenderNode(coreEntity)].Model && manager.GetShipPivot(0) === engine.GetBodyCenter(coreEntity),coreEntity);
+			manager.GetShipPosition(0).x = 42; const copiedPosition = new llc.n3(0,0,0,llc.f2_t);
+			check("ship-position-ref-and-copy",engine.GetBodyCenter(coreEntity).Position.x === 42 && manager.GetShipPosition(0,copiedPosition) === 0 && copiedPosition.x === 42 && copiedPosition !== manager.GetShipPosition(0),copiedPosition.x);
+			check("ship-module-child-accessors",manager.GetShipPartEntity(0) === moduleEntity && manager.GetOrbiterTransform(0) === engine.GetBodyCenter(moduleEntity) && manager.GetShipOrbiterForces(0) === engine.GetBodyForces(moduleEntity),moduleEntity);
+			const modelNode = engine.GetRenderNode(coreEntity), meshId = manager.GetNode(coreEntity).Mesh;
+			manager.ModelNodes.push_back(llc.SHIP_GEOMETRY.Cube,modelNode);
+			check("ship-model-mesh",manager.GetModelMesh(llc.SHIP_GEOMETRY.Cube) === meshId,meshId);
+			const surfaceId = engine.Scene.Graphics.Surfaces.Create(), surface = engine.Scene.Graphics.Surfaces.Elements[surfaceId]; surface.Data = new Uint8Array([1,2,3,4,5,6,7,8]); surface.Desc.Dimensions = new llc.n2(2,1,llc.u1_t); const image = new llc.grid();
+			check("ship-image-view",manager.GetImage(surfaceId,image) === 0 && image.Data[0] === 0x04030201 && image.metrics().x === 2 && image.metrics().y === 1,image.Data[1]); surface.Data[0] = 9; check("ship-image-shared-storage",image.Data[0] === 0x04030209,image.Data[0]);
+			const global = manager.Scene.Global, untouchedCamera = global.Camera[ghg.CAMERA_MODE_FOLLOW]; untouchedCamera.Position.x = 77;
+			check("ship-camera-reset",global.CameraReset() === 0 && global.Camera[ghg.CAMERA_MODE_SKY].Position.y === 250 && global.Camera[ghg.CAMERA_MODE_MAP].Position.y === 2500 && global.Camera[ghg.CAMERA_MODE_SKY].Position.x === llc.f2_t(-.000001) && untouchedCamera.Position.x === 77 && global.CameraMode === ghg.CAMERA_MODE_PERSPECTIVE,global.Camera[ghg.CAMERA_MODE_PERSPECTIVE].Position);
+			const expectedCamera = new llc.n3(-.000001,220,0,llc.f2_t); expectedCamera.RotateZ(llc.math_pi * .325);
+			check("ship-camera-perspective-source-rotation",global.Camera[ghg.CAMERA_MODE_PERSPECTIVE].Position.operatorEquals(expectedCamera) && global.LightVector.y === -12,expectedCamera);
+			const oldGraphics = engine.Scene.Graphics; const clearResult = manager.Clear();
+			check("ship-clear-preserves-graphics-models",clearResult === 0 && engine.Entities.size === 0 && engine.Integrator.Flags.length === 0 && engine.Scene.Graphics === oldGraphics && manager.ShipCoreEntity.length === 0 && manager.ShipPartEntity.length === 0 && engine.Scene.RenderNodes.size === 1 && manager.ModelNodes.Values[0] === 0 && engine.Scene.RenderNodes.RenderNodes[0].Mesh === meshId && engine.Scene.RenderNodes.RenderNodes[0].Slice === 0 && engine.Scene.RenderNodes.Flags[0].NoDraw,engine.Scene.RenderNodes.size);
+			const cache = new ghg.SGalaxyHellDrawCache(); cache.LightPointsWorld.push_back(expectedCamera); cache.ShipNodes.push_back(7); cache.DrawShips = function () {}; const drawFunction = cache.DrawShips;
+			check("draw-cache-source-defaults",cache.UseGPU && cache.RenderTarget === null && cache.RenderTargetMetrics.x === 1280 && cache.RenderTargetMetrics.y === 720 && JSON.stringify(ghg.DEBRIS_COLORS) === "[4294946688,4294934592,4294934560,4294901760]",ghg.DEBRIS_COLORS);
+			check("draw-cache-source-clear-scope",cache.Clear() === 0 && cache.LightPointsWorld.length === 0 && cache.ShipNodes[0] === 7 && cache.DrawShips === drawFunction && cache.UseGPU,cache.ShipNodes[0]);
+			const galaxy = new ghg.SGalaxyHell();
+			check("galaxy-source-play-defaults",galaxy.PlayState.PlaySetup.OffsetStage === 2 && galaxy.PlayState.PlayMode === ghg.PLAY_MODE_VR && galaxy.PlayState.Constants.Seed === 1n && galaxy.PlayState.Constants.Players === 1 && ghg.SPlayState.Slowing === llc.f2_t(-.35) && ghg.SPlayState.Fasting === llc.f2_t(.45) && galaxy.CustomTimeScale === 1 && ghg.GH_SAVE_ENABLED === 0,galaxy.PlayState.PlaySetup.OffsetStage);
+			galaxy.PlayState.Constants.Players = 4; check("galaxy-pilots-reset",galaxy.PilotsReset() === 4 && galaxy.Pilots.length === 4 && galaxy.ShipControllers.length === 4 && galaxy.Pilots[3].Name === "Player 4" && galaxy.Pilots[3].Color === 0xffffff00 && galaxy.Pilots[1].Color === llc.PURPLE.ToBGRA().ToUInt32() && galaxy.ShipControllers.every(function (value) { return value.Forward === 0 && value.Turbo === 0; }),galaxy.Pilots.map(function (value) { return value.Name; }));
+			galaxy.ShipControllers[0].Left = 1; galaxy.PlayState.Constants.Players = 2;
+			check("galaxy-pilots-reset-preserves-pilots",galaxy.PilotsReset() === 2 && galaxy.Pilots.length === 4 && galaxy.ShipControllers.length === 2 && galaxy.ShipControllers[0].Left === 1,galaxy.Pilots.length);
+			const addedPilot = new ghg.SShipPilot(); addedPilot.Name = "test"; check("galaxy-pilot-create-copy",galaxy.PilotCreate(addedPilot) === 2 && galaxy.Pilots[4] !== addedPilot && galaxy.Pilots[4].Name === "test" && galaxy.ShipControllers[2].Forward === 0,galaxy.ShipControllers.length);
+			check("galaxy-static-colors-enums",ghg.PLAYER_COLORS.length === 16 && ghg.PLAYER_COLORS[7] === 0 && ghg.MAX_ORBITER_COUNT === 6 && ghg.MAX_PLAYERS === 4 && ghg.PLAY_TYPE.Escort === 27 && llc.SHIP_GEOMETRY.Nitro === 111 && llc.SHIP_ACTION.Hit === 18 && llc.NETWORK_MODE.Online === 2,ghg.PLAYER_COLORS);
+			const resized = new llc.array_pod([1]); check("array-pod-resize-fill",resized.resize(3,7) === 3 && JSON.stringify(Array.from(resized)) === "[1,7,7]" && resized.resize(1) === 1 && resized[0] === 1,resized.length);
+			}
+			{
+			const triangle = new llc.tri3(new llc.n3(1,2,3),new llc.n3(4,5,6),new llc.n3(7,8,9),llc.f2_t), copied = new llc.tri3(triangle);
+			check("tri3-value-copy",triangle.operatorEquals(copied) && !triangle.operatorNotEquals(copied) && triangle.A !== copied.A,0);
+			check("tri3-scale-translate",copied.Scale(new llc.n3(2,3,4)) === copied && copied.Translate(new llc.n3(1,-1,2)) === copied && copied.A.x === 3 && copied.B.y === 14 && copied.C.z === 38 && triangle.A.x === 1,copied.C);
+			const limits = new llc.minmax(0,1), below = new llc.tri3(new llc.n3(-1,-1,-1),new llc.n3(-2,-2,-2),new llc.n3(-3,-3,-3));
+			check("tri3-cull-all-axes",below.CulledX(limits) && below.CulledY(limits) && below.CulledZ(limits) && below.CulledZSpecial(limits) && below.ClipZ(),0);
+			const inside = new llc.tri3(new llc.n3(.5,.5,.5),new llc.n3(.5,.5,.5),new llc.n3(.5,.5,0));
+			check("tri3-cull-boundaries",!inside.CulledX(limits) && !inside.CulledY(limits) && !inside.CulledZ(limits) && inside.CulledZSpecial(limits) && !inside.ClipZ(),0); inside.C.z = 1; check("tri3-clip-upper",inside.ClipZ() && !inside.CulledZ(limits) && !inside.CulledZSpecial(limits),1);
+			const uv = new llc.tri2(new llc.n2(1,2),new llc.n2(3,4),new llc.n2(5,6),llc.f2_t), uvCopy = new llc.tri2(uv);
+			check("tri2-copy-and-cull",uv.operatorEquals(uvCopy) && !uv.operatorNotEquals(uvCopy) && uvCopy.A !== uv.A && uv.CulledX(limits) && uv.CulledY(limits),0);
+			for (const [name,cast] of [["uc",llc.uc_t],["sc",llc.sc_t],["u0",llc.u0_t],["u1",llc.u1_t],["u2",llc.u2_t],["u3",llc.u3_t],["s0",llc.s0_t],["s1",llc.s1_t],["s2",llc.s2_t],["s3",llc.s3_t],["f2",llc.f2_t],["f3",llc.f3_t]]) { const a = triangle[name](), b = uv[name](); check("triangle-cast-"+name,a.A.x === cast(1) && a.C.z === cast(9) && b.B.y === cast(4),name); }
+			const cube = new llc.SGeometryQuads(), unit = new llc.n3(1,1,1,llc.f2_t), zero = new llc.n3(0,0,0,llc.f2_t);
+			check("quad-cube-source",llc.geometryBuildCube(cube,new llc.n3(2,4,6,llc.f2_t)) === 0 && cube.Triangles.length === 12 && cube.Normals.length === 6 && cube.TextureCoords.length === 12 && cube.Triangles[0].A.operatorEquals(new llc.n3(-1,-2,-3)) && cube.Triangles[0].B.operatorEquals(new llc.n3(-1,2,-3)) && cube.Normals[0].z === -1 && cube.TextureCoords[0].C.x === 1,cube.Triangles[0]);
+			check("quad-cube-source-append-normal-size",llc.geometryBuildCube(cube,unit,new llc.n3(1,2,3,llc.f2_t)) === 0 && cube.Triangles.length === 24 && cube.Normals.length === 18 && cube.Triangles[12].A.operatorEquals(new llc.n3(.5,1.5,2.5)) && cube.Normals[6].z === -1 && !(12 in cube.Normals),cube.Normals.length);
+			const grid = new llc.SGeometryQuads(); check("quad-grid-source",llc.geometryBuildGrid(grid,new llc.n2(2,1,llc.u1_t),new llc.n2(.5,.5,llc.f2_t),unit) === 0 && grid.Triangles.length === 4 && grid.Normals.length === 2 && grid.Triangles[0].A.x === -.5 && grid.Triangles[3].B.x === 1.5 && grid.Normals[0].y === 1 && grid.TextureCoords[2].A.x === .5,grid.Triangles[3]);
+			const sphere = new llc.SGeometryQuads(); check("quad-sphere-source",llc.geometryBuildSphere(sphere,2,2,2,zero) === 0 && sphere.Triangles.length === 8 && sphere.Normals.length === 4 && sphere.Triangles[0].A.y === 2 && sphere.Triangles[0].C.x === 2 && sphere.TextureCoords[0].B.x === .5 && sphere.TextureCoords[0].C.y === .5,sphere.Triangles[0]);
+			const cylinder = new llc.SGeometryQuads(); check("quad-cylinder-source",llc.geometryBuildCylinder(cylinder,1,4,1,.5,zero,unit) === 0 && cylinder.Triangles.length === 8 && cylinder.Normals.length === 4 && cylinder.Triangles[0].A.x === 1 && cylinder.Triangles[0].B.x === .5 && cylinder.Triangles[0].B.y === 1 && cylinder.TextureCoords[0].B.y === 1,cylinder.Triangles[0]);
+			const helix = new llc.SGeometryQuads(); check("quad-helix-source",llc.geometryBuildHelix(helix,1,2,1,zero,unit) === 0 && helix.Triangles.length === 8 && helix.Normals.length === 4 && helix.TextureCoords.length === 8 && helix.Triangles[0].A.z === 0 && helix.Triangles[0].B.z === -2 && helix.Triangles[2].B.z === 2 && helix.Normals[1].z === 0,helix.Triangles[2]);
+			const figure = new llc.SGeometryQuads(); check("quad-figure-source",llc.geometryBuildFigure0(figure,2,2,1,zero) === 0 && figure.Triangles.length === 8 && figure.Normals.length === 4 && figure.Triangles[0].A.z === 1 && figure.Triangles[0].C.x === 1 && figure.TextureCoords[0].B.y === 1,figure.Triangles[0]);
+			const tender = new llc.SGeometryQuads(); check("quad-tender-source",llc.geometryBuildTender(tender,1,4,1,zero,unit) === 0 && tender.Triangles.length === 8 && tender.Normals.length === 4 && tender.Triangles[0].A.x === 1 && tender.Triangles[0].B.x === llc.f2_t(Math.SQRT1_2) && tender.Triangles[0].B.y === llc.f2_t(Math.SQRT1_2),tender.Triangles[0]);
 			}
 			const failures = checks.filter(function (entry) { return !entry.pass; });
 			const result = {pass: failures.length === 0, count: checks.length, failures: failures};
