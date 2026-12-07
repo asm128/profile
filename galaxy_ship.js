@@ -631,11 +631,11 @@ const galaxyShip = (() => {
   const inRangeTargets = [];
   const shipTargetStarts = [];
 
-  function steerShot(shot, candidates, steering, step) {
+  function steerShot(shot, candidates, steering, step, forwardOnly = false) {
     inRangeTargets.length = 0;
     shipTargetStarts.length = 0;
     const delta = n3.create();
-    let canSteer = steering !== 2;
+    let canSteer = !forwardOnly;
     for(const ship of candidates) {
       if(ship.Health <= 0) continue;
       n3.subtract(delta, ship.Position, shot.Position);
@@ -946,7 +946,7 @@ const galaxyShip = (() => {
             shot.Lifetime -= travel;
             if(hitModule(engine, chase, targets, part.Definition.Damage, start, shot.Position)) shot.Lifetime = 0;
             else if(part.Effect.Steering && shot.Lifetime >= seekerDelay)
-              steerShot(shot, targets, part.Effect.Steering, travel);
+              steerShot(shot, targets, part.Effect.Steering, travel, part.Definition.Munition === load.Rocket);
           }
           if(part.Health.Value <= 0 || chase.Finished) continue;
           part.Delay += step;
