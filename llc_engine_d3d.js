@@ -53,4 +53,20 @@
 		}
 		return 0;
 	};
+
+	llc.d3dCreatePixelShadersFromEngineShaders = function d3dCreatePixelShadersFromEngineShaders(device, engineShaders, pixelShaders) {
+		const shared = [], pixelShared = [], colors = [];
+		if (llc.fileToMemory("ShaderShared.glsl", shared) < 0 || llc.fileToMemory("PixelShaderShared.glsl", pixelShared) < 0 || llc.fileToMemory("ShaderColors.glsl", colors) < 0) return -1;
+		const sharedText = shared.concat(pixelShared, colors).map(function (value) { return String.fromCharCode(value); }).join("");
+		for (let iShader = 0; iShader < engineShaders.size; ++iShader) {
+			const shaderName = engineShaders.Names[iShader], filePS = [];
+			if (llc.fileToMemory(shaderName + ".glsl", filePS) < 0) return -1;
+			const shader = device.createShader(device.FRAGMENT_SHADER); if (!shader) return -1;
+			device.shaderSource(shader, "#version 300 es\nprecision highp float;\nprecision highp int;\n" + sharedText + filePS.map(function (value) { return String.fromCharCode(value); }).join(""));
+			device.compileShader(shader);
+			if (!device.getShaderParameter(shader, device.COMPILE_STATUS)) { console.error(shaderName + ": " + device.getShaderInfoLog(shader)); return -1; }
+			pixelShaders.push(shader);
+		}
+		return 0;
+	};
 })(globalThis.llc || (globalThis.llc = {}));

@@ -720,6 +720,19 @@
 					const rgbaPixel = new Uint8Array(4); gpu.readPixels(0, 0, 1, 1, gpu.RGBA, gpu.UNSIGNED_BYTE, rgbaPixel);
 					check("engine-gpu-texture-channel-bytes", rgbaPixel[0] === actualEarthSurface.Data[2] && rgbaPixel[1] === actualEarthSurface.Data[1] && rgbaPixel[2] === actualEarthSurface.Data[0] && rgbaPixel[3] === actualEarthSurface.Data[3], Array.from(rgbaPixel));
 					check("engine-gpu-api-status", gpu.getError() === gpu.NO_ERROR, gpu.getError());
+					const shaderNames = ["psBackgroundMilkyWay", "psCloud", "psCylinder", "psCylinderIn", "psDwarf", "psEarth", "psGasGiant", "psGravityCenter", "psGrid", "psGridRuler", "psHidden", "psIceGiant", "psMassiveSolid", "psOrbit", "psSolid", "psSphereAxis", "psSphereMeridian", "psSphereSolid", "psSun", "psSunfire", "psTerrestrial"];
+					const shaderManager = new llc.SShaderManager(), gpuPixelShaders = [];
+					for (const name of shaderNames) shaderManager.push_back(null, name);
+					check("engine-gpu-all-pixel-shaders", llc.d3dCreatePixelShadersFromEngineShaders(gpu, shaderManager, gpuPixelShaders) === 0 && gpuPixelShaders.length === shaderNames.length, gpuPixelShaders.length);
+					const sharedVertexBytes = [], vertexBytes = [];
+					check("engine-gpu-vertex-source", llc.fileToMemory("ShaderShared.glsl", sharedVertexBytes) === 0 && llc.fileToMemory("SampleVertexShader.glsl", vertexBytes) === 0, vertexBytes.length);
+					const vertexShader = gpu.createShader(gpu.VERTEX_SHADER);
+					gpu.shaderSource(vertexShader, "#version 300 es\nprecision highp float;\nprecision highp int;\n" + sharedVertexBytes.concat(vertexBytes).map(function (value) { return String.fromCharCode(value); }).join("")); gpu.compileShader(vertexShader);
+					check("engine-gpu-vertex-shader", gpu.getShaderParameter(vertexShader, gpu.COMPILE_STATUS), gpu.getShaderInfoLog(vertexShader));
+					for (let iShader = 0; iShader < gpuPixelShaders.length; ++iShader) {
+						const program = gpu.createProgram(); gpu.attachShader(program, vertexShader); gpu.attachShader(program, gpuPixelShaders[iShader]); gpu.linkProgram(program);
+						check("engine-gpu-program-" + shaderNames[iShader], gpu.getProgramParameter(program, gpu.LINK_STATUS), gpu.getProgramInfoLog(program));
+					}
 				}
 			}
 
