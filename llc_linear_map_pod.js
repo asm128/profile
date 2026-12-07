@@ -5,7 +5,7 @@
 		constructor() { this.Values = []; this.Keys = []; }
 		operatorIndex(key) { return this.Values[this.Keys.indexOf(key)]; }
 		get size() { return this.Keys.length; }
-		find(key, offset) { return this.Keys.indexOf(key, offset === undefined ? 0 : offset); }
+		find(key, offset) { const start = offset === undefined ? 0 : offset; return typeof key === "function" ? this.Keys.findIndex(function (value, index) { return index >= start && key(value); }) : this.Keys.indexOf(key, start); }
 		push_back(key, instance) {
 			if (0 <= this.Keys.indexOf(key)) return -1;
 			this.Keys.push(key);

@@ -103,6 +103,23 @@
 		SetDampingAngular(iEntity, damping) { this.Integrator.Masses[this.GetRigidBody(iEntity)].AngularDamping = llc.f2_t(damping); return 0; }
 		SetHidden(iEntity, hidden) { this.Scene.RenderNodes.Flags[this.GetRenderNode(iEntity)].NoDraw = Boolean(hidden); return 0; }
 		ToggleHidden(iEntity) { const flags = this.Scene.RenderNodes.Flags[this.GetRenderNode(iEntity)]; flags.NoDraw = !flags.NoDraw; return 0; }
+		CreateEntityFromGeometry(name, halfSizes, createSkin, params, recycleRenderNodeMap, funcGeometry) {
+			const iEntity = this.Entities.Create();
+			this.Entities.Names[iEntity] = name;
+			const entity = this.Entities.Entities[iEntity];
+			entity.RigidBody = this.Integrator.Create();
+			this.Integrator.BoundingVolumes[entity.RigidBody].HalfSizes = new llc.n3(halfSizes.x, halfSizes.y, halfSizes.z, llc.f2_t);
+			const reuse = recycleRenderNodeMap.find(function (value) { return params.operatorEquals(value); }, 0);
+			if (recycleRenderNodeMap.size > reuse && reuse >= 0) entity.RenderNode = this.Scene.Clone(recycleRenderNodeMap.Values[reuse], true, true, true);
+			else {
+				const geometry = new llc.SGeometryBuffers();
+				const result = funcGeometry(geometry);
+				if (result < 0) return result;
+				entity.RenderNode = this.Scene.CreateRenderNode(geometry, name, createSkin);
+				recycleRenderNodeMap.push_back(new params.constructor(params), entity.RenderNode);
+			}
+			return iEntity;
+		}
 		CreateLight(type) {
 			const iEntity = this.Entities.Create();
 			const entity = this.Entities.Entities[iEntity];
@@ -120,5 +137,35 @@
 			this.Scene.RenderNodes.Transforms[entity.RenderNode] = new llc.SRenderNodeConstants();
 			return iEntity;
 		}
+		CreateCamera() {
+			const iEntity = this.Entities.Create();
+			const entity = this.Entities.Entities[iEntity];
+			entity.RenderNode = this.Scene.RenderNodes.Create();
+			entity.RigidBody = this.Integrator.Create();
+			const camera = new llc.SCamera();
+			camera.Front = new llc.n3(1, 0, 0, llc.f2_t);
+			camera.Up = new llc.n3(0, 1, 0, llc.f2_t);
+			camera.Right = new llc.n3(0, 0, 1, llc.f2_t);
+			camera.Angle = .25 * llc.math_pi;
+			this.Scene.RenderNodes.Cameras[entity.RenderNode] = [camera];
+			this.Scene.RenderNodes.Transforms[entity.RenderNode] = new llc.SRenderNodeConstants();
+			const iSphere = this.CreateSphere(new llc.SParamsSphere(), "Camera reference");
+			if (iSphere < 0) return iSphere;
+			if (this.Entities.SetParent(iSphere, iEntity) < 0) return -1;
+			return iEntity;
+		}
+		CreateBox(params, entityName) { return this.CreateEntityFromGeometry(entityName === undefined ? "Box" : entityName, params.HalfSizes, true, params, this.ParamsBox, function (geometry) { return llc.geometryBuildBox(geometry, params); }); }
+		CreateCylinder(params, entityName) { const radius = llc.max(params.Radius.Min, params.Radius.Max); return this.CreateEntityFromGeometry(entityName === undefined ? "Cylinder" : entityName, new llc.n3(radius, params.Height * .5, radius, llc.f2_t), true, params, this.ParamsCylinder, function (geometry) { return llc.geometryBuildCylinder(geometry, params); }); }
+		CreateSphere(params, entityName) { return this.CreateEntityFromGeometry(entityName === undefined ? "Sphere" : entityName, new llc.n3(params.Radius, params.Radius, params.Radius, llc.f2_t), true, params, this.ParamsSphere, function (geometry) { return llc.geometryBuildSphere(geometry, params); }); }
+		CreateGrid(params, entityName) { return this.CreateEntityFromGeometry(entityName === undefined ? "Grid" : entityName, new llc.n3(params.Size.x * .5, 0, params.Size.y * .5, llc.f2_t), true, params, this.ParamsGrid, function (geometry) { return llc.geometryBuildGrid(geometry, params); }); }
+		CreateHelixHalf(params, entityName) { const radius = llc.max(params.Radius.Min, params.Radius.Max); return this.CreateEntityFromGeometry(entityName === undefined ? "Helix half" : entityName, new llc.n3(radius, params.Length * .5, radius, llc.f2_t), true, params, this.ParamsHelix, function (geometry) { return llc.geometryBuildHelixHalf(geometry, params); }); }
+		CreateHelix(params, entityName) { const radius = llc.max(params.Radius.Min, params.Radius.Max); return this.CreateEntityFromGeometry(entityName === undefined ? "Helix" : entityName, new llc.n3(radius, params.Length * .5, radius, llc.f2_t), true, params, this.ParamsHelix, function (geometry) { return llc.geometryBuildHelix(geometry, params); }); }
+		CreateFigure0(params, entityName) { const radius = llc.max(params.Radius.Min, params.Radius.Max); return this.CreateEntityFromGeometry(entityName === undefined ? "Figure0" : entityName, new llc.n3(radius, params.Length * .5, radius, llc.f2_t), true, params, this.ParamsHelix, function (geometry) { return llc.geometryBuildHelix(geometry, params); }); }
+		CreateCylinderWall(params, entityName) { const radius = llc.max(params.Radius.Min, params.Radius.Max); return this.CreateEntityFromGeometry(entityName === undefined ? "Cylinder Wall" : entityName, new llc.n3(radius, params.Height * .5, radius, llc.f2_t), true, params, this.ParamsCylinderWall, function (geometry) { return llc.geometryBuildCylinderWall(geometry, params); }); }
+		CreateCircleSide(params, entityName) { const radius = params.Radius; return this.CreateEntityFromGeometry(entityName === undefined ? "Circle Side" : entityName, new llc.n3(radius, 0, radius, llc.f2_t), true, params, this.ParamsCircleSide, function (geometry) { return llc.geometryBuildCircleSide(geometry, params); }); }
+		CreateDisc(params, entityName) { const radius = params.Radius; return this.CreateEntityFromGeometry(entityName === undefined ? "Disc" : entityName, new llc.n3(radius, 0, radius, llc.f2_t), true, params, this.ParamsDisc, function (geometry) { return llc.geometryBuildDisc(geometry, params); }); }
+		CreateRingSide(params, entityName) { const radius = params.Radius.Max; return this.CreateEntityFromGeometry(entityName === undefined ? "Ring Side" : entityName, new llc.n3(radius, radius, radius, llc.f2_t), true, params, this.ParamsRingSide, function (geometry) { return llc.geometryBuildRingSide(geometry, params); }); }
+		CreateRingFlat(params, entityName) { const radius = params.Radius.Max; return this.CreateEntityFromGeometry(entityName === undefined ? "Ring flat" : entityName, new llc.n3(radius, radius, radius, llc.f2_t), true, params, this.ParamsRingFlat, function (geometry) { return llc.geometryBuildRingFlat(geometry, params); }); }
+		CreateTube(params, entityName) { const radius = llc.max(params.RadiusYMax.Max, params.RadiusYMin.Max); return this.CreateEntityFromGeometry(entityName === undefined ? "Tube" : entityName, new llc.n3(radius, radius, radius, llc.f2_t), true, params, this.ParamsTube, function (geometry) { return llc.geometryBuildRing(geometry, params); }); }
 	};
 })(globalThis.llc || (globalThis.llc = {}));
