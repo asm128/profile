@@ -91,7 +91,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 25365178, count: 98};
+const homepageSourceSnapshot = {bytes: 25395776, count: 107};
 
 const appendSectionHeading = (section, data) => {
   section.append(element("div", "label", data.label));
@@ -317,16 +317,46 @@ document.addEventListener("DOMContentLoaded", () => {
   const gameInput = {KeyboardCurrent:{KeyState:new Uint8Array(256)}};
   let controller = game.ShipControllers[0];
   const pauseButton=document.getElementById("pause-game");
+  const players=Array.from({length:ghg.MAX_PLAYERS},(_,index)=>Object.assign(new llc.SPlayer(),{Name:game.Pilots[index]?.Name||"Player "+(index+1),Color:ghg.PLAYER_COLORS[index]}));
+  const nameGUI=new llc.SGUI(),nameBox=new llc.SInputBox();
+  if(llc.inputBoxCreate(nameBox,nameGUI)<0)throw new Error("Native name editor setup failed");
+  const nameDialog=document.createElement("dialog");nameDialog.id="pilot-name-editor";nameDialog.className="pilot-name-editor";nameDialog.tabIndex=0;nameDialog.setAttribute("aria-labelledby","pilot-name-title");
+  const nameTitle=document.createElement("h2");nameTitle.id="pilot-name-title";nameDialog.append(nameTitle);
+  const namePreview=document.createElement("canvas");namePreview.id="pilot-name-text";namePreview.setAttribute("role","textbox");namePreview.setAttribute("aria-label","Pilot name");namePreview.setAttribute("aria-readonly","true");nameDialog.append(namePreview);
+  const keyboardScroll=document.createElement("div"),keyboardSurface=document.createElement("div");keyboardScroll.className="pilot-keyboard-scroll";keyboardSurface.className="pilot-keyboard";keyboardSurface.style.width=nameGUI.Controls.Placement[nameBox.VirtualKeyboard.IdRoot].Area.Size.x+"px";keyboardSurface.style.height=nameGUI.Controls.Placement[nameBox.VirtualKeyboard.IdRoot].Area.Size.y+"px";keyboardScroll.append(keyboardSurface);nameDialog.append(keyboardScroll);
+  const nameHint=document.createElement("p");nameHint.textContent="16 characters · Enter to apply · Escape to cancel";nameDialog.append(nameHint);document.body.append(nameDialog);
+  let editingPlayer=0;
+  // Browser bitmap painting consumes the existing LLC font/raster facilities.
+  function paintNameText(target,text,fontIndex=7){const font=world.Engine.Scene.Graphics.Fonts.Fonts[fontIndex];target.width=llc.max(1,text.length)*font.CharSize.x;target.height=font.CharSize.y;const pixels=new llc.array_pod(),metrics=new llc.n2(target.width,target.height,llc.u2_t);if(llc.textLineRaster(metrics,font.CharSize,new llc.rect2(new llc.n2(0,0,llc.s2_t),metrics.s2(),llc.s2_t),font.Texture,text,pixels)<0)throw new Error("Native name glyph rendering failed");const context=target.getContext("2d");context.fillStyle="#dcebe5";pixels.forEach(point=>context.fillRect(point.x,point.y,1,1));}
+  function updatePilotNames(){document.querySelectorAll("[data-pilot-name]").forEach(button=>{const index=Number(button.dataset.pilotName);button.hidden=index>=Number(document.getElementById("player-count").value);paintNameText(button.firstChild,players[index].Name,10);button.dataset.bytes=JSON.stringify(Array.from(players[index].Name,character=>character.charCodeAt(0)));});canvas.dataset.pilotNames=JSON.stringify(game.Pilots.map(pilot=>Array.from(pilot.Name,character=>character.charCodeAt(0))));}
+  function updateNameEditor(events=[],id=llc.CID_INVALID){
+   const processable=new llc.array_pod();llc.guiGetProcessableControls(nameGUI,processable);
+   if(id!==llc.CID_INVALID){nameGUI.Controls.SetHovered(id,true);nameGUI.Controls.SetPressed(id,true);nameGUI.Controls.SetPressed(id,false);}
+   const result=nameBox.Update(nameGUI,nameBox.VirtualKeyboard,events,processable);
+   if(id!==llc.CID_INVALID){nameGUI.Controls.SetAction(id,false);nameGUI.Controls.SetHovered(id,false);}nameGUI.Controls.EventQueue.clear();
+   if(result<0)throw new Error("Native name editor event failed");
+   if(result===2147483647){const bytes=Uint8Array.from(Array.from(nameBox.Text.slice(0,16),character=>character.charCodeAt(0))),trimmed=new llc.view(bytes);llc.trim(trimmed);if(trimmed.size()){players[editingPlayer].Name=String.fromCharCode(...trimmed.begin());if(game.Pilots[editingPlayer])game.Pilots[editingPlayer].Name=players[editingPlayer].Name;}nameBox.Edit(nameGUI,false);updatePilotNames();}
+   namePreview.dataset.bytes=JSON.stringify(Array.from(nameBox.Text,character=>character.charCodeAt(0)));paintNameText(namePreview,nameBox.Text,10);namePreview.setAttribute("aria-valuetext",Array.from(nameBox.Text,character=>character.charCodeAt(0)).join(","));
+   if(!nameBox.Editing){nameDialog.close();document.querySelector('[data-pilot-name="'+editingPlayer+'"]').focus();}
+  }
+  nameBox.VirtualKeyboard.Characters.concat(nameBox.VirtualKeyboard.Commands).forEach((key,index)=>{const id=key.IdControl,placement=nameGUI.Controls.Placement[id],button=document.createElement("button"),glyph=document.createElement("canvas");button.type="button";button.dataset.control=String(id);button.style.width=placement.Area.Size.x+"px";button.style.height=placement.Area.Size.y+"px";button.style.top=placement.Area.Offset.y+"px";if(index<nameBox.VirtualKeyboard.Characters.length){button.style.left=placement.Area.Offset.x+"px";button.dataset.character=String(key.Character);button.title="0x"+key.Character.toString(16).toUpperCase().padStart(2,"0");button.setAttribute("aria-label","Character "+button.title);}else{button.style.right="0";button.dataset.command=nameGUI.Controls.Text[id].Text;button.setAttribute("aria-label",button.dataset.command);}paintNameText(glyph,nameGUI.Controls.Text[id].Text);button.append(glyph);button.addEventListener("click",()=>updateNameEditor([],id));keyboardSurface.append(button);});
+  const pilotList=document.createElement("div");pilotList.className="pilot-name-list";document.getElementById("new-game").before(pilotList);
+  players.forEach((pilot,index)=>{const button=document.createElement("button"),glyph=document.createElement("canvas");button.type="button";button.dataset.pilotName=String(index);button.setAttribute("aria-label","Edit player "+(index+1)+" name");button.append(glyph);button.addEventListener("click",()=>{editingPlayer=index;nameTitle.textContent="Player "+(index+1)+" name";nameBox.SetText(nameGUI,players[index].Name);nameBox.Edit(nameGUI,true);updateNameEditor();nameDialog.showModal();nameDialog.focus();});pilotList.append(button);});
+  document.getElementById("player-count").addEventListener("change",updatePilotNames);updatePilotNames();
+  nameDialog.addEventListener("cancel",event=>{event.preventDefault();const events=[];llc.eventEnqueueKeyboardDown(events,llc.SYSTEM_KEY.Escape);updateNameEditor(events);});
+  nameDialog.addEventListener("keydown",event=>{if(event.key==="Tab")return;event.stopPropagation();if(event.ctrlKey||event.metaKey||event.altKey)return;const events=[];if(["Enter","Escape","Backspace","Clear","ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key))llc.eventEnqueueKeyboardDown(events,event.keyCode);else if(event.key.length===1)llc.eventEnqueueTextChar(events,event.key.charCodeAt(0));else return;event.preventDefault();updateNameEditor(events);},true);
   pauseButton.addEventListener("click",function(){game.PlayState.GlobalState.Paused=!game.PlayState.GlobalState.Paused;pauseButton.textContent=game.PlayState.GlobalState.Paused?"Resume":"Pause";if(!game.PlayState.GlobalState.Paused)document.getElementById("game-menu").open=false;});
   document.getElementById("game-menu").addEventListener("toggle",function(){if(this.open){game.PlayState.GlobalState.Paused=true;pauseButton.textContent="Resume";Object.assign(controller,new ghg.SShipController());gameInput.KeyboardCurrent.KeyState.fill(0);}});
   document.getElementById("new-game").addEventListener("click",function(){
    if(ghg.solarSystemReset(game)<0)throw new Error("Game reset failed");
    game.PlayState.Constants.Players=Number(document.getElementById("player-count").value);
    if(ghg.stageSetup(game)<0){canvas.dataset.error="New game failed";status.textContent=canvas.dataset.error;status.hidden=false;return;}
+   game.Pilots.slice(0,game.PlayState.Constants.Players).forEach((pilot,index)=>{pilot.Name=players[index].Name;});updatePilotNames();
    game.ShipState.Engine.Update(0);controller=game.ShipControllers[0];gameInput.KeyboardCurrent.KeyState.fill(0);pauseButton.textContent="Pause";document.getElementById("game-menu").open=false;
    canvas.dataset.restarts=String(Number(canvas.dataset.restarts||0)+1);
   });
   function gameKey(event,value) {
+   if(nameDialog.open)return;
    if (value && ["INPUT","SELECT","BUTTON","SUMMARY"].includes(event.target.tagName)) return;
    const keys = gameInput.KeyboardCurrent.KeyState; keys[event.keyCode] = value;
    if (event.code === "ShiftLeft") keys[160] = value; if (event.code === "ShiftRight") keys[161] = value; if (event.code === "ControlLeft") keys[162] = value; if (event.code === "ControlRight") keys[163] = value;

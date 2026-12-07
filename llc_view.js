@@ -40,4 +40,9 @@
 			return offset - start;
 		}
 	};
+// llc_view.cpp: preserve its membership boundary and native removed-count result.
+llc.TRIM_CHARACTERS=Uint8Array.from([32,9,8,10,13]);
+llc.ltrim=function(output,original=output,characters=llc.TRIM_CHARACTERS){const bytes=Array.from(original.begin()||[]),match=bytes.findIndex(byte=>original.size()<llc.u2_t(characters.indexOf(byte))),count=match<0?original.size():match;original.slice(output,count);return count;};
+llc.rtrim=function(output,original=output,characters=llc.TRIM_CHARACTERS){const bytes=Array.from(original.begin()||[]),index=llc.u2_t(bytes.findLastIndex(byte=>original.size()<llc.u2_t(characters.indexOf(byte)))),count=llc.u2_t(original.size()-index),length=llc.u2_t(original.size()-count+1);original.slice(output,0,length);return count;};
+llc.trim=function(output,original=output,characters=llc.TRIM_CHARACTERS){const count=llc.ltrim(output,original,characters);return count+llc.rtrim(output,output,characters);};
 })(globalThis.llc || (globalThis.llc = {}));

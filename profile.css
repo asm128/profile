@@ -254,3 +254,16 @@ footer { padding: 16px 0 24px; color: var(--muted); }
 .game-options-menu button,.game-options-menu select { min-height:32px; font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); }
 .game-options-menu button { cursor:pointer; }
 .game-options-menu button:hover,.game-options summary:hover { color:var(--accent); }
+.pilot-name-list { display:grid; gap:5px; }
+.pilot-name-list [hidden] { display:none; }
+.pilot-name-list canvas,.pilot-name-editor canvas { image-rendering:pixelated; }
+.pilot-name-editor { max-width:calc(100vw - 30px); padding:20px; color:var(--text); border:1px solid var(--line); background:#091412; box-shadow:0 12px 80px #000a; }
+.pilot-name-editor::backdrop { background:#0009; }
+.pilot-name-editor h2 { margin:0 0 16px; font:600 18px/1.4 sans-serif; }
+.pilot-name-editor p { margin:12px 0 0; color:var(--muted); font:12px/1.4 Consolas,monospace; }
+#pilot-name-text { display:block; min-width:192px; min-height:24px; padding:9px 12px; margin-bottom:14px; border:1px solid var(--accent); background:#0008; }
+.pilot-keyboard-scroll { overflow-x:auto; max-width:100%; }
+.pilot-keyboard { position:relative; }
+.pilot-keyboard button { position:absolute; display:grid; place-items:center; box-sizing:border-box; padding:0; border:1px solid #263c35; background:#101e19; color:var(--text); cursor:pointer; }
+.pilot-keyboard button:hover,.pilot-keyboard button:focus-visible { outline:1px solid var(--accent); outline-offset:-1px; background:#254b37; z-index:1; }
+.pilot-keyboard button:active { background:#377252; }
