@@ -1,5 +1,6 @@
 (function (llc) {
 	"use strict";
+	const shaderSourceURI = document.currentScript.src;
 
 	llc.d3dCreateBuffersFromEngineMeshes = function d3dCreateBuffersFromEngineMeshes(device, engineMeshes, engineBuffers, indexBuffers, vertexBuffers) {
 		for (let iMesh = 0; iMesh < engineMeshes.size; ++iMesh) {
@@ -48,6 +49,7 @@
 			const rgba = new Uint8Array(surface.Data.length);
 			for (let iByte = 0; iByte < surface.Data.length; iByte += 4) { rgba[iByte] = surface.Data[iByte + 2]; rgba[iByte + 1] = surface.Data[iByte + 1]; rgba[iByte + 2] = surface.Data[iByte]; rgba[iByte + 3] = surface.Data[iByte + 3]; }
 			device.texImage2D(device.TEXTURE_2D, 0, device.RGBA, surface.Desc.Dimensions.x, surface.Desc.Dimensions.y, 0, device.RGBA, device.UNSIGNED_BYTE, rgba);
+			device.texParameteri(device.TEXTURE_2D, device.TEXTURE_MAX_LEVEL, 0);
 			if (device.getError() !== device.NO_ERROR) return -1;
 			shaderResourceViews.push(texture);
 		}
@@ -56,11 +58,11 @@
 
 	llc.d3dCreatePixelShadersFromEngineShaders = function d3dCreatePixelShadersFromEngineShaders(device, engineShaders, pixelShaders) {
 		const shared = [], pixelShared = [], colors = [];
-		if (llc.fileToMemory("ShaderShared.glsl", shared) < 0 || llc.fileToMemory("PixelShaderShared.glsl", pixelShared) < 0 || llc.fileToMemory("ShaderColors.glsl", colors) < 0) return -1;
+		if (llc.fileToMemory(new URL("ShaderShared.glsl", shaderSourceURI).href, shared) < 0 || llc.fileToMemory(new URL("PixelShaderShared.glsl", shaderSourceURI).href, pixelShared) < 0 || llc.fileToMemory(new URL("ShaderColors.glsl", shaderSourceURI).href, colors) < 0) return -1;
 		const sharedText = shared.concat(pixelShared, colors).map(function (value) { return String.fromCharCode(value); }).join("");
 		for (let iShader = 0; iShader < engineShaders.size; ++iShader) {
 			const shaderName = engineShaders.Names[iShader], filePS = [];
-			if (llc.fileToMemory(shaderName + ".glsl", filePS) < 0) return -1;
+			if (llc.fileToMemory(new URL(shaderName + ".glsl", shaderSourceURI).href, filePS) < 0) return -1;
 			const shader = device.createShader(device.FRAGMENT_SHADER); if (!shader) return -1;
 			device.shaderSource(shader, "#version 300 es\nprecision highp float;\nprecision highp int;\n" + sharedText + filePS.map(function (value) { return String.fromCharCode(value); }).join(""));
 			device.compileShader(shader);

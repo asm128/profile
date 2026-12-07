@@ -1,0 +1,137 @@
+(function (llc) {
+	"use strict";
+	const shaderSourceURI = document.currentScript.src;
+	llc.Sample3DSceneRenderer = class Sample3DSceneRenderer {
+		constructor() {
+			this.DeviceResources = null;
+			this.VertexBuffer = []; this.IndexBuffer = []; this.InputLayout = []; this.VertexShader = []; this.PixelShader = []; this.ConstantBuffer = []; this.SamplerStates = []; this.ShaderResourceView = [];
+			this.BlendState = []; this.RasterizerState = []; this.DepthStencilState = []; this.BoundShaderResourceCount = 0;
+			this.ConstantBufferScene = new llc.SEngineSceneConstants(); this.TotalSecondsElapsed = 0;
+			this.LinkedPrograms = []; this.DepthClamp = null;
+		}
+		Initialize(deviceResources) {
+			this.DeviceResources = deviceResources;
+			if (this.CreateDeviceResources(deviceResources) < 0) return -1;
+			const orientation = new llc.m4(null, llc.f2_t); orientation.Identity();
+			return this.CreateSizeDependentResources(new llc.n2(deviceResources.drawingBufferWidth, deviceResources.drawingBufferHeight, llc.f2_t), orientation);
+		}
+		ReleaseDeviceResources() {
+			const device = this.DeviceResources;
+			if (device) {
+				for (const buffer of this.VertexBuffer) device.deleteBuffer(buffer);
+				for (const buffer of this.IndexBuffer) device.deleteBuffer(buffer);
+				for (const layout of this.InputLayout) device.deleteVertexArray(layout);
+				for (const shader of this.VertexShader) device.deleteShader(shader);
+				for (const shader of this.PixelShader) device.deleteShader(shader);
+				for (const buffer of this.ConstantBuffer) device.deleteBuffer(buffer);
+				for (const sampler of this.SamplerStates) device.deleteSampler(sampler);
+				for (const texture of this.ShaderResourceView) device.deleteTexture(texture);
+				for (const program of this.LinkedPrograms) if (program) device.deleteProgram(program);
+			}
+			this.VertexBuffer.length = 0; this.IndexBuffer.length = 0; this.InputLayout.length = 0; this.VertexShader.length = 0; this.PixelShader.length = 0; this.ConstantBuffer.length = 0; this.SamplerStates.length = 0; this.ShaderResourceView.length = 0;
+			this.BlendState.length = 0; this.RasterizerState.length = 0; this.DepthStencilState.length = 0; this.LinkedPrograms.length = 0; this.BoundShaderResourceCount = 0;
+		}
+		CreateDeviceResources(device) {
+			this.ReleaseDeviceResources();
+			this.DepthClamp = device.getExtension("EXT_depth_clamp");
+			{
+				const sampler = device.createSampler(); if (!sampler) return -1;
+				device.samplerParameteri(sampler, device.TEXTURE_MIN_FILTER, device.NEAREST);
+				device.samplerParameteri(sampler, device.TEXTURE_MAG_FILTER, device.NEAREST);
+				device.samplerParameteri(sampler, device.TEXTURE_WRAP_S, device.CLAMP_TO_EDGE);
+				device.samplerParameteri(sampler, device.TEXTURE_WRAP_T, device.CLAMP_TO_EDGE);
+				device.samplerParameteri(sampler, device.TEXTURE_WRAP_R, device.CLAMP_TO_EDGE);
+				this.SamplerStates.push(sampler);
+			}
+			{
+				const sampler = device.createSampler(); if (!sampler) return -1;
+				device.samplerParameteri(sampler, device.TEXTURE_MIN_FILTER, device.LINEAR_MIPMAP_LINEAR);
+				device.samplerParameteri(sampler, device.TEXTURE_MAG_FILTER, device.LINEAR);
+				device.samplerParameteri(sampler, device.TEXTURE_WRAP_S, device.REPEAT);
+				device.samplerParameteri(sampler, device.TEXTURE_WRAP_T, device.REPEAT);
+				device.samplerParameteri(sampler, device.TEXTURE_WRAP_R, device.REPEAT);
+				this.SamplerStates.push(sampler);
+			}
+			{
+				const shared = [], source = [];
+				if (llc.fileToMemory(new URL("ShaderShared.glsl", shaderSourceURI).href, shared) < 0 || llc.fileToMemory(new URL("SampleVertexShader.glsl", shaderSourceURI).href, source) < 0) return -1;
+				const shader = device.createShader(device.VERTEX_SHADER); if (!shader) return -1;
+				device.shaderSource(shader, "#version 300 es\nprecision highp float;\nprecision highp int;\n" + shared.concat(source).map(function (value) { return String.fromCharCode(value); }).join(""));
+				device.compileShader(shader);
+				if (!device.getShaderParameter(shader, device.COMPILE_STATUS)) { console.error(device.getShaderInfoLog(shader)); return -1; }
+				this.VertexShader.push(shader);
+				const layout = device.createVertexArray(); if (!layout) return -1; this.InputLayout.push(layout);
+			}
+			{
+				const buffer = device.createBuffer(); if (!buffer) return -1;
+				device.bindBuffer(device.UNIFORM_BUFFER, buffer); device.bufferData(device.UNIFORM_BUFFER, 336, device.DYNAMIC_DRAW); this.ConstantBuffer.push(buffer);
+			}
+			{
+				const buffer = device.createBuffer(); if (!buffer) return -1;
+				device.bindBuffer(device.UNIFORM_BUFFER, buffer); device.bufferData(device.UNIFORM_BUFFER, 384, device.DYNAMIC_DRAW); this.ConstantBuffer.push(buffer);
+			}
+			this.BlendState.push({Enabled: false}, {Enabled: true, Src: device.SRC_ALPHA, Dest: device.ONE_MINUS_SRC_ALPHA}, {Enabled: true, Src: device.ONE, Dest: device.ONE_MINUS_SRC_ALPHA}, {Enabled: true, Src: device.SRC_ALPHA, Dest: device.ONE});
+			this.RasterizerState.push({Cull: device.BACK}, {Cull: device.BACK});
+			this.DepthStencilState.push({Enabled: true, Write: true, Func: device.LESS}, {Enabled: true, Write: false, Func: device.LESS}, {Enabled: false, Write: false, Func: device.NEVER});
+			return device.getError() === device.NO_ERROR ? 0 : -1;
+		}
+		CreateSizeDependentResources(outputSize, orientation) {
+			const aspectRatio = llc.f2_t(outputSize.x / outputSize.y);
+			let angle = llc.f2_t(llc.f2_t(70 * llc.f2_t(llc.math_pi)) / 180);
+			if (aspectRatio < 1) angle = llc.f2_t(angle * 2);
+			const perspective = new llc.m4(null, llc.f2_t); perspective.FieldOfView(angle, aspectRatio, llc.f2_t(.01), 100);
+			this.ConstantBufferScene.Perspective = perspective.operatorMultiply(orientation).GetTranspose();
+			const eye = new llc.n3(0, llc.f2_t(llc.f2_t(Math.sin(this.TotalSecondsElapsed)) * 5), 5.5, llc.f2_t);
+			const view = new llc.m4(null, llc.f2_t); view.LookAt(eye, new llc.n3(0, -.1, 0, llc.f2_t), new llc.n3(0, 1, 0, llc.f2_t));
+			this.ConstantBufferScene.View = view.GetTranspose();
+			return 0;
+		}
+		Render(iMesh, indexRange, iTextures, iShader, alpha, constantBufferModel) {
+			if (iTextures.length > 128) return -1;
+			const device = this.DeviceResources, model = constantBufferModel, scene = this.ConstantBufferScene;
+			const material = model.Material, color = material.Color;
+			const nodeBytes = new Float32Array(84);
+			nodeBytes.set([color.Diffuse.r, color.Diffuse.g, color.Diffuse.b, color.Diffuse.a, color.Ambient.r, color.Ambient.g, color.Ambient.b, color.Ambient.a, color.Specular.r, color.Specular.g, color.Specular.b, color.Specular.a, material.Emission.x, material.Emission.y, material.Emission.z, material.SpecularPower]);
+			nodeBytes.set(model.MVP.Value, 16); nodeBytes.set(model.Model.Value, 32); nodeBytes.set(model.ModelInverse.Value, 48); nodeBytes.set(model.ModelInverseTranspose.Value, 64); nodeBytes.set([model.NodeSize.x, model.NodeSize.y, model.NodeSize.z, model.PaddingC], 80);
+			device.bindBuffer(device.UNIFORM_BUFFER, this.ConstantBuffer[0]); device.bufferSubData(device.UNIFORM_BUFFER, 0, nodeBytes);
+			const sceneBytes = new Float32Array(96);
+			sceneBytes.set(scene.View.Value, 0); sceneBytes.set(scene.Perspective.Value, 16); sceneBytes.set(scene.Screen.Value, 32); sceneBytes.set(scene.VP.Value, 48); sceneBytes.set(scene.VPS.Value, 64);
+			sceneBytes.set([scene.CameraPosition.x, scene.CameraPosition.y, scene.CameraPosition.z, scene.CameraAngle, scene.CameraFront.x, scene.CameraFront.y, scene.CameraFront.z, scene.Time, scene.LightDirection.x, scene.LightDirection.y, scene.LightDirection.z, scene.LightSpotPower, scene.LightPosition.x, scene.LightPosition.y, scene.LightPosition.z, scene.PaddingB], 80);
+			device.bindBuffer(device.UNIFORM_BUFFER, this.ConstantBuffer[1]); device.bufferSubData(device.UNIFORM_BUFFER, 0, sceneBytes);
+			device.bindVertexArray(this.InputLayout[0]); device.bindBuffer(device.ARRAY_BUFFER, this.VertexBuffer[iMesh]); device.bindBuffer(device.ELEMENT_ARRAY_BUFFER, this.IndexBuffer[iMesh]);
+			device.enableVertexAttribArray(0); device.vertexAttribPointer(0, 3, device.FLOAT, false, 32, 0);
+			device.enableVertexAttribArray(1); device.vertexAttribPointer(1, 3, device.FLOAT, false, 32, 12);
+			device.enableVertexAttribArray(2); device.vertexAttribPointer(2, 2, device.FLOAT, false, 32, 24);
+			let program = this.LinkedPrograms[iShader];
+			if (!program) {
+				program = device.createProgram(); if (!program) return -1;
+				device.attachShader(program, this.VertexShader[0]); device.attachShader(program, this.PixelShader[iShader]); device.linkProgram(program);
+				if (!device.getProgramParameter(program, device.LINK_STATUS)) { console.error(device.getProgramInfoLog(program)); return -1; }
+				const nodeBlock = device.getUniformBlockIndex(program, "SRenderNodeConstants"), sceneBlock = device.getUniformBlockIndex(program, "SEngineSceneConstants");
+				if (nodeBlock !== device.INVALID_INDEX) device.uniformBlockBinding(program, nodeBlock, 0);
+				if (sceneBlock !== device.INVALID_INDEX) device.uniformBlockBinding(program, sceneBlock, 1);
+				device.useProgram(program);
+				device.uniform1i(device.getUniformLocation(program, "texDiffuse"), 0); device.uniform1i(device.getUniformLocation(program, "texAuxiliary"), 1);
+				this.LinkedPrograms[iShader] = program;
+			}
+			else device.useProgram(program);
+			device.bindBufferBase(device.UNIFORM_BUFFER, 0, this.ConstantBuffer[0]); device.bindBufferBase(device.UNIFORM_BUFFER, 1, this.ConstantBuffer[1]);
+			const resourceCount = llc.max(iTextures.length, this.BoundShaderResourceCount);
+			for (let iTexture = 0; iTexture < resourceCount; ++iTexture) {
+				if (iTexture < iTextures.length && iTextures[iTexture] >= this.ShaderResourceView.length) return -1;
+				device.activeTexture(device.TEXTURE0 + iTexture); device.bindTexture(device.TEXTURE_2D, iTexture < iTextures.length ? this.ShaderResourceView[iTextures[iTexture]] : null); device.bindSampler(iTexture, this.SamplerStates[0]);
+			}
+			this.BoundShaderResourceCount = iTextures.length;
+			device.enable(device.CULL_FACE); device.cullFace(this.RasterizerState[alpha ? 1 : 0].Cull); device.frontFace(device.CCW);
+			if (this.DepthClamp) device.enable(this.DepthClamp.DEPTH_CLAMP_EXT);
+			const blend = this.BlendState[alpha ? 1 : 0];
+			if (blend.Enabled) { device.enable(device.BLEND); device.blendEquation(device.FUNC_ADD); device.blendFunc(blend.Src, blend.Dest); }
+			else device.disable(device.BLEND);
+			const depth = this.DepthStencilState[alpha ? 1 : 0];
+			if (depth.Enabled) device.enable(device.DEPTH_TEST); else device.disable(device.DEPTH_TEST);
+			device.depthMask(depth.Write); device.depthFunc(depth.Func); device.disable(device.STENCIL_TEST);
+			device.drawElements(device.TRIANGLES, indexRange.Count, device.UNSIGNED_SHORT, indexRange.Offset * 2);
+			return 0;
+		}
+	};
+})(globalThis.llc || (globalThis.llc = {}));

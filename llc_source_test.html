@@ -54,6 +54,8 @@
 	<script src="llc_rigid_body.js"></script>
 	<script src="llc_engine.js"></script>
 	<script src="llc_engine_d3d.js"></script>
+	<script src="Sample3DSceneRenderer.js"></script>
+	<script src="llc_engine_d3d_app.js"></script>
 	<script src="llc_orbit.js"></script>
 	<script src="llc_engine_orbit.js"></script>
 	<script src="llc_string.js"></script>
@@ -688,7 +690,9 @@
 			const actualEarthSurface = actualWorldEngine.Scene.Graphics.Surfaces.Elements[actualEarthSkin.Textures[0]];
 			check("engine-source-earth-texture", actualEarthSurface.Desc.Dimensions.x > 1 && actualEarthSurface.Data.length === actualEarthSurface.Desc.Dimensions.x * actualEarthSurface.Desc.Dimensions.y * 4 && actualWorldEngine.Scene.Graphics.Shaders.Names[actualEarthNode.Shader] === "psEarth", [actualEarthSurface.Desc.Dimensions.x, actualEarthSurface.Desc.Dimensions.y, actualEarthSurface.Data.length]);
 			if (new URLSearchParams(location.search).has("webgl")) {
-				const gpuCanvas = document.createElement("canvas"), gpu = gpuCanvas.getContext("webgl2");
+				const gpuCanvas = document.createElement("canvas");
+				if (new URLSearchParams(location.search).has("render")) { gpuCanvas.width = 1280; gpuCanvas.height = 720; gpuCanvas.style.display = "block"; document.body.prepend(gpuCanvas); }
+				const gpu = gpuCanvas.getContext("webgl2", {preserveDrawingBuffer: true});
 				check("engine-gpu-context", Boolean(gpu), gpu ? gpu.getParameter(gpu.VERSION) : "unavailable");
 				if (gpu) {
 					const gpuVertices = [], gpuIndices = [], gpuTextures = [];
@@ -732,6 +736,22 @@
 					for (let iShader = 0; iShader < gpuPixelShaders.length; ++iShader) {
 						const program = gpu.createProgram(); gpu.attachShader(program, vertexShader); gpu.attachShader(program, gpuPixelShaders[iShader]); gpu.linkProgram(program);
 						check("engine-gpu-program-" + shaderNames[iShader], gpu.getProgramParameter(program, gpu.LINK_STATUS), gpu.getProgramInfoLog(program));
+					}
+					if (new URLSearchParams(location.search).has("render")) {
+						const renderer = new llc.Sample3DSceneRenderer();
+						check("engine-gpu-renderer-initialize", renderer.Initialize(gpu) === 0 && renderer.ConstantBuffer.length === 2 && renderer.SamplerStates.length === 2, [renderer.ConstantBuffer.length, renderer.SamplerStates.length]);
+						check("engine-gpu-renderer-meshes", llc.d3dCreateBuffersFromEngineMeshes(gpu, actualWorldEngine.Scene.Graphics.Meshes, actualWorldEngine.Scene.Graphics.Buffers, renderer.IndexBuffer, renderer.VertexBuffer) === 0, renderer.VertexBuffer.length);
+						check("engine-gpu-renderer-textures", llc.d3dCreateTexturesFromEngineSurfaces(gpu, actualWorldEngine.Scene.Graphics.Surfaces, renderer.ShaderResourceView) === 0, renderer.ShaderResourceView.length);
+						check("engine-gpu-renderer-shaders", llc.d3dCreatePixelShadersFromEngineShaders(gpu, actualWorldEngine.Scene.Graphics.Shaders, renderer.PixelShader) === 0, renderer.PixelShader.length);
+						const earthPosition = actualWorldEngine.Scene.RenderNodes.Transforms[actualWorldEngine.GetRenderNode(actualWorldSolar.EntityMap.Bodies[3])].Model.GetTranslation();
+						const cameraPosition = earthPosition.operatorAdd(new llc.n3(.004, .001, -.006, llc.f2_t));
+						gpu.bindFramebuffer(gpu.FRAMEBUFFER, null); gpu.viewport(0, 0, gpuCanvas.width, gpuCanvas.height); gpu.depthMask(true); gpu.clearColor(0, 0, 0, 1); gpu.clearDepth(1); gpu.clear(gpu.COLOR_BUFFER_BIT | gpu.DEPTH_BUFFER_BIT);
+						const drawResult = llc.d3dDrawEngineScene(renderer, actualWorldEngine.Scene, new llc.n2(gpuCanvas.width, gpuCanvas.height, llc.u1_t), new llc.n3(0, 0, 0, llc.f2_t), cameraPosition, earthPosition, new llc.minmax(.0001, 100, llc.f2_t), 0);
+						check("engine-gpu-scene-draw", drawResult === 0, drawResult);
+						check("engine-gpu-scene-uniform-size", gpu.getActiveUniformBlockParameter(renderer.LinkedPrograms[actualEarthNode.Shader], gpu.getUniformBlockIndex(renderer.LinkedPrograms[actualEarthNode.Shader], "SRenderNodeConstants"), gpu.UNIFORM_BLOCK_DATA_SIZE) === 336, renderer.LinkedPrograms.length);
+						const centerPixel = new Uint8Array(4); gpu.readPixels(gpuCanvas.width / 2, gpuCanvas.height / 2, 1, 1, gpu.RGBA, gpu.UNSIGNED_BYTE, centerPixel);
+						check("engine-gpu-scene-visible-pixel", centerPixel[0] + centerPixel[1] + centerPixel[2] > 0, Array.from(centerPixel));
+						check("engine-gpu-scene-api-status", gpu.getError() === gpu.NO_ERROR, gpu.getError());
 					}
 				}
 			}

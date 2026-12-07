@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SsiegE — LLC WebGL</title>
+<style>
+html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#000; color:#aab7c0; font:13px monospace; }
+canvas { display:block; width:100%; height:100%; }
+.controls { position:fixed; left:12px; bottom:12px; display:flex; gap:8px; align-items:center; padding:8px; border:1px solid #285845; background:#07110dd9; }
+.controls select,.controls button { background:#18252a; color:#e3e9ed; border:1px solid #617078; padding:4px; }
+.controls input { width:132px; }
+.controls button { width:28px; height:28px; }
+#status { position:fixed; top:12px; left:12px; background:#000a; padding:6px; white-space:pre; pointer-events:none; }
+.interface-hidden #status { display:none; }
+</style>
+</head>
+<body>
+<canvas id="webgl-canvas"></canvas>
+<div id="status">Loading SsiegE…</div>
+<div class="controls">
+<label for="camera">Camera</label><select id="camera"><option value="original">SsiegE</option><option value="earth">Earth</option><option value="ship">Ship</option></select>
+<input id="time" type="range" min="0" max="2.5" step="0.01" value="1" aria-label="Time scale"><output id="time-value" for="time">1.00×</output>
+<button id="interface-toggle" type="button" aria-label="Toggle interface" title="Toggle interface"></button>
+</div>
+<script src="../llc_eval.js"></script>
+<script src="../llc_typeint.js"></script>
+<script src="../llc_view_bit.js"></script>
+<script src="../llc_lifecycle.js"></script>
+<script src="../llc_deflate.js"></script>
+<script src="../llc_file.js"></script>
+<script src="../llc_base64.js"></script>
+<script src="../llc_datatype.js"></script>
+<script src="../llc_math.js"></script>
+<script src="../llc_parse.js"></script>
+<script src="../llc_json.js"></script>
+<script src="../llc_axis.js"></script>
+<script src="../llc_minmax.js"></script>
+<script src="../llc_range.js"></script>
+<script src="../llc_linear_map_pod.js"></script>
+<script src="../llc_linear_map_pobj.js"></script>
+<script src="../llc_n2.js"></script>
+<script src="../llc_rect2.js"></script>
+<script src="../llc_grid.js"></script>
+<script src="../llc_image.js"></script>
+<script src="../llc_grid_copy.js"></script>
+<script src="../llc_font.js"></script>
+<script src="../llc_font_defaults.js"></script>
+<script src="../llc_gui_text.js"></script>
+<script src="../llc_n3.js"></script>
+<script src="../llc_quat.js"></script>
+<script src="../llc_matrix.js"></script>
+<script src="../llc_matrix3.js"></script>
+<script src="../llc_camera.js"></script>
+<script src="../llc_color.js"></script>
+<script src="../llc_ascii_color.js"></script>
+<script src="../rand.js"></script>
+<script src="../llc_color_type.js"></script>
+<script src="../llc_png.js"></script>
+<script src="../llc_geometry_buffers.js"></script>
+<script src="../llc_voxel.js"></script>
+<script src="../llc_geometry.js"></script>
+<script src="../llc_engine_rendercolor.js"></script>
+<script src="../llc_engine_entity.js"></script>
+<script src="../llc_engine_rendernode.js"></script>
+<script src="../llc_engine_renderbuffer.js"></script>
+<script src="../llc_engine_rendermesh.js"></script>
+<script src="../llc_engine_rendersurface.js"></script>
+<script src="../llc_engine_scene.js"></script>
+<script src="../llc_engine_shader.js"></script>
+<script src="../llc_rigid_body.js"></script>
+<script src="../llc_engine.js"></script>
+<script src="../llc_engine_d3d.js"></script>
+<script src="../Sample3DSceneRenderer.js"></script>
+<script src="../llc_engine_d3d_app.js"></script>
+<script src="../llc_orbit.js"></script>
+<script src="../llc_engine_orbit.js"></script>
+<script src="../llc_string.js"></script>
+<script src="../llc_enum.js"></script>
+<script src="../llc_celestial_body.js"></script>
+<script src="../llc_planetary_system.js"></script>
+<script src="../llc_engine_planetary_system.js"></script>
+<script src="../ssiege_game.js"></script>
+<script>
+(function () {
+ "use strict";
+ const canvas = document.getElementById("webgl-canvas"), status = document.getElementById("status");
+ const cameraSelect = document.getElementById("camera"), timeControl = document.getElementById("time"), timeValue = document.getElementById("time-value");
+ document.getElementById("interface-toggle").addEventListener("click", function () { document.body.classList.toggle("interface-hidden"); });
+ timeControl.addEventListener("input", function () { timeValue.textContent = Number(timeControl.value).toFixed(2) + "×"; });
+ try {
+  canvas.width = Math.round(innerWidth * devicePixelRatio); canvas.height = Math.round(innerHeight * devicePixelRatio);
+  const device = canvas.getContext("webgl2", {alpha:false, antialias:true});
+  if (!device) throw new Error("WebGL2 is unavailable");
+  const world = {SolarSystem:new llc.SEnginePlanetarySystem(), Camera:new llc.SCamera(), ShipCore:llc.EID_INVALID, ShipRing:llc.EID_INVALID, ShipEngines:[], ShipWeapons:[], Engine:new llc.SEngine()};
+  llc.rasterFontDefaults(world.Engine.Scene.Graphics.Fonts);
+  if (ssg.ssiegeGameSetup(world) < 0) throw new Error("ssiegeGameSetup failed");
+  world.Engine.Update(0);
+  const renderer = new llc.Sample3DSceneRenderer();
+  if (renderer.Initialize(device) < 0) throw new Error("Renderer initialization failed");
+  const graphics = world.Engine.Scene.Graphics;
+  if (llc.d3dCreateBuffersFromEngineMeshes(device, graphics.Meshes, graphics.Buffers, renderer.IndexBuffer, renderer.VertexBuffer) < 0) throw new Error("Mesh upload failed");
+  if (llc.d3dCreateTexturesFromEngineSurfaces(device, graphics.Surfaces, renderer.ShaderResourceView) < 0) throw new Error("Texture upload failed");
+  if (llc.d3dCreatePixelShadersFromEngineShaders(device, graphics.Shaders, renderer.PixelShader) < 0) throw new Error("Shader compilation failed");
+  canvas.dataset.entities = String(world.Engine.Entities.size); canvas.dataset.bodies = String(world.SolarSystem.PlanetarySystem.Body.size);
+  canvas.dataset.cranes = String(world.Engine.GetChildren(world.ShipCore).filter(function (id) { return world.Engine.Entities.Names[id] === "Ship Crane"; }).length);
+  canvas.dataset.depthClamp = String(Boolean(device.getExtension("EXT_depth_clamp")));
+  let lastTime = performance.now(), secondsTotal = 0, frameCount = 0, meterFrames = 0, meterStart = lastTime;
+  function frame(now) {
+   try {
+    const seconds = (now - lastTime) * .001 * Number(timeControl.value); lastTime = now; secondsTotal += seconds;
+    if (world.Engine.Update(seconds) < 0) throw new Error("Engine update failed");
+    const width = Math.round(innerWidth * devicePixelRatio), height = Math.round(innerHeight * devicePixelRatio);
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    let position = world.Camera.Position, target = world.Camera.Target;
+    if (cameraSelect.value === "earth") {
+     target = world.Engine.Scene.RenderNodes.Transforms[world.Engine.GetRenderNode(world.SolarSystem.EntityMap.Bodies[3])].Model.GetTranslation();
+     position = target.operatorAdd(target.operatorMultiply(-1).Normalize().operatorMultiply(.007)).operatorAdd(new llc.n3(0, .0015, 0, llc.f2_t));
+    } else if (cameraSelect.value === "ship") {
+     target = world.Engine.Scene.RenderNodes.Transforms[world.Engine.GetRenderNode(world.ShipCore)].Model.GetTranslation();
+     position = target.operatorAdd(new llc.n3(.025, .02, -.035, llc.f2_t));
+    }
+    device.bindFramebuffer(device.FRAMEBUFFER, null); device.viewport(0, 0, width, height); device.depthMask(true); device.clearColor(0,0,0,1); device.clearDepth(1); device.clear(device.COLOR_BUFFER_BIT | device.DEPTH_BUFFER_BIT);
+    if (llc.d3dDrawEngineScene(renderer, world.Engine.Scene, new llc.n2(width, height, llc.u1_t), new llc.n3(0,0,0,llc.f2_t), position, target, world.Camera.NearFar, secondsTotal) < 0) throw new Error("Scene draw failed");
+    canvas.dataset.frame = String(++frameCount); canvas.dataset.camera = cameraSelect.value; canvas.dataset.seconds = String(secondsTotal);
+    ++meterFrames;
+    if (now - meterStart >= 500) {
+     const fps = meterFrames * 1000 / (now - meterStart);
+     status.textContent = "SsiegE · " + canvas.dataset.bodies + " bodies · " + canvas.dataset.entities + " entities · " + canvas.dataset.cranes + " cranes\n" + fps.toFixed(1) + " FPS · " + (1000 / fps).toFixed(2) + " ms";
+     canvas.dataset.fps = fps.toFixed(2); meterStart = now; meterFrames = 0;
+    }
+    requestAnimationFrame(frame);
+   } catch (error) { canvas.dataset.error = error.message; status.textContent = error.message; console.error(error); }
+  }
+  requestAnimationFrame(frame);
+ } catch (error) { canvas.dataset.error = error.message; status.textContent = error.message; console.error(error); }
+})();
+</script>
+</body>
+</html>
