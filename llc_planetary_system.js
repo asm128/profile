@@ -1,16 +1,9 @@
 (function (llc) {
 	"use strict";
 
-	llc.SCelestialBodyMap = class SCelestialBodyMap {
-		constructor() { this.Keys = []; this.Values = []; }
-		get size() { return this.Keys.length; }
-		push_back(key, value) { this.Keys.push(key); this.Values.push(value); return this.Keys.length - 1; }
-		find(key) { return this.Keys.indexOf(key); }
-	};
-
 	llc.SPlanetarySystem = class SPlanetarySystem {
 		constructor() {
-			this.Body = new llc.SCelestialBodyMap(); this.Type = []; this.Parent = [];
+			this.Body = new llc.linear_map_pod(); this.Type = []; this.Parent = [];
 			this.ImageColor = []; this.ImageLight = []; this.ImageCloudColor = []; this.ImageCloudAlpha = []; this.Shader = [];
 		}
 	};
@@ -36,7 +29,7 @@
 			solarSystem.Shader.push(source.shader === undefined ? "" : String(source.shader));
 		}
 		for (let indexPlanet = 0; indexPlanet < solarSystem.Body.Keys.length; ++indexPlanet)
-			solarSystem.Parent.push(solarSystem.Body.Keys.indexOf(bodyParentNames[indexPlanet]));
+			solarSystem.Parent.push(solarSystem.Body.find(bodyParentNames[indexPlanet]));
 		return indexFurthest;
 	};
 })(globalThis.llc || (globalThis.llc = {}));

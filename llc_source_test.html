@@ -11,6 +11,9 @@
 	<script src="llc_math.js"></script>
 	<script src="llc_axis.js"></script>
 	<script src="llc_minmax.js"></script>
+	<script src="llc_range.js"></script>
+	<script src="llc_linear_map_pod.js"></script>
+	<script src="llc_linear_map_pobj.js"></script>
 	<script src="llc_n2.js"></script>
 	<script src="llc_n3.js"></script>
 	<script src="llc_quat.js"></script>
@@ -18,6 +21,8 @@
 	<script src="llc_matrix3.js"></script>
 	<script src="llc_camera.js"></script>
 	<script src="llc_color.js"></script>
+	<script src="llc_color_type.js"></script>
+	<script src="llc_geometry_buffers.js"></script>
 	<script src="llc_engine_rendercolor.js"></script>
 	<script src="llc_engine_entity.js"></script>
 	<script src="llc_engine_rendernode.js"></script>
@@ -42,6 +47,20 @@
 			check("clamped-high", llc.clamped(8, 0, 2) === 2, llc.clamped(8, 0, 2));
 			check("in-range-start", llc.in_range(4, 4, 9) === true, llc.in_range(4, 4, 9));
 			check("in-range-stop-exclusive", llc.in_range(9, 4, 9) === false, llc.in_range(9, 4, 9));
+			const sourceRange = new llc.range(3, 7, llc.u2_t);
+			check("range-cast", sourceRange.f2().operatorEquals(new llc.range(3, 7, llc.f2_t)), sourceRange.f2());
+			const podMap = new llc.linear_map_pod();
+			check("linear-map-pod-push", podMap.push_back("first", 11) === 0 && podMap.operatorIndex("first") === 11, podMap.Values);
+			check("linear-map-pod-duplicate", podMap.push_back("first", 12) < 0 && podMap.size === 1, podMap.Keys);
+			podMap.push_back("second", 22); podMap.push_back("third", 33);
+			check("linear-map-pod-delete-unordered", podMap.Delete("second") === 2 && podMap.Keys[1] === "third" && podMap.Values[1] === 33, podMap.Keys);
+			check("linear-map-pod-clone", podMap.Clone("clone", 0) === 2 && podMap.operatorIndex("clone") === 11, podMap.Values);
+			const pobjMap = new llc.llc_linear_map_pobj();
+			check("linear-map-pobj-push", pobjMap.push_back({value: 7}, "item") === 0 && pobjMap.operatorIndex("item").value === 7, pobjMap.Elements);
+			check("linear-map-pobj-clone", pobjMap.Clone(0) === 1 && pobjMap.Elements[1] !== pobjMap.Elements[0] && pobjMap.Elements[1].value === 7, pobjMap.Elements);
+			check("color-type-rgba", llc.COLOR_TYPE.RGBA === 6 && llc.COLOR_TYPE.FILE === 255, llc.COLOR_TYPE);
+			const geometryBuffers = new llc.SGeometryBuffers();
+			check("geometry-buffers", geometryBuffers.Positions.length === 0 && geometryBuffers.PositionIndices.length === 0, geometryBuffers);
 			check("round-up-u32", llc.round_up(17, 8) === 3, llc.round_up(17, 8));
 			check("round-up-u64", llc.round_up(17n, 8n) === 3n, String(llc.round_up(17n, 8n)));
 			check("u0-cast", llc.u0_t(511) === 255, llc.u0_t(511));
