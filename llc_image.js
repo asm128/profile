@@ -23,9 +23,11 @@
 		byte_count() { return this.Texels.byteLength; }
 		resize(newSize, value) {
 			const count = llc.u2_t(newSize.x * newSize.y);
-			const texels = new this.ArrayType(count);
-			texels.set(this.Texels.subarray(0, llc.min(this.Texels.length, texels.length)));
-			this.Texels = texels;
+			if (this.Texels.length !== count) {
+				const texels = new this.ArrayType(count);
+				texels.set(this.Texels.subarray(0, llc.min(this.Texels.length, texels.length)));
+				this.Texels = texels;
+			}
 			this.View = new llc.grid(this.Texels, newSize.x, newSize.y);
 			if (arguments.length > 1) {
 				if (this.View.fill(value) < 0) return -1;
@@ -57,9 +59,11 @@
 			if (bitCount > 0xffffffffn) return -1;
 			const elementBits = BigInt(this.ArrayType.BYTES_PER_ELEMENT * llc.BYTE_SIZE);
 			const cellCount = Number(bitCount / elementBits + BigInt(llc.one_if(bitCount % elementBits)));
-			const texels = new this.ArrayType(cellCount);
-			texels.set(this.Texels.subarray(0, llc.min(this.Texels.length, texels.length)));
-			this.Texels = texels;
+			if (this.Texels.length !== cellCount) {
+				const texels = new this.ArrayType(cellCount);
+				texels.set(this.Texels.subarray(0, llc.min(this.Texels.length, texels.length)));
+				this.Texels = texels;
+			}
 			this.View = new llc.view_bit(this.Texels, Number(bitCount));
 			this.Pitch = llc.u2_t(newSizeX);
 			return 0;

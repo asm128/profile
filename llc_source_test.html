@@ -20,6 +20,8 @@
 	<script src="llc_n2.js"></script>
 	<script src="llc_grid.js"></script>
 	<script src="llc_image.js"></script>
+	<script src="llc_font.js"></script>
+	<script src="llc_font_defaults.js"></script>
 	<script src="llc_n3.js"></script>
 	<script src="llc_quat.js"></script>
 	<script src="llc_matrix.js"></script>
@@ -107,6 +109,8 @@
 			sourceImage.Texels.set([1, 2, 3, 4]);
 			check("image-source-resize-preserves", sourceImage.resize(new llc.n2(3, 2, llc.u2_t)) === 0 && sourceImage.Texels.join(",") === "1,2,3,4,0,0", sourceImage.Texels);
 			check("image-source-resize-fill", sourceImage.resize(new llc.n2(2, 3, llc.u2_t), 8) === 6 && sourceImage.Texels.join(",") === "8,8,8,8,8,8", sourceImage.Texels);
+			const sourceImageStorage = sourceImage.Texels;
+			check("image-source-same-size-storage", sourceImage.resize(new llc.n2(2, 3, llc.u2_t)) === 0 && sourceImage.Texels === sourceImageStorage, sourceImage.Texels);
 			const copiedImage = new llc.imgu0_t(sourceImage);
 			sourceImage.Texels[0] = 3;
 			check("image-source-copy", copiedImage.Texels !== sourceImage.Texels && copiedImage.Texels[0] === 8 && copiedImage.metrics().operatorEquals(new llc.n2(2, 3, llc.u2_t)), copiedImage);
@@ -118,6 +122,23 @@
 			check("image-mono-reject-oversize", monoImage.resize(65536, 65536) < 0, monoImage.metrics());
 			const renderTarget = new llc.rt(llc.imgu0_t, llc.imgf2_t);
 			check("image-render-target-resize", renderTarget.resize(new llc.n2(2, 2, llc.u2_t), 5, .25) === 0 && renderTarget.Color.Texels.join(",") === "5,5,5,5" && renderTarget.DepthStencil.Texels.every(value => value === .25), renderTarget);
+			const fontImage = new llc.imgmonou3_t();
+			check("font-source-load", llc.rasterFontLoad(fontImage, new llc.n2(1, 1, llc.u0_t), [1, 2]) === 0 && fontImage.metrics().operatorEquals(new llc.n2(1, 256, llc.u2_t)) && fontImage.byte_count() === 32, fontImage);
+			const fontBytes = new Uint8Array(fontImage.Texels.buffer, fontImage.Texels.byteOffset, fontImage.Texels.byteLength);
+			fontBytes[31] = 9;
+			check("font-source-short-copy-preserves-tail", llc.rasterFontLoad(fontImage, new llc.n2(1, 1, llc.u0_t), [3]) === 0 && fontBytes[0] === 3 && fontBytes[1] === 2 && fontBytes[31] === 9, Array.from(fontBytes));
+			const rasterFontSizes = ["4x6", "5x12", "6x8", "7x12", "8x8", "8x8", "8x12", "8x16", "9x16", "10x18", "12x16", "16x8", "16x12"];
+			check("font-default-source-table", llc.RASTER_FONT_DEFAULTS.length === 13 && llc.RASTER_FONT_DEFAULTS.map(font => font.CharSize.x + "x" + font.CharSize.y).join(",") === rasterFontSizes.join(","), llc.RASTER_FONT_DEFAULTS.map(font => font.CharSize));
+			const rasterFonts = new llc.SRasterFontManager();
+			check("font-default-source-load", llc.rasterFontDefaults(rasterFonts) === 0 && rasterFonts.Fonts.length === 13, rasterFonts.Fonts.length);
+			const rasterFontBytesMatch = rasterFonts.Fonts.every((font, index) => {
+				const decoded = [];
+				llc.base64Decode(llc.RASTER_FONT_DEFAULTS[index].Base64String, decoded);
+				const bytes = new Uint8Array(font.Texture.Texels.buffer, font.Texture.Texels.byteOffset, font.Texture.Texels.byteLength);
+				return font.CharSize.operatorEquals(llc.RASTER_FONT_DEFAULTS[index].CharSize) && font.Texture.size() === font.CharSize.x * font.CharSize.y * 256 && font.Texture.byte_count() === font.CharSize.x * font.CharSize.y * 32 && bytes.every((value, offset) => value === decoded[offset]);
+			});
+			check("font-default-source-bytes", rasterFontBytesMatch, rasterFonts.Fonts.map(font => font.Texture.byte_count()));
+			check("engine-graphics-font-manager", new llc.SEngineGraphics().Fonts instanceof llc.SRasterFontManager, new llc.SEngineGraphics().Fonts);
 
 			check("min", llc.min(7, -2) === -2, llc.min(7, -2));
 			check("max", llc.max(7, -2) === 7, llc.max(7, -2));

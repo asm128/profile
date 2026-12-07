@@ -63,7 +63,7 @@
 		Clone(index) { if (index >= this.size) return -1; return this.push_back(this.Elements[index], this.Names[index]); }
 	};
 	llc.SEngineGraphics = class SEngineGraphics {
-		constructor() { this.Buffers = new llc.SRenderBufferManager(); this.Surfaces = new llc.SSurfaceManager(); this.Meshes = new llc.SMeshManager(); this.Skins = new llc.SSkinManager(); this.Shaders = new llc.SShaderManager(); this.Fonts = new llc.llc_linear_map_pobj(); }
+		constructor() { this.Buffers = new llc.SRenderBufferManager(); this.Surfaces = new llc.SSurfaceManager(); this.Meshes = new llc.SMeshManager(); this.Skins = new llc.SSkinManager(); this.Shaders = new llc.SShaderManager(); this.Fonts = new llc.SRasterFontManager(); }
 	};
 	llc.SRenderNodeList = class SRenderNodeList { constructor() { this.Solid = []; this.Alpha = []; } };
 	llc.SEngineScene = class SEngineScene {
