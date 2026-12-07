@@ -345,7 +345,7 @@ const galaxyShip = (() => {
     [load.Bullet]: {Name: "Bullet", Width: .0027, Length: 0, Steering: 0},
     [load.Ray]: {Name: "Laser", Width: .004, Length: 0, Steering: 0},
     [load.Cannonball]: {Name: "cannonball", Width: .035, Length: .035, Steering: 0},
-    [load.Rocket]: {Name: "Rocket", Width: .035, Length: .025, Steering: 2.4},
+    [load.Rocket]: {Name: "Rocket", Width: .035, Length: .025, Steering: 2},
     [load.Missile]: {Name: "Missile", Width: .03, Length: .031, Steering: 1},
   };
 
