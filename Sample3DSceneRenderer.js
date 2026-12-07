@@ -8,6 +8,7 @@
 			this.BlendState = []; this.RasterizerState = []; this.DepthStencilState = []; this.BoundShaderResourceCount = 0;
 			this.ConstantBufferScene = new llc.SEngineSceneConstants(); this.TotalSecondsElapsed = 0;
 			this.LinkedPrograms = []; this.DepthClamp = null; this.RenderCache = new llc.SEngineRenderCache(); this.LightBuffer = null; this.LightHeight = 0; this.LightData = new Float32Array(24); this.FragmentClip = false; this.FragmentVertexBuffer = []; this.CannonballMode = 0;
+			this.ConstantBufferModelData = new Float32Array(84); this.ConstantBufferSceneData = new Float32Array(96);
 		}
 		Initialize(deviceResources) {
 			this.DeviceResources = deviceResources;
@@ -97,7 +98,7 @@
 		CreateVertexShader(name) { const shared = [], source = [], device = this.DeviceResources; if (llc.fileToMemory(new URL("ShaderShared.glsl",shaderSourceURI).href,shared) < 0 || llc.fileToMemory(new URL(name + ".glsl",shaderSourceURI).href,source) < 0) return -1; if (name === "vsGalaxyHell") { const geometry = []; if (llc.fileToMemory(new URL("gsGalaxyHellFragment.glsl",shaderSourceURI).href,geometry) < 0) return -1; shared.push(...geometry); } const shader = device.createShader(device.VERTEX_SHADER); if (!shader) return -1; device.shaderSource(shader,"#version 300 es\nprecision highp float;\nprecision highp int;\n" + shared.concat(source).map(function (value) { return String.fromCharCode(value); }).join("")); device.compileShader(shader); if (!device.getShaderParameter(shader,device.COMPILE_STATUS)) { console.error(device.getShaderInfoLog(shader)); return -1; } return this.VertexShader.push(shader) - 1; }
 		SetLights(lights) {
 			if (lights.length > Math.floor(0xffffffff / 96)) return -1;
-			const device = this.DeviceResources, height = llc.max(1,lights.length), bytes = new ArrayBuffer(height * 96), values = new Float32Array(bytes), fields = new DataView(bytes);
+			const device = this.DeviceResources, height = llc.max(1,lights.length), values = this.LightData.length < height*24 ? new Float32Array(height*24) : this.LightData, fields = new DataView(values.buffer,values.byteOffset,values.byteLength);
 			for (let i = 0; i < lights.length; ++i) { const light = lights[i], color = light.Color, offset = i * 24; values.set([color.Diffuse.r,color.Diffuse.g,color.Diffuse.b,color.Diffuse.a,color.Ambient.r,color.Ambient.g,color.Ambient.b,color.Ambient.a,color.Specular.r,color.Specular.g,color.Specular.b,color.Specular.a,light.Position.x,light.Position.y,light.Position.z,light.Range,light.Direction.x,light.Direction.y,light.Direction.z,light.SpotPower],offset); fields.setUint32(i*96+80,light.Type,true); fields.setUint32(i*96+84,light.Padding[0],true); fields.setUint32(i*96+88,light.Padding[1],true); fields.setUint32(i*96+92,light.Padding[2],true); }
 			if (!this.LightBuffer) { this.LightBuffer = device.createTexture(); if (!this.LightBuffer) return -1; }
 			device.activeTexture(device.TEXTURE2); device.bindTexture(device.TEXTURE_2D,this.LightBuffer); device.bindSampler(2,null); device.texParameteri(device.TEXTURE_2D,device.TEXTURE_MIN_FILTER,device.NEAREST); device.texParameteri(device.TEXTURE_2D,device.TEXTURE_MAG_FILTER,device.NEAREST); device.texParameteri(device.TEXTURE_2D,device.TEXTURE_MAX_LEVEL,0); if (height > this.LightHeight) { if (height > device.getParameter(device.MAX_TEXTURE_SIZE)) return -1; device.texImage2D(device.TEXTURE_2D,0,device.RGBA32F,6,height,0,device.RGBA,device.FLOAT,null); this.LightHeight = height; } if (lights.length) device.texSubImage2D(device.TEXTURE_2D,0,0,0,6,lights.length,device.RGBA,device.FLOAT,values); this.LightData = values; return 0;
@@ -106,11 +107,11 @@
 			if (cullMode > llc.CULL_MODE.NONE || cullMode >= this.RasterizerState.length || iTextures.length > 128 || iShader >= this.PixelShader.length || vertexShader >= this.VertexShader.length || iMesh >= this.IndexBuffer.length || iMesh >= this.VertexBuffer.length) return -9;
 			const device = this.DeviceResources, model = constantBufferModel, scene = this.ConstantBufferScene;
 			const material = model.Material, color = material.Color;
-			const nodeBytes = new Float32Array(84);
+			const nodeBytes = this.ConstantBufferModelData;
 			nodeBytes.set([color.Diffuse.r, color.Diffuse.g, color.Diffuse.b, color.Diffuse.a, color.Ambient.r, color.Ambient.g, color.Ambient.b, color.Ambient.a, color.Specular.r, color.Specular.g, color.Specular.b, color.Specular.a, material.Emission.x, material.Emission.y, material.Emission.z, material.SpecularPower]);
 			nodeBytes.set(model.MVP.Value, 16); nodeBytes.set(model.Model.Value, 32); nodeBytes.set(model.ModelInverse.Value, 48); nodeBytes.set(model.ModelInverseTranspose.Value, 64); nodeBytes.set([model.NodeSize.x, model.NodeSize.y, model.NodeSize.z, model.PaddingC], 80);
 			device.bindBuffer(device.UNIFORM_BUFFER, this.ConstantBuffer[0]); device.bufferSubData(device.UNIFORM_BUFFER, 0, nodeBytes);
-			const sceneBytes = new Float32Array(96);
+			const sceneBytes = this.ConstantBufferSceneData;
 			sceneBytes.set(scene.View.Value, 0); sceneBytes.set(scene.Perspective.Value, 16); sceneBytes.set(scene.Screen.Value, 32); sceneBytes.set(scene.VP.Value, 48); sceneBytes.set(scene.VPS.Value, 64);
 			sceneBytes.set([scene.CameraPosition.x, scene.CameraPosition.y, scene.CameraPosition.z, scene.CameraAngle, scene.CameraFront.x, scene.CameraFront.y, scene.CameraFront.z, scene.Time, scene.LightDirection.x, scene.LightDirection.y, scene.LightDirection.z, scene.LightSpotPower, scene.LightPosition.x, scene.LightPosition.y, scene.LightPosition.z, scene.PaddingB], 80);
 			device.bindBuffer(device.UNIFORM_BUFFER, this.ConstantBuffer[1]); device.bufferSubData(device.UNIFORM_BUFFER, 0, sceneBytes);
