@@ -29,6 +29,16 @@
     // Preserved WebGL chrome/portal state; native ship construction and motion own the transforms.
     llc.createSpaceshipPresentation=function(renderer,world){
         const NodeKinds=new Map();NodeKinds.set(world.Engine.GetRenderNode(world.ShipCore),11);
+        // Requested mechanical pose constraints; the native C++ prototype has no servo controller yet.
+        const jointTravel=llc.f2_t(llc.math_pi),axisZ=new llc.n3(0,0,1,llc.f2_t),axisY=new llc.n3(0,1,0,llc.f2_t);
+        const cranes=world.Engine.GetChildren(world.ShipCore).filter(id=>world.Engine.Entities.Names[id]==="Ship Crane");
+        world.CraneControllers=cranes.map(function(crane){
+            const wheel=world.Engine.GetChildren(crane).find(id=>world.Engine.Entities.Names[id].startsWith("Ship Crane Wheel")),bar=world.Engine.GetChildren(wheel).find(id=>world.Engine.Entities.Names[id].startsWith("Ship Crane Bar")),grip=world.Engine.GetChildren(bar).find(id=>world.Engine.Entities.Names[id].startsWith("Ship Crane Grip"));
+            const wheelRate=world.Engine.GetBodyForces(wheel).Rotation.z,gripRate=world.Engine.GetBodyForces(grip).Rotation,rest=world.Engine.GetBodyCenter(wheel).Orientation;
+            const servo={crane,wheel,bar,grip,base:new llc.gaugeminmax(new llc.minmax(0,jointTravel,llc.f2_t),0,llc.f2_t),elbow:new llc.gaugeminmax(new llc.minmax(-jointTravel,0,llc.f2_t),0,llc.f2_t),baseRate:wheelRate,elbowRate:gripRate.z,rollRate:gripRate.y,roll:0,rest:new llc.quat(rest.x,rest.y,rest.z,rest.w,llc.f2_t)};
+            world.Engine.SetRotation(wheel,new llc.n3(0,0,0,llc.f2_t));world.Engine.SetRotation(grip,new llc.n3(0,0,0,llc.f2_t));return servo;
+        });
+        let previousPoseSeconds=0;
         world.SolarSystem.EntityMap.GravityCenters.forEach(function(entity,index){if(world.SolarSystem.PlanetarySystem.Body.Values[index].Detail.Planet.RingSystem)NodeKinds.set(world.Engine.GetRenderNode(entity),31);});
         world.Engine.Entities.Names.forEach(function(name,index){if(name==="Energy Disc"&&world.Engine.Entities.Entities[index].Parent===world.ShipRing)NodeKinds.set(world.Engine.GetRenderNode(index),12);});
         let seed=(Math.random()*4294967296)>>>0;
@@ -36,6 +46,16 @@
         const bolts=Array.from({length:3},()=>({bearing:skyRandom()*2*Math.PI,drift:(skyRandom()-.5)*.9,rate:3.1+4.6*skyRandom(),offset:80*skyRandom(),salt:49*skyRandom()}));
         renderer.WebPresentation={NodeKinds,Light:new Float32Array(4),Axis:new Float32Array(3),BoltState:new Float32Array(12),Phase:0};
         return function(seconds){
+            const duration=seconds-previousPoseSeconds;previousPoseSeconds=seconds;
+            world.CraneControllers.forEach(function(servo){
+                servo.base.SetClamp(servo.base.Value+servo.baseRate*duration);
+                // The bar's rest rotation reverses the grip's hinge axis: total bend = base - elbow.
+                servo.elbow.Limits.Min=llc.f2_t(servo.base.Value-jointTravel);servo.elbow.Limits.Max=servo.base.Value;
+                servo.elbow.SetClamp(servo.elbow.Value+servo.elbowRate*duration);servo.roll=(servo.roll+servo.rollRate*duration)%llc.math_2pi;
+                world.Engine.SetOrientation(servo.wheel,new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(axisZ,servo.base.Value).operatorMultiply(servo.rest));
+                world.Engine.SetOrientation(servo.grip,new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(axisZ,servo.elbow.Value).operatorMultiply(new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(axisY,servo.roll)));
+            });
+            world.Engine.Update(0);
             const web=renderer.WebPresentation,nodes=world.Engine.Scene.RenderNodes,center=nodes.Transforms[world.Engine.GetRenderNode(world.ShipCore)].Model.GetTranslation(),ring=nodes.Transforms[world.Engine.GetRenderNode(world.ShipRing)].Model,axis=ring.TransformDirection(new llc.n3(0,1,0,llc.f2_t)).Normalized();
             const coreUnit=world.Engine.Integrator.BoundingVolumes[world.Engine.GetRigidBody(world.ShipCore)].HalfSizes.x*2;
             web.Light.set([center.x,center.y,center.z,1/(coreUnit*5)]);web.Axis.set([axis.x,axis.y,axis.z]);web.Phase=seconds%(2*Math.PI);

@@ -1,4 +1,31 @@
-#if defined(GALAXY_HELL_SHOTS_VERTEX)
+#if defined(GALAXY_HELL_WEB_TRAIL_VERTEX)
+layout(location=0) in vec3 shotPosition;
+layout(location=1) in vec3 shotPrevious;
+uniform mat4 ShotProjection;
+uniform vec2 ShotViewport;
+out vec2 trailUV;
+void main() {
+    const vec2 corners[6]=vec2[6](vec2(-1,0),vec2(1,0),vec2(-1,1),vec2(1,0),vec2(1,1),vec2(-1,1));
+    vec2 corner=corners[gl_VertexID];vec4 a=ShotProjection*vec4(shotPosition,1),b=ShotProjection*vec4(shotPrevious,1);
+    if(a.z<0.0||a.z>a.w||b.z<0.0||b.z>b.w){gl_Position=vec4(2,2,2,1);trailUV=vec2(0);return;}
+    vec2 delta=(b.xy/b.w-a.xy/a.w)*ShotViewport,side=length(delta)>0.0?normalize(vec2(-delta.y,delta.x)):vec2(1,0);
+    vec4 point=mix(a,b,corner.y);point.xy+=side*corner.x*2.0/ShotViewport*point.w;
+    gl_Position=vec4(point.xy,2.0*point.z-point.w,point.w);trailUV=vec2((corner.x+1.0)*.5,corner.y);
+}
+#elif defined(GALAXY_HELL_WEB_TRAIL_PIXEL)
+precision mediump float;
+in vec2 trailUV;
+uniform vec4 ShotColor;
+layout(location=0) out vec4 trailColor;
+void main() {
+    vec2 uv=trailUV;vec4 color=ShotColor;
+    float across = abs(uv.x * 2.0 - 1.0);
+    float core = 1.0 - smoothstep(0.06, 0.24, across);
+    float halo = pow(max(0.0, 1.0 - across), 2.2);
+    float ends = smoothstep(0.0, 0.05, uv.y) * (1.0 - smoothstep(0.94, 1.0, uv.y));
+    trailColor=vec4(color.rgb, ends * max(core, halo * 0.45));
+}
+#elif defined(GALAXY_HELL_SHOTS_VERTEX)
 void main() { vec2 position=gl_VertexID==0 ? vec2(-1.0,-1.0) : gl_VertexID==1 ? vec2(3.0,-1.0) : vec2(-1.0,3.0); gl_Position=vec4(position,0.0,1.0); }
 #elif defined(GALAXY_HELL_SHOTS_PIXEL)
 uniform highp sampler2D ShotSourceColor;
@@ -62,6 +89,33 @@ uint projectileDepth28(float value) {
 	if(exponent<99u) return 0u;
 	uint shift=122u-exponent; return (mantissa>>shift)-uint((mantissa&((1u<<shift)-1u))==0u);
 }
+#if defined(LLC_WEB_PROJECTILE_PRESENTATION)
+precision mediump float;
+uniform vec3 WebShotCamera;
+vec4 drawCannonball(GalaxyHellPixel inputPixel) {
+vec4 color=Diffuse;vec2 uv=inputPixel.UV;vec3 viewNormal=inputPixel.Normal;vec3 hullToEye=WebShotCamera-inputPixel.WorldPosition;vec3 sunDirection=normalize(LightDirectionAndSpotPower.xyz);float cannonballPulse=EmissionaAndSpecularPower.w;
+        if(CannonballMode == 1) {
+          vec3 normal = normalize(viewNormal);
+          float facing = dot(normal, normalize(hullToEye));
+          if(facing <= 0.0) discard;
+          float incidence = max(0.0, dot(normal, sunDirection));
+          // Chord length through a hollow sphere with inner radius 0.92.
+          float outer = clamp(facing, 0.0, 1.0);
+          float inner = sqrt(max(0.0, outer * outer - (1.0 - 0.92 * 0.92)));
+          float shell = (outer - inner) * smoothstep(0.0, 0.12, outer);
+          float core = outer * outer * outer;
+          float glow = core * (0.82 + 0.12 * cannonballPulse) + shell * (0.35 + 0.20 * incidence);
+          return vec4(color.rgb, min(1.0, glow));
+        }
+
+        float across = abs(uv.x * 2.0 - 1.0);
+        float core = 1.0 - smoothstep(0.06, 0.24, across);
+        float halo = pow(max(0.0, 1.0 - across), 2.2);
+        float ends = smoothstep(0.0, 0.05, uv.y) * (1.0 - smoothstep(0.94, 1.0, uv.y));
+        return vec4(color.rgb, ends * max(core, halo * 0.45));
+      
+}
+#else
 vec4 drawCannonball(GalaxyHellPixel inputPixel) {
 	vec3 texel = floor(Diffuse.rgb * 255.0) * (1.0 / 255.0);
 	vec3 ambient = EngineLightCount != 0u ? texel / (10.0 * float(EngineLightCount)) : vec3(0.0), accumulated = vec3(0.0);
@@ -75,4 +129,5 @@ vec4 drawCannonball(GalaxyHellPixel inputPixel) {
 	uvec3 second = uvec3(texelFetch(CannonballProducts,ivec2(256+destination.r,alpha),0).r,texelFetch(CannonballProducts,ivec2(256+destination.g,alpha),0).r,texelFetch(CannonballProducts,ivec2(256+destination.b,alpha),0).r);
 	return vec4(vec3(min(first+second,uvec3(255u)))*(1.0/255.0),float(alpha)/255.0);
 }
+#endif
 #endif

@@ -148,13 +148,13 @@
 		return 0;
 	};
 
-	const initOrbit = function initOrbit(engine, iOrbiter, iEntity, radius, distanceScale) {
+	const initOrbit = function initOrbit(engine, iOrbiter, iEntity, radius, distanceScale, trueScale = false) {
 		if (engine.SetPhysicsActive(iEntity, Boolean(iOrbiter)) < 0) return -1;
 		if (engine.SetCollides(iEntity, false) < 0) return -1;
 		let scale = new llc.n3(radius, radius, radius, llc.f3_t);
 		if (iOrbiter) scale.operatorMultiplyAssign(distanceScale * 2);
 		else scale = new llc.n3(.01, .01, .01, llc.f3_t);
-		if (engine.SetMeshScale(iEntity, new llc.n3(scale.x * 1.001, scale.y, scale.z * 1.001, llc.f3_t).f2(), true) < 0) return -1;
+		if (engine.SetMeshScale(iEntity, (trueScale ? scale : new llc.n3(scale.x * 1.001, scale.y, scale.z * 1.001, llc.f3_t)).f2(), true) < 0) return -1;
 		if (engine.SetHidden(iEntity, false) < 0) return -1;
 		return 0;
 	};
@@ -171,10 +171,10 @@
 		return 0;
 	};
 
-	const initBody = function initBody(engine, iEntity, isStar, subtype, diameter, distanceScale, shaderOverride) {
+	const initBody = function initBody(engine, iEntity, isStar, subtype, diameter, distanceScale, shaderOverride, trueScale = false) {
 		if (engine.SetPhysicsActive(iEntity, !isStar) < 0) return -1;
 		if (engine.SetCollides(iEntity, false) < 0) return -1;
-		const scale = isStar ? new llc.n3(SUN_SCALE.x, SUN_SCALE.y, SUN_SCALE.z, llc.f3_t) : new llc.n3(diameter, diameter, diameter, llc.f3_t).operatorMultiply(distanceScale);
+		const scale = isStar && !trueScale ? new llc.n3(SUN_SCALE.x, SUN_SCALE.y, SUN_SCALE.z, llc.f3_t) : new llc.n3(diameter, diameter, diameter, llc.f3_t).operatorMultiply(distanceScale);
 		if (engine.SetMeshScale(iEntity, scale.f2(), true) < 0) return -1;
 		let pixelShader = llc.psTerrestrial, shaderName = "psTerrestrial";
 		if (isStar) { pixelShader = llc.psSun; shaderName = "psSun"; }
@@ -233,34 +233,39 @@
 	};
 
 	llc.planetarySystemReset = function planetarySystemReset(solarSystem, entityMap, engine, colors) {
+		const trueScale=Boolean(engine.WebTrueScale);
 		let furthest = llc.f2_t(0);
 		for (let iOrbiter = 0; iOrbiter < solarSystem.Body.size; ++iOrbiter)
 			furthest = llc.f2_t(llc.max(furthest, solarSystem.Body.Values[iOrbiter].Orbit.Radius));
 		const distanceScale = 1 / furthest * 10;
+		const bodyDistanceScale=trueScale ? distanceScale/1000000 : distanceScale*.0001;
+		if(trueScale)engine.KilometersToScene=distanceScale/1000000;
 		const rotationUnit = 23.9;
 		for (let iOrbiter = 0; iOrbiter < solarSystem.Body.size; ++iOrbiter) {
 			const body = solarSystem.Body.Values[iOrbiter];
 			const isStar = solarSystem.Type[iOrbiter] === llc.CELESTIAL_BODY.Star;
 			const isMoon = solarSystem.Type[iOrbiter] === llc.CELESTIAL_BODY.Moon;
-			const moonScale = 25;
+			const moonScale = trueScale ? 1 : 25;
+			const diameter=trueScale && isStar ? solarSystem.Body.Values[iOrbiter].Detail.Star.VolumetricMeanRadius*2 : body.Diameter;
 			let iEntity = entityMap.Orbits[iOrbiter];
 			if (llc.initOrbiterOrbit(body, engine.Integrator, engine.GetRigidBody(iEntity), 1) < 0) return -1;
 			let orbitRadius = body.Orbit.Radius;
 			if (isMoon) orbitRadius *= moonScale;
-			if (initOrbit(engine, iOrbiter, iEntity, orbitRadius, distanceScale) < 0) return -1;
+			if (initOrbit(engine, iOrbiter, iEntity, orbitRadius, distanceScale, trueScale) < 0) return -1;
+			if(trueScale && isStar)engine.SetHidden(iEntity,true);
 
 			iEntity = entityMap.GravityCenters[iOrbiter];
 			if (llc.initOrbiterCenter(body, engine.Integrator, engine.GetRigidBody(iEntity), distanceScale * (isMoon ? moonScale : 1)) < 0) return -1;
-			if (initGravityCenter(engine, iEntity, isStar, body.Diameter, distanceScale * .0001, body.Detail.Planet.RingSystem) < 0) return -1;
+			if (initGravityCenter(engine, iEntity, isStar && !trueScale, diameter, bodyDistanceScale, body.Detail.Planet.RingSystem) < 0) return -1;
 
 			iEntity = entityMap.Bodies[iOrbiter];
 			if (llc.initOrbiterBody(body, engine.Integrator, engine.GetRigidBody(iEntity), rotationUnit) < 0) return -1;
-			if (initBody(engine, iEntity, isStar, body.Detail.Planet.Subtype, body.Diameter, distanceScale * .0001 * (isMoon ? moonScale * .05 : 1), solarSystem.Shader[iOrbiter]) < 0) return -1;
+			if (initBody(engine, iEntity, isStar, body.Detail.Planet.Subtype, diameter, bodyDistanceScale * (isMoon && !trueScale ? moonScale * .05 : 1), solarSystem.Shader[iOrbiter], trueScale) < 0) return -1;
 
 			if (entityMap.Clouds[iOrbiter] !== llc.EID_INVALID) {
 				iEntity = entityMap.Clouds[iOrbiter];
 				if (llc.initOrbiterBody(body, engine.Integrator, engine.GetRigidBody(iEntity), rotationUnit) < 0) return -1;
-				if (initCloud(engine, iEntity, isStar, body.Diameter, distanceScale * .0001 * (isMoon ? moonScale * .05 : 1)) < 0) return -1;
+				if (initCloud(engine, iEntity, isStar && !trueScale, diameter, bodyDistanceScale * (isMoon && !trueScale ? moonScale * .05 : 1)) < 0) return -1;
 			}
 
 			const color = new llc.SColorFloat(colors[iOrbiter]);
@@ -682,5 +687,17 @@
             renderer.PlanetarySky={program,layout,buffer,texture:cloudTexture,count:sky.length/4,view:new Float32Array(16),projection:new Float32Array(16),skyView:gl.getUniformLocation(program,"skyView"),skyProjection:gl.getUniformLocation(program,"skyProjection"),skyTime:gl.getUniformLocation(program,"skyTime"),cloudMap:gl.getUniformLocation(program,"cloudMap")};
         }
         const sky=renderer.PlanetarySky;sky.view.set(renderer.ConstantBufferScene.View.Value);sky.projection.set(renderer.ConstantBufferScene.Perspective.Value);gl.useProgram(sky.program);gl.uniformMatrix4fv(sky.skyView,false,sky.view);gl.uniformMatrix4fv(sky.skyProjection,false,sky.projection);gl.uniform1f(sky.skyTime,seconds%1024);gl.activeTexture(gl.TEXTURE0);gl.bindSampler(0,null);gl.bindTexture(gl.TEXTURE_2D,sky.texture);gl.uniform1i(sky.cloudMap,0);gl.bindVertexArray(sky.layout);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.POINTS,0,sky.count);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);return 0;
+    };
+    llc.restorePlanetaryTextures=function(renderer,graphics,table){
+        if(!table)return 0;
+        const gl=renderer.DeviceResources,reader=new llc.SJSONReader();if(llc.jsonParse(reader,table.textContent)<0)return -1;
+        const sampler=gl.createSampler();gl.samplerParameteri(sampler,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.samplerParameteri(sampler,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.samplerParameteri(sampler,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.samplerParameteri(sampler,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);renderer.WebPresentation.Sampler=sampler;renderer.PlanetaryTextureCount=0;renderer.PlanetaryTextureExpected=0;renderer.PlanetaryTextureDimensions=[];
+        graphics.Surfaces.Names.forEach(function(name,index){
+            const file=name.slice(name.lastIndexOf("/")+1).toLowerCase(),value=llc.jsonObjectValueGet(reader,0,file);if(value<0)return;
+            ++renderer.PlanetaryTextureExpected;const image=new Image(),texture=renderer.ShaderResourceView[index];
+            image.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);renderer.PlanetaryTextureDimensions.push({file,width:image.width,height:image.height});++renderer.PlanetaryTextureCount;};
+            image.src=reader.View[value];
+        });
+        return 0;
     };
 })(globalThis.llc || (globalThis.llc = {}));
