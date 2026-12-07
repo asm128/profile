@@ -68,6 +68,56 @@
 	llc.SRenderNodeList = class SRenderNodeList { constructor() { this.Solid = []; this.Alpha = []; } };
 	llc.SEngineScene = class SEngineScene {
 		constructor() { this.Graphics = new llc.SEngineGraphics(); this.RenderNodes = new llc.SRenderNodeManager(); this.RenderCache = new llc.SEngineRenderCache(); }
+		CreateRenderNode(geometry, name, createSkin) {
+			const bufferIDs = llc.createBuffers(this.Graphics.Buffers, geometry);
+			const iMesh = this.Graphics.Meshes.Create();
+			const mesh = this.Graphics.Meshes.Elements[iMesh];
+			this.Graphics.Meshes.Names[iMesh] = name;
+			mesh.GeometryBuffers.push(bufferIDs.IndicesVertex, bufferIDs.Vertices, bufferIDs.Normals, bufferIDs.UV);
+			mesh.Desc.Mode = llc.MESH_MODE.List;
+			mesh.Desc.Type = llc.GEOMETRY_TYPE.Triangle;
+			mesh.Desc.NormalMode = llc.NORMAL_MODE.Point;
+
+			const iRenderNode = this.RenderNodes.Create();
+			const renderNode = this.RenderNodes.RenderNodes[iRenderNode];
+			renderNode.Mesh = iMesh;
+			if (createSkin) {
+				const iSkin = this.Graphics.Skins.Create();
+				const skin = this.Graphics.Skins.Elements[iSkin];
+				skin.Material.Color.Ambient = new llc.SColorFloat(new llc.SColorBGRA(llc.ASCII_PALETTE[3]).operatorMultiply(.1));
+				skin.Material.Color.Diffuse = new llc.SColorFloat(new llc.SColorBGRA(llc.ASCII_PALETTE[3]));
+				skin.Material.Color.Specular = new llc.SColorFloat(llc.WHITE);
+				skin.Material.SpecularPower = llc.f2_t(.5);
+
+				const iSurface = this.Graphics.Surfaces.Create();
+				skin.Textures.push(iSurface);
+				skin.Material.Color.Ambient.operatorMultiplyAssign(.1);
+
+				const surface = this.Graphics.Surfaces.Elements[iSurface];
+				surface.Desc.ColorType = llc.COLOR_TYPE.BGRA;
+				surface.Desc.MethodCompression = 0;
+				surface.Desc.MethodFilter = 0;
+				surface.Desc.MethodInterlace = 0;
+				surface.Desc.Dimensions = new llc.n2(32, 32, llc.u1_t);
+				surface.Data = new Uint8Array(surface.Desc.Dimensions.Area() * 4);
+				surface.Data.fill(0xff);
+				const color = new llc.SColorBGRA(new llc.SColorRGBA(llc.ASCII_PALETTE[llc.rand() % 16]));
+				for (let y = Math.floor(surface.Desc.Dimensions.y / 3); y < Math.floor(surface.Desc.Dimensions.y / 3) * 2; ++y)
+				for (let x = 0; x < surface.Desc.Dimensions.x; ++x) {
+					const offset = (y * surface.Desc.Dimensions.x + x) * 4;
+					surface.Data[offset + 0] = color.b; surface.Data[offset + 1] = color.g; surface.Data[offset + 2] = color.r; surface.Data[offset + 3] = color.a;
+				}
+
+				mesh.GeometrySlices.length = 1;
+				mesh.GeometrySlices[0] = new llc.SGeometrySlice();
+				mesh.GeometrySlices[0].Slice = new llc.range(0, geometry.PositionIndices.length, llc.u2_t);
+				renderNode.Skin = iSkin;
+				renderNode.Slice = 0;
+				renderNode.Shader = this.Graphics.Shaders.push_back(llc.psSolid);
+				this.Graphics.Shaders.Names[renderNode.Shader] = "psSolid";
+			}
+			return iRenderNode;
+		}
 		BuildRenderList(cameraPosition, cameraFront, renderList) {
 			renderList.Solid.length = 0; renderList.Alpha.length = 0;
 			for (let iNode = 0; iNode < this.RenderNodes.size; ++iNode) {

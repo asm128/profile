@@ -20,7 +20,9 @@
 	};
 
 	llc.interpolate_linear = function interpolate_linear(a, b, factor, cast) {
-		const value = a * (1.0 - factor) + b * factor;
+		const scaledA = a && typeof a.operatorMultiply === "function" ? (a.operatorMultiplyF3 ? a.operatorMultiplyF3(1.0 - factor) : a.operatorMultiply(1.0 - factor)) : a * (1.0 - factor);
+		const scaledB = b && typeof b.operatorMultiply === "function" ? (b.operatorMultiplyF3 ? b.operatorMultiplyF3(factor) : b.operatorMultiply(factor)) : b * factor;
+		const value = scaledA && typeof scaledA.operatorAdd === "function" ? scaledA.operatorAdd(scaledB) : scaledA + scaledB;
 		return cast ? cast(value) : value;
 	};
 

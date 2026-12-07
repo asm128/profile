@@ -23,6 +23,7 @@
 	<script src="llc_camera.js"></script>
 	<script src="llc_color.js"></script>
 	<script src="llc_ascii_color.js"></script>
+	<script src="rand.js"></script>
 	<script src="llc_color_type.js"></script>
 	<script src="llc_geometry_buffers.js"></script>
 	<script src="llc_voxel.js"></script>
@@ -34,6 +35,7 @@
 	<script src="llc_engine_rendermesh.js"></script>
 	<script src="llc_engine_rendersurface.js"></script>
 	<script src="llc_engine_scene.js"></script>
+	<script src="llc_engine_shader.js"></script>
 	<script src="llc_rigid_body.js"></script>
 	<script src="llc_engine.js"></script>
 	<script src="llc_orbit.js"></script>
@@ -107,6 +109,32 @@
 			const packedBufferManager = new llc.SRenderBufferManager();
 			const packedBufferIDs = llc.createBuffers(packedBufferManager, packedGeometry);
 			check("engine-scene-buffer-manager-order", packedBufferIDs.IndicesVertex === 0 && packedBufferIDs.Vertices === 1 && packedBufferIDs.Normals === 2 && packedBufferIDs.UV === 3 && packedBufferManager.size === 4, packedBufferIDs);
+			llc.srand(1);
+			check("ucrt-rand-sequence", [llc.rand(), llc.rand(), llc.rand(), llc.rand(), llc.rand()].join(",") === "41,18467,6334,26500,19169", "UCRT rand.cpp");
+			llc.srand(1);
+			const renderNodeGeometry = new llc.SGeometryBuffers();
+			llc.geometryBuildBox(renderNodeGeometry, new llc.SParamsBox());
+			const renderNodeScene = new llc.SEngineScene();
+			const createdRenderNodeID = renderNodeScene.CreateRenderNode(renderNodeGeometry, "Box", true);
+			const createdRenderNode = renderNodeScene.RenderNodes.RenderNodes[createdRenderNodeID];
+			const createdMesh = renderNodeScene.Graphics.Meshes.Elements[createdRenderNode.Mesh];
+			const createdSkin = renderNodeScene.Graphics.Skins.Elements[createdRenderNode.Skin];
+			const createdSurface = renderNodeScene.Graphics.Surfaces.Elements[createdSkin.Textures[0]];
+			check("engine-scene-create-render-node-id", createdRenderNodeID === 0 && renderNodeScene.RenderNodes.size === 1, createdRenderNodeID);
+			check("engine-scene-create-render-node-buffers", renderNodeScene.Graphics.Buffers.size === 4 && createdMesh.GeometryBuffers.join(",") === "0,1,2,3", createdMesh.GeometryBuffers);
+			check("engine-scene-create-render-node-mesh", renderNodeScene.Graphics.Meshes.Names[0] === "Box" && createdMesh.Desc.Mode === llc.MESH_MODE.List && createdMesh.Desc.Type === llc.GEOMETRY_TYPE.Triangle && createdMesh.Desc.NormalMode === llc.NORMAL_MODE.Point, createdMesh.Desc);
+			check("engine-scene-create-render-node-slice", createdRenderNode.Slice === 0 && createdMesh.GeometrySlices.length === 1 && createdMesh.GeometrySlices[0].Slice.Offset === 0 && createdMesh.GeometrySlices[0].Slice.Count === renderNodeGeometry.PositionIndices.length, createdMesh.GeometrySlices);
+			check("engine-scene-create-render-node-skin", createdRenderNode.Skin === 0 && createdSkin.Textures.length === 1 && createdSkin.Material.SpecularPower === .5, createdSkin);
+			check("engine-scene-create-render-node-material", createdSkin.Material.Color.Diffuse.operatorEquals(new llc.SColorFloat(new llc.SColorBGRA(llc.ASCII_PALETTE[3]))) && createdSkin.Material.Color.Specular.operatorEquals(llc.WHITE), createdSkin.Material.Color);
+			check("engine-scene-create-render-node-surface", createdSurface.Desc.ColorType === llc.COLOR_TYPE.BGRA && createdSurface.Desc.Dimensions.operatorEquals(new llc.n2(32, 32, llc.u1_t)) && createdSurface.Data.length === 4096, createdSurface.Desc);
+			check("engine-scene-create-render-node-white-row", createdSurface.Data[0] === 255 && createdSurface.Data[1] === 255 && createdSurface.Data[2] === 255 && createdSurface.Data[3] === 255, createdSurface.Data.slice(0, 4));
+			const stripeOffset = (10 * 32) * 4;
+			check("engine-scene-create-render-node-ucrt-stripe", createdSurface.Data[stripeOffset + 0] === 255 && createdSurface.Data[stripeOffset + 1] === 0 && createdSurface.Data[stripeOffset + 2] === 0 && createdSurface.Data[stripeOffset + 3] === 255, createdSurface.Data.slice(stripeOffset, stripeOffset + 4));
+			check("engine-scene-create-render-node-shader", createdRenderNode.Shader === 0 && renderNodeScene.Graphics.Shaders.Names[0] === "psSolid" && renderNodeScene.Graphics.Shaders.Elements[0] === llc.psSolid, renderNodeScene.Graphics.Shaders.Names);
+			const shaderConstants = new llc.SEngineSceneConstants(); shaderConstants.LightDirection = new llc.n3(1, 0, 0, llc.f2_t);
+			const shaderInput = new llc.SPSIn(new llc.SRenderNodeConstants()); shaderInput.WeightedNormal = new llc.n3(1, 0, 0, llc.f2_t); shaderInput.WeightedUV = new llc.n2(.5, .5, llc.f2_t); shaderInput.Material = createdSkin.Material; shaderInput.Surfaces = [createdSurface];
+			const shaderPixel = new llc.SColorBGRA();
+			check("engine-shader-ps-solid", llc.psSolid(shaderConstants, shaderInput, shaderPixel) === 0 && shaderPixel.operatorEquals(new llc.SColorBGRA(127, 0, 0, 255)), shaderPixel);
 			const scene = new llc.SEngineScene();
 			const meshID = scene.Graphics.Meshes.Create("mesh");
 			const solidSkinID = scene.Graphics.Skins.Create("solid");
