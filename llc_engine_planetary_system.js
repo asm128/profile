@@ -597,4 +597,90 @@
         }
         renderer.PlanetaryOrbitCount=count;gl.depthMask(true);gl.depthFunc(gl.LESS);gl.disable(gl.BLEND);return 0;
     };
+    llc.drawPlanetarySky=function(renderer,seconds){
+        const gl=renderer.DeviceResources;
+        if(!renderer.PlanetarySky){
+            const bytes=[];if(llc.fileToMemory(new URL("llc_engine_planetary_system.glsl",planetaryShaderURI).href,bytes)<0)return -1;const source=bytes.map(value=>String.fromCharCode(value)).join("");
+            function shader(type,text){const handle=gl.createShader(type);gl.shaderSource(handle,text);gl.compileShader(handle);if(!gl.getShaderParameter(handle,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(handle));return handle;}
+            const vertex=shader(gl.VERTEX_SHADER,"#version 300 es\n#define LLC_PLANETARY_SKY_VERTEX\n"+source),fragment=shader(gl.FRAGMENT_SHADER,"#version 300 es\n#define LLC_PLANETARY_SKY_FRAGMENT\n"+source),program=gl.createProgram();gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));gl.deleteShader(vertex);gl.deleteShader(fragment);
+            const turn=2*Math.PI;
+    let seed = (Math.random() * 4294967296) >>> 0;
+    function skyRandom() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+
+    const size = 24, atlasWidth = size * 3, atlasHeight = size * 2;
+    const cloudPixels = new Uint8Array(atlasWidth * atlasHeight);
+    let originalSkySeed;
+    for(let tile = 0; tile < 6; ++tile) {
+      if(tile === 4) originalSkySeed = seed;
+      const angle = skyRandom() * turn;
+      const centerCount = 3 + Math.floor(skyRandom() * 4);
+      const centers = Array.from({length: centerCount}, (_, i) => {
+        const along = (i / (centerCount - 1) - .5) * (1.05 + .25 * skyRandom());
+        const across = (skyRandom() - .5) * .46;
+        return [along * Math.cos(angle) - across * Math.sin(angle),
+          along * Math.sin(angle) + across * Math.cos(angle), .22 + .42 * skyRandom(),
+          .42 + .58 * skyRandom()];
+      });
+      for(let y = 0; y < size; ++y) {
+        for(let x = 0; x < size; ++x) {
+          const u = x * 2 / (size - 1) - 1, v = y * 2 / (size - 1) - 1;
+          let density = 0;
+          for(const [cx, cy, radius, weight] of centers) {
+            const fade = Math.max(0, 1 - Math.hypot(u - cx, v - cy) / radius);
+            density += weight * fade * fade * (3 - 2 * fade);
+          }
+          const edge = Math.min(1, 5 * (1 - Math.max(Math.abs(u), Math.abs(v))));
+          const atlasX = (tile % 3) * size + x, atlasY = Math.floor(tile / 3) * size + y;
+          cloudPixels[atlasY * atlasWidth + atlasX] = 255 * edge * Math.min(1, density * (.68 + .32 * skyRandom()));
+        }
+      }
+    }
+    seed = originalSkySeed;
+    const cloudTexture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, cloudTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, atlasWidth, atlasHeight, 0, gl.RED, gl.UNSIGNED_BYTE, cloudPixels);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    const sky = [];
+    const cloudDirections = [[1, .23, .64], [1, -.16, -.31], [-1, .2, .57], [-1, -.22, -.52]];
+    for(let i = 0; i < cloudDirections.length; ++i) {
+      const [x, baseY, baseZ] = cloudDirections[i];
+      const y = baseY + (skyRandom() - .5) * .34;
+      const z = baseZ + (skyRandom() - .5) * .5;
+      const length = Math.hypot(x, y, z);
+      sky.push(x / length, y / length, z / length, -(i + 1 + skyRandom() * .999));
+    }
+    for(let i = 0; i < 360; ++i) {
+      const height = skyRandom() * 2 - 1;
+      const azimuth = skyRandom() * turn;
+      const radius = Math.sqrt(1 - height * height);
+      const tint = i % 5 === 0 ? 1 + i % 3 : 0;
+      sky.push(radius * Math.cos(azimuth), height, radius * Math.sin(azimuth), tint + skyRandom() * .999);
+    }
+    const extraClouds = [[.1, .46, 1], [.19, -.42, -.92]];
+    for(let i = 0; i < extraClouds.length; ++i) {
+      const [baseX, baseY, z] = extraClouds[i];
+      const x = baseX + (skyRandom() - .5) * .36, y = baseY + (skyRandom() - .5) * .24;
+      const length = Math.hypot(x, y, z);
+      sky.push(x / length, y / length, z / length, -(5 + i + skyRandom() * .999));
+    }
+    for(let i = 0; i < 220; ++i) {
+      const height = skyRandom() * 2 - 1;
+      const azimuth = skyRandom() * turn;
+      const radius = Math.sqrt(1 - height * height);
+      const tint = i % 4 === 0 ? 1 + i % 3 : 0;
+      sky.push(radius * Math.cos(azimuth), height, radius * Math.sin(azimuth), 4 + tint + skyRandom() * .999);
+    }
+
+            const layout=gl.createVertexArray(),buffer=gl.createBuffer();gl.bindVertexArray(layout);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(sky),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);
+            renderer.PlanetarySky={program,layout,buffer,texture:cloudTexture,count:sky.length/4,view:new Float32Array(16),projection:new Float32Array(16),skyView:gl.getUniformLocation(program,"skyView"),skyProjection:gl.getUniformLocation(program,"skyProjection"),skyTime:gl.getUniformLocation(program,"skyTime"),cloudMap:gl.getUniformLocation(program,"cloudMap")};
+        }
+        const sky=renderer.PlanetarySky;sky.view.set(renderer.ConstantBufferScene.View.Value);sky.projection.set(renderer.ConstantBufferScene.Perspective.Value);gl.useProgram(sky.program);gl.uniformMatrix4fv(sky.skyView,false,sky.view);gl.uniformMatrix4fv(sky.skyProjection,false,sky.projection);gl.uniform1f(sky.skyTime,seconds%1024);gl.activeTexture(gl.TEXTURE0);gl.bindSampler(0,null);gl.bindTexture(gl.TEXTURE_2D,sky.texture);gl.uniform1i(sky.cloudMap,0);gl.bindVertexArray(sky.layout);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.POINTS,0,sky.count);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);return 0;
+    };
 })(globalThis.llc || (globalThis.llc = {}));

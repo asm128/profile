@@ -1,3 +1,48 @@
+#if defined(LLC_PLANETARY_SKY_VERTEX)
+precision highp float;
+
+      layout(location=0) in vec4 star;
+      uniform mat4 skyView, skyProjection;
+      uniform float skyTime;
+      out mediump vec4 skyColor;
+      out mediump float cloudTile;
+
+      void main() {
+        gl_Position = skyProjection * vec4(mat3(skyView) * star.xyz, 1.0);
+        gl_Position.z = gl_Position.w;
+        bool cloud = star.w < 0.0;
+        float style = abs(star.w);
+        cloudTile = cloud ? floor(style) - 1.0 : -1.0;
+        float tint = cloud ? mod(cloudTile, 3.0) + 1.0 : mod(floor(style), 4.0);
+        float seed = fract(style);
+        vec3 hue = tint < 1.0 ? vec3(0.86, 0.92, 1.0)
+          : tint < 2.0 ? vec3(1.0, 0.61, 0.36)
+          : tint < 3.0 ? vec3(0.49, 0.71, 1.0)
+          : vec3(0.76, 0.79, 0.83);
+        float shine = seed < 0.72 ? 0.66 : 0.64 + 0.33 * sin(skyTime * (1.1 + seed) + seed * 67.0);
+        skyColor = vec4(hue, cloud ? mix(0.25, 0.40, seed) : shine);
+        gl_PointSize = cloud ? mix(145.0, 245.0, seed) : ((seed < 0.85 ? 1.0 : 2.0) + float(style >= 4.0));
+      }
+    
+#elif defined(LLC_PLANETARY_SKY_FRAGMENT)
+
+      precision mediump float;
+      uniform sampler2D cloudMap;
+      in mediump vec4 skyColor;
+      in mediump float cloudTile;
+
+      out vec4 fragmentColor;
+      void main() {
+        float opacity = skyColor.a;
+        if(cloudTile >= 0.0) {
+          vec2 tile = vec2(mod(cloudTile, 3.0), floor(cloudTile / 3.0));
+          vec2 uv = (tile + mix(vec2(0.5 / 24.0), vec2(23.5 / 24.0), gl_PointCoord)) / vec2(3.0, 2.0);
+          opacity *= texture(cloudMap, uv).r;
+        }
+        fragmentColor = vec4(skyColor.rgb, opacity);
+      }
+    
+#else
 #if defined(LLC_PLANETARY_HALO_VERTEX)
 
       layout(location=0) in vec2 corner;
@@ -43,4 +88,6 @@ out vec4 fragmentColor;
         fragmentColor = vec4(tint, alpha);
       }
     
+#endif
+
 #endif

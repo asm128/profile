@@ -55,6 +55,7 @@
 		constants.View.LookAt(cameraPosition, cameraTarget, new llc.n3(0, 1, 0, llc.f2_t));
 		constants.Perspective.FieldOfView(.25 * llc.math_pi, targetMetrics.x / targetMetrics.y, nearFar.Min, nearFar.Max);
 		constants.Screen.ViewportLH(targetMetrics); constants.VP = constants.View.operatorMultiply(constants.Perspective); constants.VPS = constants.VP.operatorMultiply(constants.Screen);
+		if(d3dScene.WebPresentation&&d3dScene.WebPresentation.Background)d3dScene.WebPresentation.Background();
 		const renderList = new llc.SRenderNodeList();
 		if (engineScene.BuildRenderList(cameraPosition, cameraFront, renderList) < 0) return -1;
 		const solid = renderList.Solid, alpha = renderList.Alpha;

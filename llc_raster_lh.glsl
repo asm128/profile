@@ -52,10 +52,13 @@ uniform highp usampler2D LineDepth;
 uniform highp usampler2D LineCurve;
 uniform int LineCurveMinimum;
 uniform int LineCurveWidth;
+uniform highp usampler2D LineCount;
+uniform bool LineCountReady;
 layout(location=0) out uvec4 LinePixel;
 void main() {
 	int index=int(gl_FragCoord.y)*LineCacheWidth+int(gl_FragCoord.x),wanted=index-1;
 	LinePixel=uvec4(0u); if(index>LineCapacity) return;
+	if(LineCountReady){uvec4 count=texelFetch(LineCount,ivec2(0),0);if(index==0){LinePixel=count;return;}if(uint(wanted)>=count.r)return;}
 	ivec2 a=ivec2(LineA.xy),b=ivec2(LineB.xy);
 	int xDiff=abs(b.x-a.x),yDiff=-abs(b.y-a.y),sx=a.x<b.x ? 1 : -1,sy=a.y<b.y ? 1 : -1,error=xDiff+yDiff,count=0;
 	bool yAxis=abs(yDiff)>xDiff;
