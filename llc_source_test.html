@@ -9,6 +9,8 @@
 	<script src="llc_eval.js"></script>
 	<script src="llc_typeint.js"></script>
 	<script src="llc_view_bit.js"></script>
+	<script src="llc_lifecycle.js"></script>
+	<script src="llc_deflate.js"></script>
 	<script src="llc_base64.js"></script>
 	<script src="llc_datatype.js"></script>
 	<script src="llc_math.js"></script>
@@ -73,6 +75,24 @@
 			const bitIterator = bitView.begin();
 			bitIterator.operatorIncrement().operatorIncrement().operatorIncrement();
 			check("view-bit-iterator", bitIterator.Index() === 3 && bitIterator.operatorBool(), bitIterator.Index());
+			check("lifecycle-source-values", llc.LIFECYCLE_STATE.FAILED === 5 && llc.LIFECYCLE_COMMAND.UPDATE === 6, [llc.LIFECYCLE_STATE, llc.LIFECYCLE_COMMAND]);
+			const deflateMatch = new llc.SDeflateMatch();
+			check("deflate-match-source-ranges", deflateMatch.Match.Offset === 0n && deflateMatch.Match.Count === 0n && deflateMatch.PreviousMatch.Offset === 0n && deflateMatch.PreviousMatch.Count === 0n, deflateMatch);
+			const inflateStored = [], inflateFixed = [], inflateAppend = [0x7f];
+			const deflateStored = new Uint8Array([0x78, 0x01, 0x01, 0x05, 0x00, 0xfa, 0xff, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x06, 0x2c, 0x02, 0x15]);
+			const deflateFixed = new Uint8Array([0x78, 0x9c, 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00, 0x06, 0x2c, 0x02, 0x15]);
+			const inflateStream = new llc.SZipStream();
+			check("deflate-inflate-init", llc.inflateInit(inflateStream, deflateFixed) === 0 && inflateStream.Status === llc.LIFECYCLE_STATE.READY && inflateStream.Window.length === 32768, [inflateStream.Status, inflateStream.Window.length]);
+			check("deflate-inflate-stored", llc.arrayInflate(deflateStored, inflateStored) === 0 && asciiText(inflateStored) === "hello", inflateStored);
+			check("deflate-inflate-fixed", llc.arrayInflate(deflateFixed, inflateFixed) === 0 && asciiText(inflateFixed) === "hello", inflateFixed);
+			const deflateDynamic = [], deflateDynamicBytes = [];
+			llc.base64Decode("eJztykcBgDAQRUErXwFqYoCS0NkQCE09iOD4zjOu81pzX4+qkp2Lgl0a8hw32eGT9o+n8rnVWFvIkclkMplMJpPJZDKZTCaT/8gvHchPlw==", deflateDynamicBytes);
+			check("deflate-inflate-dynamic", llc.arrayInflate(new Uint8Array(deflateDynamicBytes), deflateDynamic) === 0 && asciiText(deflateDynamic) === "The quick brown fox jumps over the lazy dog. ".repeat(100), deflateDynamic.length);
+			check("deflate-inflate-append", llc.arrayInflate(deflateFixed, inflateAppend) === 0 && inflateAppend[0] === 0x7f && asciiText(inflateAppend.slice(1)) === "hello", inflateAppend);
+			const deflateBadAdler = deflateFixed.slice(); deflateBadAdler[deflateBadAdler.length - 1] ^= 1;
+			const deflateBadHeader = deflateFixed.slice(); deflateBadHeader[0] = 0;
+			check("deflate-reject-adler", llc.arrayInflate(deflateBadAdler, []) < 0, deflateBadAdler);
+			check("deflate-reject-header", llc.arrayInflate(deflateBadHeader, []) < 0, deflateBadHeader);
 			check("base64-symbol-map-default", llc.B64_SYMBOL_MAP.Error === 0 && llc.B64_SYMBOL_MAP.Decode["/".charCodeAt(0)] === 63 && llc.B64_SYMBOL_MAP.Decode["=".charCodeAt(0)] === 0, llc.B64_SYMBOL_MAP);
 			check("base64-symbol-map-size-error", llc.base64SymbolMap("ABC", "=").Error === -1, llc.base64SymbolMap("ABC", "="));
 			check("base64-symbol-map-pad-error", llc.base64SymbolMap("=BCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", "=").Error === -2, "pad");
