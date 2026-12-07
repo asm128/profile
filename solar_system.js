@@ -1849,65 +1849,62 @@ const solarSystem = (() => {
     const debrisProgram = gl.createProgram();
     gl.attachShader(debrisProgram, shader(gl.VERTEX_SHADER, `
       attribute vec4 particle;
+      attribute float particleIndex;
       uniform mat4 localView, projection;
-      uniform float radius, pixels, voidSize, brightness;
-      varying mediump float heat, alpha;
+      uniform float prebrightness;
+      varying mediump vec3 finalColor;
       void main() {
-        gl_Position = projection * localView * vec4(particle.xyz * radius, 1.0);
-        heat = particle.w;
-        float size = pixels / max(1e-8, gl_Position.w);
-        float diameter = heat < 0.0 ? size * 4.0 * voidSize : size * (0.08 + 0.12 * heat);
-        gl_PointSize = clamp(diameter, 1.0, heat < 0.0 ? 96.0 : 6.0);
-        alpha = heat < 0.0 ? min(1.0, diameter) : brightness * min(1.0, size * 0.8);
+        gl_Position = projection * localView * vec4(particle.xyz, 1.0);
+        vec3 color = particleIndex < 0.5 ? vec3(1.0, 0.686, 0.502)
+          : particleIndex < 1.5 ? vec3(1.0, 0.502, 0.251)
+          : particleIndex < 2.5 ? vec3(1.0, 0.502, 0.125) : vec3(1.0, 0.0, 0.0);
+        finalColor = color * particle.w;
+        finalColor.g = max(0.0, finalColor.g - (1.0 - min(1.0, particle.w * prebrightness * particleIndex * 2.0)));
+        finalColor.b = max(0.0, finalColor.b - (1.0 - min(1.0, particle.w * prebrightness * particleIndex)));
+        gl_PointSize = 4.0;
       }`));
     gl.attachShader(debrisProgram, shader(gl.FRAGMENT_SHADER, `
       precision mediump float;
-      varying float heat, alpha;
+      varying vec3 finalColor;
       void main() {
-        float r = length(2.0 * gl_PointCoord - 1.0);
-        if(r >= 1.0) discard;
-        if(heat < 0.0) {
-          float rim = smoothstep(0.60, 0.77, r) * (1.0 - smoothstep(0.77, 1.0, r));
-          gl_FragColor = vec4(mix(vec3(0.006, 0.003, 0.012), vec3(0.55, 0.31, 0.68), rim),
-            alpha * (1.0 - smoothstep(0.80, 1.0, r)));
-        } else {
-          gl_FragColor = vec4(mix(vec3(1.0, 0.34, 0.09), vec3(1.0, 0.86, 0.54), heat),
-            alpha * (1.0 - smoothstep(0.3, 1.0, r)));
-        }
+        vec2 position = 4.0 * (gl_PointCoord - 0.5);
+        float distanceSquared = dot(position, position);
+        if(distanceSquared > 2.25) discard;
+        gl_FragColor = vec4(finalColor * (1.0 - distanceSquared / 2.25), 1.0);
       }`));
-    const debrisAttribute = locations[0];
+    const debrisAttribute = locations[0], debrisIndexAttribute = locations[1];
     gl.bindAttribLocation(debrisProgram, debrisAttribute, "particle");
+    gl.bindAttribLocation(debrisProgram, debrisIndexAttribute, "particleIndex");
     gl.linkProgram(debrisProgram);
     if(!gl.getProgramParameter(debrisProgram, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(debrisProgram));
-    const debrisUniforms = Object.fromEntries(["localView", "projection", "radius", "pixels", "voidSize", "brightness"]
+    const debrisUniforms = Object.fromEntries(["localView", "projection", "prebrightness"]
       .map(name => [name, gl.getUniformLocation(debrisProgram, name)]));
-    const debrisBuffer = gl.createBuffer(), debrisView = new Float64Array(16), debrisCenter = new Float64Array(3);
-    function drawDebris(bursts, visibleFleets, near) {
-      if(!bursts.length) return;
+    const debrisBuffer = gl.createBuffer(), debrisView = new Float64Array(16);
+    function drawDebris(chases, visibleFleets) {
       gl.useProgram(debrisProgram);
       gl.uniformMatrix4fv(debrisUniforms.projection, false, lightProjection);
       gl.bindBuffer(gl.ARRAY_BUFFER, debrisBuffer);
-      gl.vertexAttribPointer(debrisAttribute, 4, gl.FLOAT, false, 0, 0);
-      for(const burst of bursts) {
-        gl.bufferData(gl.ARRAY_BUFFER, burst.Points, gl.STREAM_DRAW);
-        gl.uniform1f(debrisUniforms.radius, burst.Radius);
-        gl.uniform1f(debrisUniforms.voidSize, burst.Void);
-        gl.uniform1f(debrisUniforms.brightness, .8 * Math.sqrt(burst.Scale));
+      gl.vertexAttribPointer(debrisAttribute, 4, gl.FLOAT, false, 20, 0);
+      gl.vertexAttribPointer(debrisIndexAttribute, 1, gl.FLOAT, false, 20, 16);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      chases.forEach((chase, chaseIndex) => {
+        const particles = chase.Debris.Particles;
+        if(!particles.length) return;
+        const data = new Float32Array(particles.length * 5);
+        particles.forEach((particle, index) => {
+          data.set(particle.Position, index * 5);
+          data[index * 5 + 3] = particle.Brightness;
+          data[index * 5 + 4] = index % 4;
+        });
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
+        gl.uniform1f(debrisUniforms.prebrightness, 2.5 / particles.length);
         for(const location of visibleFleets) {
-          if(!location.IncludesNode(burst.Node)) continue;
+          if(location.Chase !== chaseIndex) continue;
           m4.multiply(debrisView, view, location.Model);
-          n3.transformMat4(debrisCenter, burst.Center, debrisView);
-          const extent = (burst.Radius + 2 * galaxyShip.hullScale) * location.Scale;
-          if(Math.hypot(...debrisCenter) > location.LightDrawRange + extent
-            || -debrisCenter[2] + extent < near || -debrisCenter[2] - extent > lightFarPlane) continue;
-          uniformMatrix.set(debrisView);
-          uniformMatrix.set(debrisCenter, 12);
-          gl.uniformMatrix4fv(debrisUniforms.localView, false, uniformMatrix);
-          gl.uniform1f(debrisUniforms.pixels, galaxyShip.hullScale * location.Scale * projection[5] * gl.drawingBufferHeight);
-          const first = burst.Void > 0 ? 0 : 1;
-          gl.drawArrays(gl.POINTS, first, burst.Points.length / 4 - first);
+          gl.uniformMatrix4fv(debrisUniforms.localView, false, debrisView);
+          gl.drawArrays(gl.POINTS, 0, particles.length);
         }
-      }
+      });
       gl.useProgram(program);
     }
 
@@ -2289,7 +2286,7 @@ const solarSystem = (() => {
       }
       passProjection = lightProjection;
       gl.depthRange(0, 1);
-      drawDebris(bursts, visibleFleets, near);
+      drawDebris(world.Fleet.Chases, visibleFleets);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       gl.depthMask(false);
       drawHalos();

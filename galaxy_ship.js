@@ -470,7 +470,9 @@ const galaxyShip = (() => {
     function makeChase(group, phase, starts) {
       const combatants = group.map(initializeShip);
       return {Ships: group, Combatants: combatants, Players: combatants.slice(0, 1), Enemies: combatants.slice(1),
-        DeathClock: deathClock, Explosions: [], ScoreParticles: new galaxyExplosion.SScoreParticles(shipScale),
+        DeathClock: deathClock, Explosions: [], Debris: new galaxyExplosion.SDebris(hullScale, gameplayRandom),
+        ScoreParticles: new galaxyExplosion.SScoreParticles(shipScale),
+        BackgroundSpeed: {Current: -50, Target: 20, Step: 20, AccelerationControl: 0},
         Finished: false, StartSeconds: 0, Phase: phase, Starts: starts,
         InitialStarts: starts?.map(position => position.slice())};
     }
@@ -539,10 +541,11 @@ const galaxyShip = (() => {
   }
 
   let gameplayRandomSeed = Math.floor(Date.now() * .001) >>> 0;
-  function gameplayRandom() {
+  function gameplayRand() {
     gameplayRandomSeed = (Math.imul(gameplayRandomSeed, 214013) + 2531011) >>> 0;
-    return ((gameplayRandomSeed >>> 16) & 32767) / 32767;
+    return (gameplayRandomSeed >>> 16) & 32767;
   }
+  function gameplayRandom() { return gameplayRand() / 32767; }
 
   const seekerRange = 100 * shipScale;
   const seekerRangeSquared = seekerRange ** 2;
@@ -603,27 +606,26 @@ const galaxyShip = (() => {
     }
     if(!hit) return false;
     const bounce = n3.normalize(n3.create(), n3.subtract(n3.create(), collision, hitCenter));
+    chase.Debris.SpawnDirected(1 + Math.floor(damage / 10), .3, bounce, collision, 50, 1);
     chase.ScoreParticles.Create(collision, bounce, damage, damage, 1);
     const applied = Math.min(damage, hit.Health.Value);
     hit.Health.Value -= applied;
     owner.Health -= applied;
     if(hit.Health.Value === 0) {
       chase.ScoreParticles.Create(collision, bounce, damage, damage * 10, 2);
-      const {Flags: flags, BaseTransforms} = engine.Scene.RenderNodes;
+      const {Flags: flags} = engine.Scene.RenderNodes;
       for(const node of hit.Nodes) flags[node].NoDraw = true;
-      // Capture this tick's hierarchical pose before the next render-transform update.
-      const transform = entity => engine.Integrator.GetTransform(engine.GetRigidBody(entity));
-      const pose = m4.multiply(m4.create(), transform(owner.Entity), transform(hit.Orbit));
-      m4.multiply(pose, pose, transform(hit.Entity));
-      m4.multiply(pose, pose, BaseTransforms[hit.Node].Model);
-      chase.Explosions.push(new galaxyExplosion.ShipBreakup(engine, hit, owner, pose, false, hullScale));
+      const explosionNode = engine.GetRenderNode(hit.WeaponEntity ?? hit.Entity);
+      galaxyExplosion.decoExplosionAdd(chase.Explosions, engine, explosionNode, collision, 60, hullScale, gameplayRandom);
+      chase.Debris.SpawnSpherical(20, collision, 60, 2);
       if(owner.Health === 0) {
         chase.ScoreParticles.Create(collision, bounce, damage, damage * 50, 3);
-        for(const node of owner.BodyNodes) flags[node].NoDraw = true;
-        const core = new galaxyExplosion.ShipBreakup(engine, hit, owner, pose, true, hullScale);
-        for(const burst of chase.Explosions)
-          if(burst.Ship === owner.Entity) burst.Sink = core.Origin;
-        chase.Explosions.push(core);
+        if(owner.Team) {
+          for(const part of owner.Parts) for(const node of part.Nodes) flags[node].NoDraw = true;
+          for(const node of owner.BodyNodes) flags[node].NoDraw = true;
+        }
+        galaxyExplosion.decoExplosionAdd(chase.Explosions, engine, explosionNode, owner.Position, 13, hullScale, gameplayRandom);
+        chase.Debris.SpawnSpherical(80, owner.Position, 13, 2.8);
         chase.DeathClock.Age = 0;
         chase.Finished = !chase.Players[0].Health || !chase.Enemies.some(ship => ship.Health > 0);
       }
@@ -660,6 +662,10 @@ const galaxyShip = (() => {
     chase.Finished = false;
     chase.StartSeconds = seconds;
     chase.Starts = chase.InitialStarts?.map(position => position.slice());
+    chase.Explosions.length = 0;
+    chase.Debris.Particles.length = 0;
+    chase.ScoreParticles.Scores.length = 0;
+    Object.assign(chase.BackgroundSpeed, {Current: -50, Target: 20, Step: 20, AccelerationControl: 0});
     const flags = engine.Scene.RenderNodes.Flags;
     for(const ship of chase.Combatants) {
       ship.Health = 0;
@@ -687,10 +693,27 @@ const galaxyShip = (() => {
   function updateFleet(engine, fleet, seconds, duration, realSeconds = duration) {
     const flightSeconds = seconds * .42;
     for(const chase of fleet.Chases) {
-      chase.ScoreParticles.Update(duration);
-      for(let i = chase.Explosions.length - 1; i >= 0; --i)
-        if(!chase.Explosions[i].Update(duration)) chase.Explosions.splice(i, 1);
-      if(!chase.Explosions.length && (!chase.Players[0].Health || !chase.Enemies.some(ship => ship.Health > 0)))
+      const decoSeconds = Math.min(.15, realSeconds);
+      chase.ScoreParticles.Update(decoSeconds);
+      chase.Debris.Update(decoSeconds);
+      const forward = n3.squaredLength(chase.Players[0].Forward) > 0 ? chase.Players[0].Forward
+        : n3.normalize(n3.create(), n3.subtract(n3.create(), chasePosition(0, flightSeconds + .015), chasePosition(0, flightSeconds)));
+      const right = [forward[2], 0, -forward[0]], randDebris = gameplayRand();
+      const windPosition = n3.scaleAndAdd(n3.copy(n3.create(), chase.Players[0].Position), forward, 200 * hullScale);
+      n3.scaleAndAdd(windPosition, windPosition, right, (randDebris % 2 ? -1 : 1) * (randDebris % 400) * hullScale);
+      windPosition[1] += (randDebris % 3 ? -1 : 1) * (randDebris % 400) * hullScale;
+      chase.Debris.Create(windPosition, n3.scale(n3.create(), forward, -1), 400, 2);
+      const backgroundShift = -chase.BackgroundSpeed.Current * decoSeconds * hullScale;
+      for(const particle of chase.Debris.Particles)
+        n3.scaleAndAdd(particle.Position, particle.Position, forward, backgroundShift);
+      for(const explosion of chase.Explosions) explosion.Update(decoSeconds, seconds);
+      for(const explosion of chase.Explosions) {
+        n3.scaleAndAdd(explosion.Center, explosion.Center, forward, backgroundShift);
+        for(const particle of explosion.Particles)
+          n3.scaleAndAdd(particle.Position, particle.Position, forward, backgroundShift);
+      }
+      if(!chase.Explosions.some(explosion => explosion.Shards.length)
+        && (!chase.Players[0].Health || !chase.Enemies.some(ship => ship.Health > 0)))
         resetChase(engine, chase, seconds);
       updateChase(engine, chase, (seconds - chase.StartSeconds) * .42, duration, realSeconds);
     }
@@ -828,6 +851,12 @@ const galaxyShip = (() => {
     for(let remaining = Math.min(.15, realSeconds); remaining > 0;) {
       const tick = Math.min(.012, remaining), step = tick * rate;
       remaining -= tick;
+      const speed = chase.BackgroundSpeed;
+      if(speed.AccelerationControl) speed.Current += step * speed.Step * speed.AccelerationControl;
+      else if(speed.Current !== speed.Target) {
+        speed.Current += step * speed.Step * (speed.Current > speed.Target ? -1 : 1);
+        if(speed.Target - speed.Current < .0001) speed.Current = speed.Target;
+      }
       for(const ship of chase.Combatants) {
         const targets = ship.Team === 0 ? chase.Enemies : chase.Players;
         for(const part of ship.Parts) {

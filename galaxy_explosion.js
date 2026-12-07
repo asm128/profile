@@ -37,6 +37,123 @@ const galaxyExplosion = (() => {
     }
   }
 
+  // Direct translation of Galaxy Hell's SDebris decoration state.
+  class SDebris {
+    constructor(unit, random) {
+      this.Unit = unit;
+      this.Random = random;
+      this.Particles = [];
+    }
+    Create(position, direction, speed, brightness) {
+      this.Particles.push({Position: n3.copy(n3.create(), position), Direction: n3.copy(n3.create(), direction),
+        Speed: speed * this.Unit, Brightness: brightness});
+      return this.Particles.length - 1;
+    }
+    SpawnSpherical(count, position, speed, brightness) {
+      for(let index = 0; index < count; ++index)
+        this.Create(position, randomUnitDirection(this.Random), speed, brightness);
+    }
+    SpawnDirected(count, noise, direction, position, speed, brightness) {
+      for(let index = 0; index < count; ++index) {
+        const finalDirection = randomUnitDirection(this.Random);
+        this.Create(position, n3.scaleAndAdd(n3.scale(n3.create(), direction, 1 - noise), finalDirection, noise), speed, brightness);
+      }
+    }
+    Update(seconds) {
+      for(const particle of this.Particles)
+        n3.scaleAndAdd(particle.Position, particle.Position, particle.Direction, particle.Speed * seconds);
+      for(let index = 0; index < this.Particles.length; ++index) {
+        const particle = this.Particles[index];
+        particle.Brightness -= seconds;
+        if(particle.Brightness < 0) {
+          this.Particles[index] = this.Particles[this.Particles.length - 1];
+          this.Particles.pop();
+        } else particle.Speed -= this.Unit * seconds * Math.floor(this.Random() * 16) * (particle.Speed < 0 ? 5 : 1);
+      }
+    }
+  }
+
+  // Galaxy Hell starts with {0, 1, 0}, then rotates around X and Y (and Z for explosion slices).
+  function randomUnitDirection(random, rotateZ = false) {
+    const xRotation = random() * Math.PI * 2, yRotation = random() * Math.PI * 2;
+    const sinX = Math.sin(xRotation);
+    let x = sinX * Math.sin(yRotation), y = Math.cos(xRotation), z = sinX * Math.cos(yRotation);
+    if(rotateZ) {
+      const zRotation = random() * Math.PI * 2, rotatedX = x * Math.cos(zRotation) - y * Math.sin(zRotation);
+      y = x * Math.sin(zRotation) + y * Math.cos(zRotation);
+      x = rotatedX;
+    }
+    return n3.fromValues(x, y, z);
+  }
+
+  function noise1DBase(value) {
+    const mask = 0xFFFFFFFFFFFFFFFFn;
+    let x = BigInt(value);
+    x = ((x << 13n) ^ x) & mask;
+    return (x * ((x * x * 16381n + 715827883n) & mask) + 10657331232548839n) & mask;
+  }
+
+  // Direct translation of Galaxy Hell's SExplosion/decoExplosionAdd state.
+  class SShipExplosion {
+    constructor(engine, node, collisionPoint, debrisSpeed, explosionCount, unit, random) {
+      this.Random = random;
+      this.Unit = unit;
+      this.Node = node;
+      this.Center = n3.copy(n3.create(), collisionPoint);
+      this.Particles = [];
+      this.Shards = [];
+      this.Radius = 0;
+      const {Graphics: graphics, RenderNodes: renderNodes} = engine.Scene;
+      const renderNode = renderNodes.RenderNodes[node], mesh = graphics.Meshes.Elements[renderNode.Mesh];
+      const [first, count] = mesh.GeometrySlices[renderNode.Slice].Slice;
+      const triangleCount = Math.floor(count / 3);
+      this.Basis = new m4(renderNodes.BaseTransforms[node].Model);
+      this.Basis[12] = this.Basis[13] = this.Basis[14] = 0;
+      for(let triangle = 0; triangle < triangleCount;) {
+        const sliceTriangles = Math.min(Number(noise1DBase(explosionCount * triangleCount + triangle + 1) % 32n), triangleCount - triangle);
+        const particle = {Position: n3.copy(n3.create(), collisionPoint), Direction: randomUnitDirection(random, true),
+          Speed: debrisSpeed * unit};
+        this.Particles.push(particle);
+        this.Shards.push({Slice: [first + triangle * 3, sliceTriangles * 3], Model: m4.create()});
+        triangle += sliceTriangles;
+      }
+      this.Update(0, 0);
+    }
+    Update(seconds, animationTime) {
+      for(const particle of this.Particles)
+        n3.scaleAndAdd(particle.Position, particle.Position, particle.Direction, particle.Speed * seconds);
+      for(let index = 0; index < this.Particles.length;) {
+        const particle = this.Particles[index];
+        particle.Speed -= this.Unit * seconds * Math.floor(this.Random() * 16) * (particle.Speed < 0 ? 5 : 1);
+        if(particle.Speed < -30 * this.Unit) {
+          const last = this.Particles.length - 1;
+          this.Particles[index] = this.Particles[last];
+          this.Shards[index] = this.Shards[last];
+          this.Particles.pop();
+          this.Shards.pop();
+          continue;
+        }
+        const rotation = quat.create(), axisRotation = quat.create();
+        if(index % 5) quat.multiply(rotation, rotation, quat.setAxisAngle(axisRotation, [0, 1, 0], animationTime * 2));
+        if(index % 3) quat.multiply(rotation, rotation, quat.setAxisAngle(axisRotation, [1, 0, 0], animationTime * 2));
+        if(index % 2) quat.multiply(rotation, rotation, quat.setAxisAngle(axisRotation, [0, 0, 1], animationTime * 2));
+        const shard = this.Shards[index], part = m4.fromRotationTranslation(m4.create(), rotation, particle.Position);
+        m4.multiply(shard.Model, part, this.Basis);
+        this.Radius = Math.max(this.Radius, n3.length(n3.subtract(n3.create(), particle.Position, this.Center)));
+        ++index;
+      }
+      return this.Shards.length !== 0;
+    }
+  }
+
+  function decoExplosionAdd(explosions, engine, node, collisionPoint, debrisSpeed, unit, random) {
+    const explosion = new SShipExplosion(engine, node, collisionPoint, debrisSpeed, explosions.length, unit, random);
+    const empty = explosions.findIndex(candidate => candidate.Shards.length === 0);
+    if(empty >= 0) explosions[empty] = explosion;
+    else explosions.push(explosion);
+    return empty >= 0 ? empty : explosions.length - 1;
+  }
+
   class SExplosion {
     constructor(engine, source, random = Math.random) {
       this.Source = source;
@@ -180,64 +297,5 @@ const galaxyExplosion = (() => {
     return delta;
   }
 
-  class ShipBreakup {
-    constructor(engine, part, ship, pose, atCore, unit) {
-      this.Node = part.Node;
-      this.Ship = ship.Entity;
-      this.Core = atCore;
-      this.Origin = n3.copy(n3.create(), atCore ? ship.Position : part.Position);
-      this.Sink = this.Origin;
-      this.Center = n3.copy(n3.create(), this.Origin);
-      this.Age = 0;
-      this.Lifetime = atCore ? 2.8 : 2;
-      this.Speed = (atCore ? 13 : 60) * unit;
-      this.Radius = this.Void = 0;
-      this.Scale = 1;
-      this.Basis = new m4(pose);
-      this.Basis[12] = this.Basis[13] = this.Basis[14] = 0;
-      this.Spin = quat.create();
-      this.Rotation = m4.create();
-      const {Graphics, RenderNodes} = engine.Scene;
-      const node = RenderNodes.RenderNodes[this.Node];
-      const mesh = Graphics.Meshes.Elements[node.Mesh];
-      const [first, count] = mesh.GeometrySlices[node.Slice].Slice;
-      this.Shards = [];
-      for(let offset = first; offset < first + count;) {
-        const size = Math.min(first + count - offset, (1 + Math.floor(Math.random() * 31)) * 3);
-        this.Shards.push({Slice: [offset, size], Model: m4.create(), Direction: randomDirection(Math.random, true),
-          Axis: randomDirection(Math.random), Spin: 2 * (Math.random() < .5 ? -1 : 1)});
-        offset += size;
-      }
-      // One point stream per burst. The first point is the void, the remainder are sparks.
-      this.Points = new Float32Array((1 + (atCore ? 80 : 20)) * 4);
-      this.Points[3] = -1;
-      for(let i = 4; i < this.Points.length; i += 4) {
-        const direction = randomDirection(Math.random);
-        const scatter = .45 + .55 * Math.random();
-        for(let axis = 0; axis < 3; ++axis) this.Points[i + axis] = direction[axis] * scatter;
-        this.Points[i + 3] = scatter;
-      }
-      this.Update(0);
-    }
-    Update(seconds) {
-      this.Age = Math.min(this.Lifetime, this.Age + seconds);
-      const turn = .60 * this.Lifetime, t = Math.min(this.Age, turn);
-      const inward = (this.Age - t) / (this.Lifetime - turn);
-      const pull = inward * inward;
-      this.Radius = this.Speed * t * (1 - .5 * t / turn) * (1 - pull);
-      this.Scale = 1 - pull;
-      this.Void = this.Core ? Math.sin(Math.PI * inward) : 0;
-      for(let i = 0; i < 3; ++i) this.Center[i] = this.Origin[i] + (this.Sink[i] - this.Origin[i]) * pull;
-      for(const shard of this.Shards) {
-        quat.setAxisAngle(this.Spin, shard.Axis, shard.Spin * this.Age);
-        m4.fromRotationTranslation(this.Rotation, this.Spin, this.Center);
-        m4.multiply(shard.Model, this.Rotation, this.Basis);
-        for(let i = 0; i < 12; ++i) shard.Model[i] *= this.Scale;
-        for(let i = 0; i < 3; ++i) shard.Model[12 + i] += shard.Direction[i] * this.Radius;
-      }
-      return this.Age < this.Lifetime;
-    }
-  }
-
-  return {SExplosion, SScoreParticles, ShipBreakup, advanceDeathClock};
+  return {SExplosion, SDebris, SScoreParticles, SShipExplosion, decoExplosionAdd, advanceDeathClock};
 })();
