@@ -517,12 +517,12 @@ const galaxyShip = (() => {
     let forwardWave = .1;
     if(index % 2 === 0) forwardWave = .65;
     else if(index % 3 === 0 || index % 7 === 0) forwardWave = .8;
-    // Original player X is -30. Map the exact level-28 enemy X/Z formation into
-    // the chase's forward/side axes while the player continues along the 3D path.
-    const forward = (index * 5 - (shipCount - 1) + 40
+    // Original player X is -30. Reverse that stage axis when mapping it onto the
+    // escape path so the enemy formation pursues from behind instead of fleeing ahead.
+    const pursuitDistance = (index * 5 - (shipCount - 1) + 40
       + Math.sin(formationTime * forwardWave * turn) * (index % 2 ? -1 : 1)
       - backgroundSpeed * backgroundSpeed * .0005 * (backgroundSpeed >= 0 ? 1 : -1)) * shipScale;
-    n3.scaleAndAdd(lead, lead, ahead, forward);
+    n3.scaleAndAdd(lead, lead, ahead, -pursuitDistance);
     n3.scaleAndAdd(lead, lead, right, side * shipScale);
     return lead;
   }
@@ -769,7 +769,7 @@ const galaxyShip = (() => {
         pointAlong(engine, part.Entity, ssiegeShip.directionInParent(engine, part.Entity, direction, n3.create()), quat.create());
     } else {
       n3.copy(direction, ship.Forward);
-      if(ship.Team) n3.scale(direction, direction, -1);
+      if(!ship.Team) n3.scale(direction, direction, -1);
     }
     if(part.Grips) {
       n3.copy(part.LaunchDirection, direction);
