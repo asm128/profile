@@ -202,15 +202,59 @@ function startCube(gl, canvas, frameStats) {
   const projection=new llc.m4(null,llc.f2_t),axis=new llc.n3(1,1,1,llc.f2_t).Normalized();
   projection.FieldOfView(llc.math_pi/4,canvas.width/canvas.height,.1,100);
   gl.viewport(0,0,canvas.width,canvas.height);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.disable(gl.CULL_FACE);
-  let textureTime=-1,frames=0;
+  const indexCount=graphics.Buffers.Elements[mesh.GeometryBuffers[0]].Data.length/graphics.Buffers.Elements[mesh.GeometryBuffers[0]].Desc.Format.TotalBytes();
+  const parts=Array.from({length:indexCount/3},(_,index)=>{
+    const part=engine.Clone(cube,false,false,false),slice=new llc.SGeometrySlice();
+    slice.Slice=new llc.range(index*3,3,llc.u2_t);
+    scene.RenderNodes.RenderNodes[engine.GetRenderNode(part)].Slice=mesh.GeometrySlices.push(slice)-1;
+    engine.SetPhysicsActive(part,false);return part;
+  });
+  const sparks=Array.from({length:20},()=>{const spark=engine.Clone(cube,false,false,false);engine.SetMeshScale(spark,new llc.n3(.035,.035,.035,llc.f2_t));engine.SetPhysicsActive(spark,false);return spark;});
+  const sparkTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,sparkTexture);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,192,66,255]));
+  const launchOrientation=new llc.quat(0,0,0,1,llc.f2_t),hitPixel=new Uint8Array(4);
+  let explosion=null,debris=null,explosionTime=0,pendingClick=null,activations=0;
+  const startExplosion=()=>{
+    if(explosion)return;
+    const center=new llc.n3(0,0,0,llc.f2_t),fragments=new ghg.SDebris();engine.GetPosition(cube,center);engine.GetOrientation(cube,launchOrientation);
+    fragments.SpawnSpherical(parts.length,center,13,2.8);explosion=new ghg.SExplosion();explosion.Particles=fragments.Particles;
+    parts.forEach((part,index)=>explosion.Slices.push_back(new llc.range(index,1,llc.u1_t)));
+    debris=new ghg.SDebris();debris.SpawnSpherical(sparks.length,center,13,2.8);explosionTime=0;canvas.dataset.explosions=String(++activations);
+  };
+  canvas.setAttribute("role","button");canvas.setAttribute("aria-label","Explode the rotating 3D cube");canvas.tabIndex=0;canvas.style.cursor="pointer";
+  canvas.addEventListener("click",event=>{if(!explosion)pendingClick={x:event.clientX,y:event.clientY};});
+  canvas.addEventListener("keydown",event=>{if(event.key!=="Enter"&&event.key!==" ")return;event.preventDefault();event.stopPropagation();startExplosion();});
+  const drawEntity=entity=>{
+    llc.updateEntityTransforms(entity,engine.Entities.Entities[entity],engine.Entities,engine.Integrator,scene.RenderNodes);
+    const nodeId=engine.GetRenderNode(entity),renderNode=scene.RenderNodes.RenderNodes[nodeId],slice=mesh.GeometrySlices[renderNode.Slice].Slice;
+    const model=scene.RenderNodes.BaseTransforms[nodeId].Model.operatorMultiply(scene.RenderNodes.Transforms[nodeId].Model);
+    gl.uniformMatrix4fv(modelViewLocation,false,model.Value);gl.drawElements(gl.TRIANGLES,slice.Count,gl.UNSIGNED_SHORT,slice.Offset*Uint16Array.BYTES_PER_ELEMENT);
+  };
+  let textureTime=-1,frames=0,lastRenderTime;
   const render=now=>{
-    const time=now*.001;
+    const time=now*.001,duration=lastRenderTime===undefined?0:llc.clamped((now-lastRenderTime)*.001,0,.05);lastRenderTime=now;
     if(time-textureTime>=1/30){drawCubeTexture(textureContext,256,time);gl.bindTexture(gl.TEXTURE_2D,texture);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,textureCanvas);textureTime=time;}
     gl.clearColor(.043,.055,.071,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    engine.SetOrientation(cube,new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(axis,time*.5));engine.Update(0);
+    engine.SetOrientation(cube,new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(axis,time*.5));
+    if(explosion){
+      explosionTime+=duration;explosion.Update(duration);debris.Update(duration);
+      explosion.Slices.forEach((slice,index)=>{
+        const part=parts[slice.Offset],spinAxis=new llc.n3(0,0,0,llc.f2_t);if(slice.Offset%2)spinAxis.z=1;else if(slice.Offset%3)spinAxis.x=1;else if(slice.Offset%5)spinAxis.y=1;
+        engine.SetPosition(part,explosion.Particles.Position[index]);engine.SetOrientation(part,launchOrientation.operatorMultiply(new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(spinAxis,spinAxis.LengthSquared()?explosionTime*2:0)));
+      });
+      debris.Particles.Position.forEach((position,index)=>{engine.SetPosition(sparks[index],position);engine.SetOrientation(sparks[index],launchOrientation);});
+      if(!explosion.Slices.length&&!debris.Particles.Position.length){explosion=null;debris=null;}
+    }
+    gl.uniformMatrix4fv(projectionLocation,false,projection.Value);gl.bindTexture(gl.TEXTURE_2D,texture);
+    if(explosion){explosion.Slices.forEach(slice=>drawEntity(parts[slice.Offset]));gl.bindTexture(gl.TEXTURE_2D,sparkTexture);debris.Particles.Position.forEach((_,index)=>drawEntity(sparks[index]));}
+    else drawEntity(cube);
+    if(pendingClick){
+      const bounds=canvas.getBoundingClientRect(),x=Math.floor((pendingClick.x-bounds.left)*canvas.width/bounds.width),y=canvas.height-1-Math.floor((pendingClick.y-bounds.top)*canvas.height/bounds.height);pendingClick=null;
+      if(x>=0&&x<canvas.width&&y>=0&&y<canvas.height){gl.readPixels(x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,hitPixel);if(hitPixel[0]!==11||hitPixel[1]!==14||hitPixel[2]!==18)startExplosion();}
+    }
     const model=scene.RenderNodes.BaseTransforms[engine.GetRenderNode(cube)].Model.operatorMultiply(scene.RenderNodes.Transforms[engine.GetRenderNode(cube)].Model);
-    gl.uniformMatrix4fv(modelViewLocation,false,model.Value);gl.uniformMatrix4fv(projectionLocation,false,projection.Value);
-    gl.drawElements(gl.TRIANGLES,graphics.Buffers.Elements[mesh.GeometryBuffers[0]].Data.length/graphics.Buffers.Elements[mesh.GeometryBuffers[0]].Desc.Format.TotalBytes(),gl.UNSIGNED_SHORT,0);
+    canvas.dataset.exploding=String(Boolean(explosion));canvas.dataset.fragments=String(explosion?explosion.Slices.length:0);canvas.dataset.sparks=String(debris?debris.Particles.Position.length:0);canvas.setAttribute("aria-busy",String(Boolean(explosion)));
     canvas.dataset.renderer="WebGL";canvas.dataset.frame=String(++frames);canvas.dataset.orientation=JSON.stringify(model.Value.slice(0,12));frameStats(now);requestAnimationFrame(render);
   };
   requestAnimationFrame(render);return 1;
