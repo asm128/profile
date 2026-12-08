@@ -91,7 +91,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 2184252, count: 107};
+const homepageSourceSnapshot = {bytes: 2246284, count: 107};
 
 const appendSectionHeading = (section, data) => {
   section.append(element("div", "label", data.label));
@@ -294,6 +294,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   canvas.width = Math.round(innerWidth * devicePixelRatio); canvas.height = Math.round(innerHeight * devicePixelRatio);
   const device = canvas.getContext("webgl2", {alpha:false, antialias:false});
   if (!device) throw new Error("WebGL2 is unavailable");
+  device.clearColor(0,0,0,1);device.clear(device.COLOR_BUFFER_BIT);
   const world = {SolarSystem:new llc.SEnginePlanetarySystem(), Camera:new llc.SCamera(), ShipCore:llc.EID_INVALID, ShipRing:llc.EID_INVALID, ShipEngines:[], ShipWeapons:[], Engine:new llc.SEngine()};
   world.Engine.WebTrueScale=true;
   world.Engine.WebTextureSources=JSON.parse(document.getElementById("planet-texture-data").textContent);
@@ -441,10 +442,12 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   renderer.WebPresentation.Background=function(){if(llc.drawPlanetarySky(renderer,elapsed)<0)throw new Error("Sky draw failed");};
   function frame(now) {
    try {
+    if(canvas.dataset.error)throw new Error(canvas.dataset.error);
+    if(renderer.PlanetaryTextureCount!==renderer.PlanetaryTextureExpected){lastTime=now;requestAnimationFrame(frame);return;}
     const actualSeconds = (now - lastTime) * .001, seconds = actualSeconds * (game.PlayState.GlobalState.Paused?0:Number(timeControl.value)); lastTime = now; secondsTotal += seconds;
     elapsed+=actualSeconds;
     updateCelestial(secondsTotal);
-    if (ssg.ssiegeGameUpdate(world, inputEvents, outputEvents, seconds) < 0) throw new Error("ssiegeGameUpdate failed");
+    if (ssg.ssiegeGameUpdate(world, inputEvents, outputEvents, seconds / 86400) < 0) throw new Error("ssiegeGameUpdate failed");
     const width = Math.round(innerWidth * devicePixelRatio), height = Math.round(innerHeight * devicePixelRatio);
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     game.CustomTimeScale = Number(timeControl.value); game.DrawCache.RenderTargetMetrics = new llc.n2(width,height,llc.u1_t);

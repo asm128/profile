@@ -132,7 +132,7 @@
 			device.enableVertexAttribArray(1); device.vertexAttribPointer(1, 3, device.FLOAT, false, stride, 12);
 			device.enableVertexAttribArray(2); device.vertexAttribPointer(2, 2, device.FLOAT, false, stride, 24);
 			if (this.FragmentClip) { device.enableVertexAttribArray(3); device.vertexAttribPointer(3,3,device.FLOAT,false,56,32); device.enableVertexAttribArray(4); device.vertexAttribPointer(4,3,device.FLOAT,false,56,44); } else { device.disableVertexAttribArray(3); device.disableVertexAttribArray(4); }
-			const programIndex = iShader + vertexShader * this.PixelShader.length;
+			const programIndex = this.PixelShader.indexOf(this.PixelShader[iShader]) + vertexShader * this.PixelShader.length;
 			let program = this.LinkedPrograms[programIndex];
 			if (!program) {
 				program = device.createProgram(); if (!program) return -1;

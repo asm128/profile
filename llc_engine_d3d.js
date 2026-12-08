@@ -63,6 +63,8 @@
 		for (let iShader = 0; iShader < engineShaders.size; ++iShader) {
 			const shaderName = engineShaders.Names[iShader], filePS = [], includeBytes = [];
 			const sourceFunction = engineShaders.Elements[iShader];
+			const sharedShader = engineShaders.Elements.indexOf(sourceFunction);
+			if (sharedShader < iShader && engineShaders.Names[sharedShader] === shaderName) { pixelShaders.push(pixelShaders[sharedShader]); continue; }
 			if (sourceFunction && sourceFunction.GLSLIncludes) for (const include of sourceFunction.GLSLIncludes) { const bytes = []; if (llc.fileToMemory(new URL(include,shaderSourceURI).href,bytes) < 0) return -1; includeBytes.push(...bytes); }
 			if (llc.fileToMemory(new URL(shaderName + ".glsl", shaderSourceURI).href, filePS) < 0) return -1;
 			const shader = device.createShader(device.FRAGMENT_SHADER); if (!shader) return -1;
