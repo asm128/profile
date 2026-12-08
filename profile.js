@@ -91,7 +91,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 2277455, count: 107};
+const homepageSourceSnapshot = {bytes: 2278908, count: 107};
 
 const appendSectionHeading = (section, data) => {
   section.append(element("div", "label", data.label));
@@ -288,7 +288,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
  "use strict";
  const canvas = document.getElementById("webgl-canvas"), status = document.getElementById("status");
  const cameraSelect = document.getElementById("camera"), timeControl = document.getElementById("time"), timeValue = document.getElementById("time-value");
- document.getElementById("interface-toggle").addEventListener("click", function () { document.body.classList.toggle("interface-hidden"); });
+ document.getElementById("interface-toggle").addEventListener("click", function () { const hidden=document.body.classList.toggle("interface-hidden");this.setAttribute("aria-checked",String(!hidden)); });
  timeControl.addEventListener("input", function () { timeValue.textContent = Number(timeControl.value).toFixed(2) + "×"; });
  try {
   canvas.width = Math.round(innerWidth * devicePixelRatio); canvas.height = Math.round(innerHeight * devicePixelRatio);
