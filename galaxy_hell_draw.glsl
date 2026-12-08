@@ -3,13 +3,16 @@ layout(location=0) in vec3 shotPosition;
 layout(location=1) in vec3 shotPrevious;
 uniform mat4 ShotProjection;
 uniform vec2 ShotViewport;
+uniform float ShotWidth;
 out vec2 trailUV;
 void main() {
     const vec2 corners[6]=vec2[6](vec2(-1,0),vec2(1,0),vec2(-1,1),vec2(1,0),vec2(1,1),vec2(-1,1));
     vec2 corner=corners[gl_VertexID];vec4 a=ShotProjection*vec4(shotPosition,1),b=ShotProjection*vec4(shotPrevious,1);
     if(a.z<0.0||a.z>a.w||b.z<0.0||b.z>b.w){gl_Position=vec4(2,2,2,1);trailUV=vec2(0);return;}
     vec2 delta=(b.xy/b.w-a.xy/a.w)*ShotViewport,side=length(delta)>0.0?normalize(vec2(-delta.y,delta.x)):vec2(1,0);
-    vec4 point=mix(a,b,corner.y);point.xy+=side*corner.x*2.0/ShotViewport*point.w;
+    vec4 point=mix(a,b,corner.y);
+    float radius=ShotWidth*length(vec3(ShotProjection[0].x,ShotProjection[1].x,ShotProjection[2].x))*ShotViewport.x*0.5;
+    point.xy+=side*corner.x*2.0/ShotViewport*max(radius,(ShotWidth>0.0?1.1:1.0)*point.w);
     gl_Position=vec4(point.xy,2.0*point.z-point.w,point.w);trailUV=vec2((corner.x+1.0)*.5,corner.y);
 }
 #elif defined(GALAXY_HELL_WEB_TRAIL_PIXEL)

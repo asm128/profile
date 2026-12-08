@@ -91,7 +91,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 2272276, count: 107};
+const homepageSourceSnapshot = {bytes: 2277455, count: 107};
 
 const appendSectionHeading = (section, data) => {
   section.append(element("div", "label", data.label));

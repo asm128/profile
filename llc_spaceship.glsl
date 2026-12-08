@@ -1,9 +1,14 @@
-#if defined(LLC_SPACESHIP_PLUME_VERTEX)
+#if defined(LLC_SPACESHIP_PLUME_VERTEX) || defined(GALAXY_HELL_GUIDED_VERTEX)
 precision highp float;
 
+#if defined(GALAXY_HELL_GUIDED_VERTEX)
+      layout(location=0) in vec4 nozzle;
+      layout(location=1) in vec3 jetAxis;
+#else
       layout(location=0) in vec3 corner;
       layout(location=1) in vec4 nozzle;
       layout(location=2) in vec3 jetAxis;
+#endif
       uniform mat4 projection;
       uniform vec2 viewport;
       out mediump vec2 offset;
@@ -30,8 +35,16 @@ precision highp float;
       }
     
       void main() {
+#if defined(GALAXY_HELL_GUIDED_VERTEX)
+        const vec3 corners[8]=vec3[8](vec3(-1,-1,0),vec3(1,-1,0),vec3(-1,0,0),vec3(1,0,0),vec3(-1,0,1),vec3(1,0,1),vec3(-1,1,1),vec3(1,1,1));
+        vec3 corner=corners[gl_VertexID];
+#endif
         vec4 tail = projection * vec4(nozzle.xyz - jetAxis, 1.0);
+#if defined(GALAXY_HELL_GUIDED_VERTEX)
+        float radius = nozzle.w * length(vec3(projection[0].x,projection[1].x,projection[2].x)) * viewport.x * 0.5;
+#else
         float radius = nozzle.w * projection[1].y * viewport.y * 0.5;
+#endif
         plumeAlong = corner.z;
         offset = corner.xy;
         gl_Position = expandPlume(tail, projection * vec4(jetAxis, 0.0), offset, plumeAlong, radius, viewport);
@@ -54,8 +67,15 @@ precision highp float;
       }
     
       out vec4 fragmentColor;
+#if defined(GALAXY_HELL_GUIDED_PIXEL)
+      uniform vec4 ShotColor;
+#endif
       void main() {
+#if defined(GALAXY_HELL_GUIDED_PIXEL)
+        fragmentColor = shadePlume(ShotColor.rgb, mix(ShotColor.rgb,vec3(1.0),0.80), offset, plumeAlong);
+#else
         fragmentColor = shadePlume(vec3(1.0, 0.055, 0.025), vec3(1.0, 0.86, 0.68), offset, plumeAlong);
+#endif
       }
     
 #endif

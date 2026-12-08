@@ -17,6 +17,7 @@
 			return this.CreateSizeDependentResources(new llc.n2(deviceResources.drawingBufferWidth, deviceResources.drawingBufferHeight, llc.f2_t), orientation);
 		}
 		ReleaseDeviceResources() {
+			if(this.DeviceResources&&this.WebGuidedShots){const gl=this.DeviceResources;gl.deleteProgram(this.WebGuidedShots.program);gl.deleteVertexArray(this.WebGuidedShots.layout);gl.deleteBuffer(this.WebGuidedShots.buffer);}this.WebGuidedShots=null;
 			if(this.DeviceResources&&this.WebShotTrail){const gl=this.DeviceResources;gl.deleteProgram(this.WebShotTrail.program);gl.deleteVertexArray(this.WebShotTrail.layout);gl.deleteBuffer(this.WebShotTrail.buffer);}this.WebShotTrail=null;
 			if(this.DeviceResources&&this.WebPresentation&&this.WebPresentation.Sampler)this.DeviceResources.deleteSampler(this.WebPresentation.Sampler);if(this.WebPresentation)this.WebPresentation.Sampler=null;
 			if(this.DeviceResources&&this.PlanetarySky){const gl=this.DeviceResources,p=this.PlanetarySky;gl.deleteProgram(p.program);gl.deleteVertexArray(p.layout);gl.deleteBuffer(p.buffer);gl.deleteTexture(p.texture);}this.PlanetarySky=null;
