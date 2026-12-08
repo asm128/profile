@@ -25,6 +25,7 @@ layout(location=1) in vec3 normal;
       out vec3 surfaceNormal;
       out highp vec3 orbitPosition;
       out highp vec2 orbitBodyOffset;
+      flat out highp float orbitHalfWidthPixels;
       out vec2 uv;
       out mediump float plumeAlong;
       
@@ -52,6 +53,7 @@ layout(location=1) in vec3 normal;
         vec3 vertex = position;
         uv = texCoord;
         orbitBodyOffset = vec2(0.0);
+        orbitHalfWidthPixels = 1.5;
         if(effect == 7) {
           vec2 orbitFocus = vec2(orbitEccentricity * 0.5, 0.0);
           if(texCoord.y >= 2.0) {
@@ -77,6 +79,8 @@ layout(location=1) in vec3 normal;
           vec4 tangent = mvp * vec4(-radial.y, 0.0, radial.x, 0.0);
           vec2 direction = (tangent.xy * center.w - center.xy * tangent.w) * linkViewport;
           float span = length(direction);
+          vec4 body = mvp * vec4(orbitBodyPosition.x, 0.0, orbitBodyPosition.y, 1.0);
+          orbitHalfWidthPixels = max(1.5, .06 * orbitBodyRadius * length(vec3(mvp[0].x, mvp[1].x, mvp[2].x)) * linkViewport.x * 0.5 / max(abs(body.w), 1e-20));
           if(center.w > 0.0 && gl_Position.w > 0.0 && span > 0.0) {
             vec2 across = vec2(-direction.y, direction.x) / span;
             vec2 offsetPixels = (gl_Position.xy / gl_Position.w - center.xy / center.w) * linkViewport * 0.5;
@@ -136,7 +140,7 @@ layout(location=1) in vec3 normal;
     
 #else
 precision mediump float;
-uniform vec4 color;uniform float orbitOpacity;uniform vec3 orbitParameters;uniform highp float orbitWaveFrequency,orbitBodyRadius;uniform mediump float time;in highp vec3 orbitPosition;in highp vec2 orbitBodyOffset;in highp vec2 uv;out vec4 fragmentColor;
+uniform vec4 color;uniform float orbitOpacity;uniform vec3 orbitParameters;uniform highp float orbitWaveFrequency,orbitBodyRadius;uniform mediump float time;in highp vec3 orbitPosition;in highp vec2 orbitBodyOffset;in highp vec2 uv;flat in highp float orbitHalfWidthPixels;out vec4 fragmentColor;
       vec4 shadeOrbit() {
         bool link = uv.y >= 2.0;
         float orbitDiameter = orbitParameters.x;
@@ -163,6 +167,8 @@ uniform vec4 color;uniform float orbitOpacity;uniform vec3 orbitParameters;unifo
         }
         float clearance = smoothstep(orbitBodyRadius, orbitBodyRadius * 1.6, length(orbitBodyOffset));
         float edge = 1.0 - abs(uv.y - 0.5) * 2.0;
+        highp float edgeDistancePixels = abs(uv.y - 0.5) / max(length(vec2(dFdx(uv.y), dFdy(uv.y))), 1e-20);
+        edge *= 1.0 - smoothstep(orbitHalfWidthPixels - 1.0, orbitHalfWidthPixels, edgeDistancePixels);
         return vec4(rgb, min(.50, color.a * mix(0.35, 1.0, diffuseFactor) * edge * clearance));
       }
 
