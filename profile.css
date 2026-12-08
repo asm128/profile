@@ -167,6 +167,7 @@ footer { padding: 16px 0 24px; color: var(--muted); }
   .site-diagnostics .metric { min-height: 24px; }
   .grid { grid-template-columns: 1fr; }
   .article-group ul { grid-template-columns: 1fr; }
+  .article-table { display: block; overflow-x: auto; }
 }
 
 @media (max-width: 360px) {
