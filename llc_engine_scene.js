@@ -132,14 +132,15 @@
 			}
 			return iRenderNode;
 		}
-		BuildRenderList(cameraPosition, cameraFront, renderList) {
+		BuildRenderList(cameraPosition, cameraFront, renderList, includeIntersectingBounds = false) {
 			renderList.Solid.length = 0; renderList.Alpha.length = 0;
 			for (let iNode = 0; iNode < this.RenderNodes.size; ++iNode) {
 				if (this.RenderNodes.Flags[iNode].NoDraw) continue;
 				const node = this.RenderNodes.RenderNodes[iNode];
 				if (node.Mesh >= this.Graphics.Meshes.size || node.Skin >= this.Graphics.Skins.size || !this.Graphics.Skins.Elements[node.Skin]) continue;
 				const model = this.RenderNodes.BaseTransforms[iNode].Model.operatorMultiply(this.RenderNodes.Transforms[iNode].Model);
-				if (model.GetTranslation().operatorSubtract(cameraPosition).Normalize().Dot(cameraFront) <= 0) continue;
+				const offset=model.GetTranslation().operatorSubtract(cameraPosition);
+				if (includeIntersectingBounds ? offset.Dot(cameraFront) <= -this.RenderNodes.BaseTransforms[iNode].NodeSize.Length()*.5 : offset.Normalize().Dot(cameraFront) <= 0) continue;
 				const skin = this.Graphics.Skins.Elements[node.Skin];
 				(skin.Material.Color.Diffuse.a < 1 ? renderList.Alpha : renderList.Solid).push(iNode);
 			}

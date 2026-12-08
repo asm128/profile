@@ -91,7 +91,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 2246284, count: 107};
+const homepageSourceSnapshot = {bytes: 2272276, count: 107};
 
 const appendSectionHeading = (section, data) => {
   section.append(element("div", "label", data.label));
@@ -303,7 +303,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   world.Engine.Update(0);
   world.SolarSystem.PlanetarySystem.Body.Keys.forEach((name,index)=>{if(name==="Earth")return;const option=document.createElement("option");option.value="body-"+index;option.textContent=name;cameraSelect.insertBefore(option,cameraSelect.querySelector('[value="game"]'));});
   let game = new ghg.SGalaxyHell(); game.PilotsReset();
-  if (ghg.solarSystemSetup(game,new llc.n2(canvas.width,canvas.height,llc.u1_t)) < 0) throw new Error("Galaxy Hell setup failed");
+  if (ghg.solarSystemSetup(game,new llc.n2(canvas.width,canvas.height,llc.u1_t),true) < 0) throw new Error("Galaxy Hell setup failed");
   game.ShipState.Engine.Update(0);
   const nativeCoreUnit=world.Engine.Integrator.BoundingVolumes[world.Engine.GetRigidBody(world.ShipCore)].HalfSizes.x*2;
   const earthNode=world.Engine.GetRenderNode(world.SolarSystem.EntityMap.Bodies[3]);
@@ -430,7 +430,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   if (llc.d3dCreatePixelShadersFromEngineShaders(device, graphics.Shaders, renderer.PixelShader,"#define LLC_WEB_PRESENTATION\n") < 0) throw new Error("Shader compilation failed");
   const drawPlanetReadouts=llc.createPlanetReadouts(renderer,canvas,world.SolarSystem.PlanetarySystem,world.SolarSystem.EntityMap,world.Engine);
   const updateCelestial=llc.createPlanetaryMotion(world.Engine,world.SolarSystem.PlanetarySystem,world.SolarSystem.EntityMap,renderer.PlanetaryFacts);
-  const updateCamera=llc.createCameraControls(canvas,world,cameraSelect);
+  const updateCamera=llc.createCameraControls(canvas,world,cameraSelect,renderer.PlanetaryFacts);
   renderer.WebPresentation.FieldOfView=llc.math_pi/3;
   canvas.dataset.entities = String(world.Engine.Entities.size); canvas.dataset.bodies = String(world.SolarSystem.PlanetarySystem.Body.size);
   canvas.dataset.cranes = String(world.Engine.GetChildren(world.ShipCore).filter(function (id) { return world.Engine.Entities.Names[id] === "Ship Crane"; }).length);
@@ -471,7 +471,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
      position = target.operatorAdd(new llc.n3(.025*world.WebShipScale,.02*world.WebShipScale,-.035*world.WebShipScale,llc.f3_t));
     }
     if(cameraSelect.value==="game"||cameraSelect.value==="ship")nearFar=new llc.minmax(Math.max(1e-14,position.operatorSubtract(target).Length()*.005),world.Camera.NearFar.Max,llc.f2_t);
-    ({position,target,nearFar}=updateCamera(actualSeconds,{position,target,nearFar}));
+    const cameraPose=updateCamera(actualSeconds,{position,target,nearFar});({position,target,nearFar}=cameraPose);renderer.WebPresentation.CameraUp=cameraPose.up;
     world.WebSceneOrigin=new llc.n3(position.x,position.y,position.z,llc.f3_t);
     const renderPosition=position.operatorSubtract(world.WebSceneOrigin),renderTarget=target.operatorSubtract(world.WebSceneOrigin),renderSun=new llc.n3(0,0,0,llc.f3_t).operatorSubtract(world.WebSceneOrigin);
     if (sceneTarget.Begin(device,new llc.n2(width,height,llc.u2_t),new llc.SColorFloat(0,0,0,1)) < 0) throw new Error("Scene target failed");
@@ -487,9 +487,12 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
     const renderGameDomain=new llc.m4(gameDomain.Value,llc.f3_t);renderGameDomain.SetTranslation(gameDomain.GetTranslation().operatorSubtract(world.WebSceneOrigin),false);
     const gameVP=renderGameDomain.operatorMultiply(renderer.ConstantBufferScene.VPS);
     gameRenderer.WebShotCamera=gameDomain.GetInverse().Transform(position);
+    gameRenderer.WebSunDirection=gameDomain.GetInverse().TransformDirection(new llc.n3(0,0,0).operatorSubtract(gameDomain.GetTranslation()).Normalized()).Normalized();
+    gameRenderer.WebSunPosition=gameDomain.GetInverse().Transform(new llc.n3(0,0,0));gameRenderer.WebSunBlocker={Position:gameDomain.GetInverse().Transform(world.Engine.Scene.RenderNodes.Transforms[earthNode].Model.GetTranslation().operatorAdd(world.WebSceneOrigin)),Radius:earthDiameter*.5/gameScale};
     gameRenderer.WebShotProjection=renderGameDomain.operatorMultiply(renderer.ConstantBufferScene.VP);gameRenderer.WebShotCount=0;
     gameRenderer.WebShowPilotLabels=cameraSelect.value==="game"||cameraSelect.value==="ship";
     if (ghg.drawShipsGPU(gameRenderer,game,game.DrawCache,gameVP,new llc.n2(width,height,llc.u1_t),0) < 0) throw new Error("Galaxy Hell draw failed"); canvas.dataset.gameShips=String(game.ShipState.SpaceshipManager.ShipCores.length);canvas.dataset.gameEntities=String(game.ShipState.Engine.Entities.size);canvas.dataset.gameNodes = String(gameRenderer.DrawnNodes);canvas.dataset.stage=String(game.PlayState.GlobalState.Stage);canvas.dataset.players=String(game.PlayState.Constants.Players);canvas.dataset.paused=String(Boolean(game.PlayState.GlobalState.Paused));
+    if(llc.drawSpaceshipPlumes(gameRenderer,game.ShipState,renderGameDomain,renderer.ConstantBufferScene)<0)throw new Error("Fleet plume draw failed");canvas.dataset.fleetPlumes=String(gameRenderer.WebPlumes.grips.length);
     canvas.dataset.celestialEpoch=String(world.Engine.WebCelestialEpochMilliseconds);canvas.dataset.celestialSeconds=String(world.Engine.WebCelestialSeconds);canvas.dataset.trueScale="true";canvas.dataset.kilometersToScene=String(world.Engine.KilometersToScene);canvas.dataset.earthDiameter=String(earthDiameter);canvas.dataset.shipScale=String(world.WebShipScale);canvas.dataset.coreUnit=String(coreUnit);canvas.dataset.gameCoreUnit=String(gameCoreUnit);canvas.dataset.gameScale=String(gameScale);canvas.dataset.playerWorld=JSON.stringify([playerWorld.x,playerWorld.y,playerWorld.z]);
     const replacementWorld=world.Engine.Scene.RenderNodes.Transforms[world.Engine.GetRenderNode(world.ShipCore)].Model.GetTranslation().operatorAdd(world.WebSceneOrigin);canvas.dataset.replacementWorld=JSON.stringify([replacementWorld.x,replacementWorld.y,replacementWorld.z]);canvas.dataset.playerReplacement="SsiegE";
     gameRenderer.CannonballCopiedPixels = 0;
@@ -497,6 +500,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
     for (let ship = 0; ship < game.ShipState.SpaceshipManager.ShipCores.length; ++ship) for (const part of game.ShipState.SpaceshipManager.ShipParts[ship]) { const orbiter = game.ShipState.SpaceshipManager.Orbiters[part], weapon = game.ShipState.WeaponManager.Weapons[orbiter.Weapon]; if (ghg.drawShots(gameRenderer,game.ShipState,game.ShipState.WeaponManager.Shots[orbiter.Weapon],gameVP,llc.f2_t(game.DecoState.AnimationTime),game.ShipState.SpaceshipManager.ShipCores[ship],weapon,game.DrawCache) < 0) throw new Error("Projectile draw failed"); }
     canvas.dataset.projectileCopiedPixels = String(gameRenderer.CannonballCopiedPixels);
     canvas.dataset.webShotCount=String(gameRenderer.WebShotCount);canvas.dataset.projectileRenderer="WebGL geometry";
+    if(ghg.drawDebrisGPU(gameRenderer,game)<0)throw new Error("Debris GPU draw failed");canvas.dataset.sparks=String(game.DecoState.Debris.Particles.Position.length);canvas.dataset.sparksDrawn=String(gameRenderer.WebDebris?gameRenderer.WebDebris.count:0);
     canvas.dataset.shotDepth = gameRenderer.ShotRenderTarget ? "uint32" : "pending"; canvas.dataset.shotLineCapacity = String(game.DrawCache.ShotPixelCoords.LineCapacity || 0);
     device.bindFramebuffer(device.READ_FRAMEBUFFER,sceneTarget.Target); device.bindFramebuffer(device.DRAW_FRAMEBUFFER,null); device.blitFramebuffer(0,0,width,height,0,0,width,height,device.COLOR_BUFFER_BIT,device.NEAREST); device.bindFramebuffer(device.FRAMEBUFFER,null); canvas.dataset.gpuTarget = "RGBA8/D32F";
     canvas.dataset.frame = String(++frameCount); canvas.dataset.camera = cameraSelect.value; canvas.dataset.seconds = String(secondsTotal);

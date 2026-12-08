@@ -12,15 +12,110 @@
 	};
 	// Free/orbit navigation recovered from solar_system.js:createCameraControls.
 	// Use the current engine vectors and existing camera/time toolbar.
-	llc.createCameraControls = function(canvas, world, select) {
+	llc.createCameraControls = function(canvas, world, select, facts=new Map()) {
 		const mode=document.createElement("button");
 		mode.id="camera-mode";mode.type="button";select.after(mode);
 		const worldUp=new llc.n3(0,1,0),held=new Set(),distances=new Map();
 		const movementKeys=new Set(["KeyW","KeyS","KeyA","KeyD","Space","KeyQ","KeyC","KeyZ"]);
 		let tracking=true,fast=false,selection=null,position=null,front=null,targetCenter=null,distance=0,minimum=.01,selectedPlanet="earth";
-		const active=()=>select.value!=="game"&&select.value!=="ship";
-		function updateMode(){mode.textContent=tracking?"Orbit":"Free";mode.setAttribute("aria-pressed",String(tracking));mode.title="T: Free/Orbit · WASD: move · Q/Space: up · Z/C: down · Shift: faster · Shift+wheel: zoom";}
-		function toggleMode(){tracking=!tracking;updateMode();}
+		        const nodes=world.Engine.Scene.RenderNodes,earth=world.Engine.GetRenderNode(world.SolarSystem.EntityMap.Bodies[3]);
+        const earthRadius=nodes.BaseTransforms[earth].NodeSize.x*.5,earthRadiusKm=earthRadius/world.Engine.KilometersToScene;
+        const approachRadius=3,eyeHeight=.00002,atmosphereRadius=1.16,radians=Math.PI/180;
+        const smoothUnit=value=>{const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);};
+        let surface=null,bodyIndex=-1,bodyNode=-1,bodyRadius=0,bodyModel=null;
+        let up=new llc.n3(0,1,0),right=new llc.n3(1,0,0);
+    // Ceilings in km above the terrain: 30,000 ft, 100,000 ft, and the edge of space.
+    const earthFlightBands = [[9.144, 2], [30.48, 5], [100, 15], [Infinity, Infinity]];
+    const spaceAltitudeKm = earthFlightBands[2][0];
+    // Standard-atmosphere layer temperatures.
+    const airLayers = [[0, 288.15], [11, 216.65], [20, 216.65], [32, 228.65],
+      [47, 270.65], [51, 270.65], [71, 214.65], [84.852, 186.946]];
+    function soundSpeedKm(altitudeKm) {
+      let temperature = airLayers[airLayers.length - 1][1];
+      for(let i = 1; i < airLayers.length; ++i) {
+        const [top, atTop] = airLayers[i];
+        if(altitudeKm > top) continue;
+        const [base, atBase] = airLayers[i - 1];
+        temperature = atBase + (atTop - atBase) * (Math.max(0, altitudeKm) - base) / (top - base);
+        break;
+      }
+      return Math.sqrt(1.4 * 287.05 * temperature) / 1000;
+    }
+
+    // Spend the available real time in each band the step crosses, in flight order.
+    function flyEarthSegment(budget, lengthKm, fromKm, toKm, commandedSpeed) {
+      const climb = toKm >= fromKm, slope = toKm - fromKm;
+      let band = earthFlightBands.findIndex(([top]) => climb ? fromKm < top : fromKm <= top);
+      let start = 0;
+      while(start < 1 && budget.seconds > 0) {
+        const [top, mach] = earthFlightBands[band];
+        const boundary = climb ? top : (band ? earthFlightBands[band - 1][0] : -Infinity);
+        const end = slope ? Math.min(1, (boundary - fromKm) / slope) : 1;
+        const speed = Math.min(commandedSpeed, mach * soundSpeedKm(fromKm + start * slope));
+        const segment = (end - start) * lengthKm;
+        const seconds = Math.min(budget.seconds, segment / speed);
+        budget.km += seconds * speed;
+        budget.seconds -= seconds;
+        start = end;
+        band += climb ? 1 : -1;
+      }
+    }
+
+        // Curvature-following approach and terrain contact recovered from the live site.
+        const facePlanes=[];let maxFacePlaneLength=1;
+        function groundRadius(direction,node=bodyNode){
+            if(!facePlanes.length){
+                const graphics=world.Engine.Scene.Graphics,mesh=graphics.Meshes.Elements[nodes.RenderNodes[node].Mesh];
+                const indexBuffer=graphics.Buffers.Elements[mesh.GeometryBuffers[0]],positionBuffer=graphics.Buffers.Elements[mesh.GeometryBuffers[1]],data=indexBuffer.Data;
+                const Index=indexBuffer.Desc.Format.TotalBytes()===1?Uint8Array:indexBuffer.Desc.Format.TotalBytes()===2?Uint16Array:Uint32Array;
+                const indices=new Index(data.buffer,data.byteOffset,data.byteLength/Index.BYTES_PER_ELEMENT),vertices=new Float32Array(positionBuffer.Data.buffer,positionBuffer.Data.byteOffset,positionBuffer.Data.byteLength/4);
+                const vertex=index=>new llc.n3(vertices[indices[index]*3]*2,vertices[indices[index]*3+1]*2,vertices[indices[index]*3+2]*2);
+                for(let i=0;i<indices.length;i+=3){const a=vertex(i),normal=vertex(i+1).operatorSubtract(a).Cross(vertex(i+2).operatorSubtract(a)),offset=normal.Dot(a);if(Math.abs(offset)>1e-10){const plane=normal.operatorDivide(offset);facePlanes.push(plane);maxFacePlaneLength=Math.max(maxFacePlaneLength,plane.Length());}}
+            }
+            return 1/facePlanes.reduce((maximum,plane)=>Math.max(maximum,plane.Dot(direction)),0);
+        }
+        function landingBodyRadius(){const name=world.SolarSystem.PlanetarySystem.Body.Keys[bodyIndex],type=facts.get(name)?.subtype;return tracking&&bodyIndex>=0&&(type==="terrestrial"||type==="dwarf")?bodyRadius:0;}
+        function enterApproach(radius){
+            const radial=position.operatorSubtract(targetCenter).Normalized(),inverse=bodyModel.GetInverse();
+            const normal=inverse.TransformDirection(radial).Normalized();
+            const reference=up.LengthSquared()>.5&&Math.abs(up.Dot(radial))<.95?up:Math.abs(radial.y)<.95?worldUp:new llc.n3(1,0,0);
+            const tangent=reference.operatorSubtract(radial.operatorMultiply(reference.Dot(radial)));
+            const heading=inverse.TransformDirection(tangent).Normalized(),ground=groundRadius(normal);
+            surface={radius,normal,heading,ground,height:Math.max(eyeHeight,distance/radius-ground)};updateMode();
+        }
+        function moveAlongSurface(s,forward,sideways,angle){
+            const tangent=s.normal.Cross(s.heading).Normalized(),move=s.heading.operatorMultiply(forward).operatorAdd(tangent.operatorMultiply(sideways)).Normalize();
+            const rotation=new llc.quat(0,0,0,1).CreateFromAxisAngle(s.normal.Cross(move).Normalized(),angle);
+            s.normal=rotation.RotateVector(s.normal).Normalized();s.heading=rotation.RotateVector(s.heading).Normalized();s.ground=groundRadius(s.normal);
+        }
+        function approachPitch(ratio){return (24+66*smoothUnit((ratio-2)/(approachRadius-2)))*radians;}
+        function updateSurface(dt,forward,sideways,vertical,inputRate){
+            const s=surface,landed=s.height===eyeHeight;
+            if(landed&&vertical<=0&&(forward||sideways)){
+                const angularSpeed=bodyNode===earth?Math.min(.05,earthFlightBands[0][1]*soundSpeedKm(0)/(earthRadiusKm*inputRate*(maxFacePlaneLength+eyeHeight))):.05;
+                moveAlongSurface(s,forward,sideways,angularSpeed*dt);
+            }else if(vertical||forward){
+                for(let remaining=dt;remaining>0;){
+                    const step=Math.min(remaining,1/30);remaining-=step;
+                    const ratio=s.ground+s.height,speed=Math.min(1.1,.035+1.6*s.height);let travel=speed*step;
+                    const nearEarthAir=bodyNode===earth&&ratio-travel<=atmosphereRadius,bend=smoothUnit((atmosphereRadius-ratio)/(atmosphereRadius-1.035));
+                    const pitch=approachPitch(ratio)*(1-bend)+Math.PI/2*bend;
+                    if(bodyNode===earth&&(s.height-travel)*earthRadiusKm<=spaceAltitudeKm){const seconds=step/inputRate,budget={seconds,km:0},fromKm=s.height*earthRadiusKm,lengthKm=travel*earthRadiusKm,toKm=fromKm+lengthKm*(vertical||-forward*Math.sin(pitch));flyEarthSegment(budget,lengthKm,fromKm,toKm,lengthKm/seconds);travel=budget.km/earthRadiusKm;}
+                    if(vertical)s.height=Math.max(eyeHeight,s.height+vertical*travel);
+                    else{travel=forward>0?Math.min(travel,(s.height-eyeHeight)/Math.sin(pitch)):-travel;if(bend<1&&travel){const arcRadius=nearEarthAir?Math.max(ratio,ratio-travel*Math.sin(pitch)):ratio;moveAlongSurface(s,1,0,travel*Math.cos(pitch)/arcRadius);if(nearEarthAir)s.height=ratio-s.ground;}s.height=Math.max(eyeHeight,s.height-travel*Math.sin(pitch));}
+                    if(s.height===eyeHeight)break;
+                }
+            }
+            const radial=bodyModel.TransformDirection(s.normal).Normalized(),tangent=bodyModel.TransformDirection(s.heading).Normalized();
+            distance=(s.ground+s.height)*s.radius;position=targetCenter.operatorAdd(radial.operatorMultiply(distance));
+            const ratio=distance/s.radius,pitch=approachPitch(ratio)*smoothUnit((ratio-1.035)/(atmosphereRadius-1.035));
+            front=tangent.operatorMultiply(Math.cos(pitch)).operatorAdd(radial.operatorMultiply(-Math.sin(pitch))).Normalize();right=radial.Cross(tangent).Normalized();up=front.Cross(right).Normalized();
+            if(ratio>approachRadius&&(vertical>0||forward<0))surface=null;
+            if(!surface||landed!==(s.height===eyeHeight))updateMode();
+        }
+const active=()=>select.value!=="game"&&select.value!=="ship";
+		function updateMode(){mode.textContent=surface?(surface.height===eyeHeight?"Landed":"Approach"):tracking?"Orbit":"Free";mode.setAttribute("aria-pressed",String(tracking));mode.title="T: Free/Orbit · WASD: move · Q/Space: up · Z/C: down · Shift: faster · Shift+wheel: zoom";}
+		function toggleMode(){surface=null;tracking=!tracking;updateMode();}
 		updateMode();mode.addEventListener("click",()=>{toggleMode();mode.blur();});
 		select.addEventListener("change",()=>{held.clear();fast=false;});
 		window.addEventListener("keydown",event=>{
@@ -46,17 +141,19 @@
 		window.addEventListener("wheel",event=>{
 			if(!active()||!position||!event.shiftKey||event.ctrlKey||event.deltaY===0||!event.cancelable)return;
 			event.preventDefault();
-			const unit=event.deltaMode===1?3:event.deltaMode===2?1:100;
+			if(surface){if(event.deltaY<0)return;surface=null;updateMode();}
+const unit=event.deltaMode===1?3:event.deltaMode===2?1:100;
 			const toTarget=targetCenter.operatorSubtract(position),range=toTarget.Length();if(!range)return;
 			distance=Math.min(200,Math.max(minimum,range*Math.pow(.85,-event.deltaY/unit)));
-			position.AddScaled(toTarget,1-distance/range);
+			const radius=landingBodyRadius();if(radius&&distance<range&&range>=approachRadius*radius&&distance<=approachRadius*radius){distance=approachRadius*radius;position=targetCenter.operatorSubtract(toTarget.operatorMultiply(distance/range));enterApproach(radius);return;}
+position.AddScaled(toTarget,1-distance/range);
 		},{passive:false});
 		return function(duration,pose){
 			mode.disabled=!active();
 			if(!active()){held.clear();canvas.dataset.cameraMode="Follow";return pose;}
-			targetCenter=pose.target;
+			targetCenter=pose.target;bodyIndex=select.value==="earth"?3:select.value.startsWith("body-")?Number(select.value.slice(5)):-1;bodyNode=bodyIndex<0?-1:world.Engine.GetRenderNode(world.SolarSystem.EntityMap.Bodies[bodyIndex]);bodyRadius=bodyNode<0?0:nodes.BaseTransforms[bodyNode].NodeSize.x*.5;bodyModel=bodyNode<0?null:nodes.Transforms[bodyNode].Model;
 			if(selection!==select.value){
-				if(selection!==null)distances.set(selection,distance);
+				if(selection!==null)distances.set(selection,surface?minimum:distance);surface=null;updateMode();
 				selection=select.value;position=new llc.n3(pose.position.x,pose.position.y,pose.position.z);
 				const bodyIndex=selection==="earth"?3:selection.startsWith("body-")?Number(selection.slice(5)):-1;
 				if(world.SolarSystem.PlanetarySystem.Type[bodyIndex]===llc.CELESTIAL_BODY.Planet)selectedPlanet=selection;
@@ -65,15 +162,15 @@
 				minimum=selection==="original"?.01:pose.target.operatorSubtract(position).Length()/6*2.2;
 				position=pose.target.operatorSubtract(front.operatorMultiply(distance));
 			}
-			const right=(Math.abs(front.y)<.98?worldUp:new llc.n3(1,0,0)).Cross(front).Normalized();
-			const step=Math.max(minimum,distance*.25)*duration*.25*(fast?10:1),planarStep=step*.5;
-			position.AddScaled(front,planarStep*(Number(held.has("KeyW"))-Number(held.has("KeyS"))));
-			position.AddScaled(right,planarStep*(Number(held.has("KeyD"))-Number(held.has("KeyA"))));
-			position.AddScaled(worldUp,step*(Number(held.has("Space")||held.has("KeyQ"))-Number(held.has("KeyC")||held.has("KeyZ"))));
-			const toTarget=pose.target.operatorSubtract(position);distance=toTarget.Length();
-			if(tracking&&distance>1e-12)front=toTarget.Normalized();
-			canvas.dataset.cameraMode=tracking?"Orbit":"Free";canvas.dataset.cameraPosition=JSON.stringify([position.x,position.y,position.z]);canvas.dataset.cameraFront=JSON.stringify([front.x,front.y,front.z]);
-			return {position,target:position.operatorAdd(front.operatorMultiply(distance)),nearFar:new llc.minmax(Math.max(1e-14,Math.min(.1,distance*.005)),pose.nearFar.Max,llc.f2_t)};
+			            const inputRate=.25*(fast?10:1);let movementTime=Math.min(duration,.05)*inputRate;
+            const step=Math.max(minimum,distance*.25)*movementTime,planarStep=step*.5;
+            const forward=Number(held.has("KeyW"))-Number(held.has("KeyS")),sideways=Number(held.has("KeyD"))-Number(held.has("KeyA")),vertical=Number(held.has("Space")||held.has("KeyQ"))-Number(held.has("KeyC")||held.has("KeyZ"));
+            if(!surface&&forward>0){const radius=landingBodyRadius();distance=targetCenter.operatorSubtract(position).Length();if(radius&&distance-planarStep<=radius*approachRadius){if(distance>radius*approachRadius){const inbound=distance-radius*approachRadius;position.AddScaled(targetCenter.operatorSubtract(position),inbound/distance);movementTime*=1-inbound/planarStep;distance=radius*approachRadius;}enterApproach(radius);}}
+            if(surface)updateSurface(movementTime,forward,sideways,vertical,inputRate);
+            else{right=(Math.abs(front.y)<.98?worldUp:new llc.n3(1,0,0)).Cross(front).Normalized();position.AddScaled(front,planarStep*forward);position.AddScaled(right,planarStep*sideways);position.AddScaled(worldUp,step*vertical);const toTarget=pose.target.operatorSubtract(position);distance=toTarget.Length();if(tracking&&distance>1e-12)front=toTarget.Normalized();right=(Math.abs(front.y)<.98?worldUp:new llc.n3(1,0,0)).Cross(front).Normalized();up=front.Cross(right).Normalized();}
+            canvas.dataset.cameraSurface=surface?(surface.height===eyeHeight?"Landed":"Approach"):"";canvas.dataset.cameraAltitude=surface?String(surface.height*surface.radius/world.Engine.KilometersToScene):"";
+            canvas.dataset.cameraMode=tracking?"Orbit":"Free";canvas.dataset.cameraPosition=JSON.stringify([position.x,position.y,position.z]);canvas.dataset.cameraFront=JSON.stringify([front.x,front.y,front.z]);
+			return {position,target:position.operatorAdd(front.operatorMultiply(distance)),up,nearFar:new llc.minmax(surface?Math.max(1e-14,Math.min(distance*.005,surface.height*surface.radius*.25)):Math.max(1e-14,Math.min(.1,distance*.005)),pose.nearFar.Max,llc.f2_t)};
 		};
 	};
 })(globalThis.llc || (globalThis.llc = {}));

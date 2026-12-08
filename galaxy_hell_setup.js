@@ -11,18 +11,121 @@
 	ghg.shipGeometryBuildMissile = function shipGeometryBuildMissile(geometry) { llc.geometryBuildCylinder(geometry,2,8,.125,.125,new llc.n3(0,0,0,llc.f2_t),new llc.n3(1,1,1,llc.f2_t)); llc.geometryBuildCylinder(geometry,2,8,.125,.125,new llc.n3(0,0,0,llc.f2_t),new llc.n3(-1,1,1,llc.f2_t)); return 0; };
 	ghg.shipGeometryBuildBullet = function shipGeometryBuildBullet(geometry) { llc.geometryBuildCylinder(geometry,2,8,.125,.125,new llc.n3(0,0,0,llc.f2_t),new llc.n3(1,1,1,llc.f2_t)); llc.geometryBuildCylinder(geometry,2,8,.125,.001,new llc.n3(0,0,0,llc.f2_t),new llc.n3(-1,1,1,llc.f2_t)); return 0; };
 	ghg.shipGeometryBuildShred = function shipGeometryBuildShred(geometry) { llc.geometryBuildCylinder(geometry,2,8,.125,.125,new llc.n3(0,0,0,llc.f2_t),new llc.n3(1,1,1,llc.f2_t)); llc.geometryBuildCylinder(geometry,2,8,.125,.001,new llc.n3(0,0,0,llc.f2_t),new llc.n3(-1,1,1,llc.f2_t)); return 0; };
-	ghg.modelsSetup = function modelsSetup(shipState) {
+	  function buildModuleGeometry(type,mesh) {
+
+    const turn=2*Math.PI;
+
+    function surface(stacks,slices,vertex,uv,winding,radialNormals=false,seenFaces=null){
+      for(let row=0;row<stacks;++row)for(let column=0;column<slices;++column){
+        const corners=[[column,row],[column+1,row],[column,row+1],[column+1,row+1]],quad=corners.map(([x,y])=>new llc.n3(...vertex(x,y)));
+        const quadNormal=quad[3].operatorSubtract(quad[0]).Cross(quad[winding[2]].operatorSubtract(quad[winding[1]])).Normalize();
+        for(let first=0;first<winding.length;first+=3){const a=winding[first],b=winding[first+1],c=winding[first+2],normal=quad[b].operatorSubtract(quad[a]).Cross(quad[c].operatorSubtract(quad[a]));if(normal.LengthSquared()<1e-20)continue;
+          if(seenFaces){const key=[a,b,c].map(i=>[quad[i].x,quad[i].y,quad[i].z].map(value=>Math.round(value*1e7)).join(',')).sort().join(';');if(seenFaces.has(key))continue;seenFaces.add(key);}
+          normal.Normalize();for(const i of[a,b,c]){mesh.PositionIndices.push(mesh.Positions.length);mesh.Positions.push(quad[i]);mesh.Normals.push(radialNormals?quad[i].Normalized():quadNormal.LengthSquared()===0?normal:quadNormal);mesh.TextureCoords.push(new llc.n2(...uv(...corners[i],i),llc.f2_t));}
+        }
+      }
+    }
+    const vertical = [0, 1, 2, 1, 3, 2], horizontal = [0, 2, 1, 1, 2, 3];
+    function buildEngineHelix(mirror, seenFaces) {
+      surface(4, 8, (x, y) => {
+        const profile = Math.sin(Math.PI * y / 8);
+        return [.15 * mirror * profile * Math.sin(turn * x / 8),
+          .15 * profile * Math.cos(Math.PI * x / 8) - 1.1,
+          .15 * mirror * (Math.cos(turn * x / 8) - 1)];
+      }, (x, y) => [x / 8, y / 8], vertical, false, seenFaces);
+    }
+
+    function buildCylinder(stacks, radiusMin, radiusMax, centerY, offsetZ = 0) {
+      surface(stacks, 8, (x, y) => {
+        const radius = radiusMin + (radiusMax - radiusMin) * y / stacks;
+        return [radius * Math.cos(turn * x / 8), y - centerY, radius * Math.sin(turn * x / 8) - offsetZ];
+      }, (x, y) => [x / 8, y / stacks], horizontal);
+    }
+
+    function buildEngine() {
+      const helixFaces = new Set();
+      for(const mirror of [1, -1]) buildEngineHelix(mirror, helixFaces);
+      buildCylinder(1, .35, .25, 1);
+    }
+
+    function buildSphere(radius, latitudes = 5, longitudes = 8) {
+      surface(longitudes, latitudes, (x, y) => {
+        const latitude = Math.PI * x / latitudes, longitude = turn * y / longitudes;
+        return [radius * Math.sin(latitude) * Math.cos(longitude), radius * Math.cos(latitude),
+          radius * Math.sin(latitude) * Math.sin(longitude)];
+      }, (x, y) => [y / longitudes, x / latitudes], horizontal, true);
+    }
+
+    function buildFigure() {
+      surface(1, 8, (x, y) => {
+        const profile = Math.sin(Math.PI * y / 2);
+        return [profile * Math.cos(turn * x / 8), profile * Math.sin(turn * x / 8), Math.cos(Math.PI * x / 8)];
+      }, (x, y, i) => [i >> 1, i & 1], vertical);
+    }
+
+    function buildBox(size,x=0,z=0){
+      const params=new llc.SParamsBox();params.HalfSizes=new llc.n3(...size).operatorMultiply(.5);params.Origin=params.HalfSizes.operatorSubtract(new llc.n3(x,0,z));
+      llc.geometryBuildBox(mesh,params);
+    }
+    function buildWaferPanels() {
+      surface(1, 1, (x, y) => [1.5 * y - .75, 0, 1.5 * x - .75],
+        (x, y) => [y, x], vertical);
+    }
+
+  function buildGun() {
+      buildSphere(.7);
+      buildFigure();
+      buildCylinder(2, .125, .1, 0);
+    }
+
+    function buildShotgun() {
+      buildSphere(.35);
+      buildFigure();
+      for(const offset of [.25, -.25])
+        buildCylinder(2, .25, .125, 0, offset);
+    }
+
+    function buildWafer() {
+      buildBox([1.2, .5, 1.2]);
+      buildWaferPanels();
+    }
+
+    function buildWaferShotgun() {
+      for(const x of [-.25, .25])
+        for(const z of [-.25, .25]) buildBox([.3, 1.5, .3], x, z);
+      buildWaferPanels();
+    }
+
+    function buildCannon() {
+      buildSphere(.8);
+      surface(8, 8, (x, y) => {
+        const length = Math.hypot(.75, y);
+        return [.25 * .75 * Math.cos(turn * x / 8) / length, .5 + .8 * y / length,
+          .25 * .75 * Math.sin(turn * x / 8) / length];
+      }, (x, y) => [y / 8, x / 8], horizontal);
+    }
+
+    buildEngine();
+    const builders = {Gun: buildGun, Shotgun: buildShotgun, Wafer: buildWafer,
+      "Wafer Shotgun": buildWaferShotgun, Cannon: buildCannon};
+    builders[type]?.();
+    return mesh;
+  }
+
+
+ghg.modelsSetup = function modelsSetup(shipState,presentation=false) {
 		if (shipState.ModelNodes.size) return 0;
 		const engine = shipState.Engine, graphics = engine.Scene.Graphics, geometryQuads = Array.from({length:llc.SHIP_GEOMETRY.Nitro + 1},function () { return new llc.SGeometryQuads(); });
-		ghg.shipGeometryBuildEngine(geometryQuads[llc.SHIP_GEOMETRY.Engine]); ghg.shipGeometryBuildGun(geometryQuads[llc.SHIP_GEOMETRY.Gun]); ghg.shipGeometryBuildWafer(geometryQuads[llc.SHIP_GEOMETRY.Wafer]); ghg.shipGeometryBuildCannon(geometryQuads[llc.SHIP_GEOMETRY.Cannon]); ghg.shipGeometryBuildShotgun(geometryQuads[llc.SHIP_GEOMETRY.Shotgun]); ghg.shipGeometryBuildWaferShotgun(geometryQuads[llc.SHIP_GEOMETRY.WaferShotgun]); ghg.shipGeometryBuildCannonball(geometryQuads[llc.SHIP_GEOMETRY.Cannonball]); ghg.shipGeometryBuildRocket(geometryQuads[llc.SHIP_GEOMETRY.Rocket]); ghg.shipGeometryBuildMissile(geometryQuads[llc.SHIP_GEOMETRY.Missile]); ghg.shipGeometryBuildBullet(geometryQuads[llc.SHIP_GEOMETRY.Bullet]); ghg.shipGeometryBuildShred(geometryQuads[llc.SHIP_GEOMETRY.Shred]);
+		if(!presentation){ghg.shipGeometryBuildEngine(geometryQuads[llc.SHIP_GEOMETRY.Engine]); ghg.shipGeometryBuildGun(geometryQuads[llc.SHIP_GEOMETRY.Gun]); ghg.shipGeometryBuildWafer(geometryQuads[llc.SHIP_GEOMETRY.Wafer]); ghg.shipGeometryBuildCannon(geometryQuads[llc.SHIP_GEOMETRY.Cannon]); ghg.shipGeometryBuildShotgun(geometryQuads[llc.SHIP_GEOMETRY.Shotgun]); ghg.shipGeometryBuildWaferShotgun(geometryQuads[llc.SHIP_GEOMETRY.WaferShotgun]);} ghg.shipGeometryBuildCannonball(geometryQuads[llc.SHIP_GEOMETRY.Cannonball]); ghg.shipGeometryBuildRocket(geometryQuads[llc.SHIP_GEOMETRY.Rocket]); ghg.shipGeometryBuildMissile(geometryQuads[llc.SHIP_GEOMETRY.Missile]); ghg.shipGeometryBuildBullet(geometryQuads[llc.SHIP_GEOMETRY.Bullet]); ghg.shipGeometryBuildShred(geometryQuads[llc.SHIP_GEOMETRY.Shred]);
 		llc.geometryBuildCube(geometryQuads[llc.SHIP_GEOMETRY.Cube],new llc.n3(1,1,1,llc.f2_t)); llc.geometryBuildSphere(geometryQuads[llc.SHIP_GEOMETRY.Sphere],16,16,.5,new llc.n3(0,0,0,llc.f2_t)); llc.geometryBuildCylinder(geometryQuads[llc.SHIP_GEOMETRY.Cylinder],1,32,.5,.5,new llc.n3(0,0,0,llc.f2_t),new llc.n3(1,1,1,llc.f2_t));
 		for (let iModel = 0; iModel < geometryQuads.length; ++iModel) {
-			const source = geometryQuads[iModel]; if (source.Triangles.length === 0) continue;
+			const source=geometryQuads[iModel],name=presentation&&iModel>=llc.SHIP_GEOMETRY.Engine&&iModel<=llc.SHIP_GEOMETRY.WaferShotgun?Object.keys(llc.SHIP_GEOMETRY).find(name=>llc.SHIP_GEOMETRY[name]===iModel):null,presentationType=name==="WaferShotgun"?"Wafer Shotgun":name;if(source.Triangles.length===0&&!presentationType)continue;
 			const entity = engine.CreateEntityFromGeometry(Object.keys(llc.SHIP_GEOMETRY).find(function (name) { return llc.SHIP_GEOMETRY[name] === iModel; }),new llc.n3(.5,.5,.5,llc.f2_t),false,iModel,shipState.ModelNodes,function (geometry) {
-				for (let iTriangle = 0; iTriangle < source.Triangles.length; ++iTriangle) { const triangle = source.Triangles[iTriangle], uv = source.TextureCoords[iTriangle], first = geometry.Positions.length; geometry.Positions.push(triangle.A.f2(),triangle.B.f2(),triangle.C.f2()); geometry.TextureCoords.push(uv.A.f2(),uv.B.f2(),uv.C.f2()); const normal = source.Normals[Math.trunc(iTriangle / 2)]; geometry.Normals.push(normal && normal.f2(),normal && normal.f2(),normal && normal.f2()); geometry.PositionIndices.push(first,first+1,first+2); } return 0;
+				if(presentationType){buildModuleGeometry(presentationType,geometry);return 0;}
+for (let iTriangle = 0; iTriangle < source.Triangles.length; ++iTriangle) { const triangle = source.Triangles[iTriangle], uv = source.TextureCoords[iTriangle], first = geometry.Positions.length; geometry.Positions.push(triangle.A.f2(),triangle.B.f2(),triangle.C.f2()); geometry.TextureCoords.push(uv.A.f2(),uv.B.f2(),uv.C.f2()); const normal = source.Normals[Math.trunc(iTriangle / 2)]; geometry.Normals.push(normal && normal.f2(),normal && normal.f2(),normal && normal.f2()); geometry.PositionIndices.push(first,first+1,first+2); } return 0;
 			});
 			if (entity < 0) return -1;
-			const node = shipState.GetNode(entity), slice = new llc.SGeometrySlice(); slice.Slice = new llc.range(0,source.Triangles.length * 3,llc.u2_t); graphics.Meshes.Elements[node.Mesh].GeometrySlices.push(slice); node.Slice = 0; if (engine.SetHidden(entity,true) < 0) return -1;
+			const node = shipState.GetNode(entity), slice = new llc.SGeometrySlice(); const indices=graphics.Buffers.Elements[graphics.Meshes.Elements[node.Mesh].GeometryBuffers[0]];slice.Slice=new llc.range(0,indices.Data.length/indices.Desc.Format.TotalBytes(),llc.u2_t); graphics.Meshes.Elements[node.Mesh].GeometrySlices.push(slice); node.Slice = 0; if (engine.SetHidden(entity,true) < 0) return -1;
 		}
 		engine.Entities.clear(); engine.Integrator.Clear(); if (shipState.BindShaders() < 0) return -1;
 		const baseColors = new llc.array_pod(); for (let i = 0; i < 4096; ++i) baseColors.push_back(new llc.SColorFloat(llc.f2_t(llc.noiseNormal1D(llc.rand())),llc.f2_t(llc.noiseNormal1D(llc.rand())),llc.f2_t(llc.noiseNormal1D(llc.rand())),1));
@@ -67,7 +170,7 @@
 		}
 		return indexShip;
 	};
-	ghg.solarSystemSetup = function solarSystemSetup(solarSystem,windowSize) { if (ghg.modelsSetup(solarSystem.ShipState) < 0) return -1; solarSystem.DecoState.FontManager.Fonts.length = 0; if (llc.rasterFontDefaults(solarSystem.DecoState.FontManager) < 0 || ghg.stageSetup(solarSystem) < 0) return -1; const matrixProjection = solarSystem.ShipState.Scene.Global.MatrixProjection; matrixProjection.FieldOfView(llc.math_pi * .25,windowSize.x/windowSize.y,.01,500); const matrixViewport = new llc.m4(null,llc.f2_t); matrixViewport.ViewportLH(windowSize.u1()); matrixProjection.Assign(matrixProjection.operatorMultiply(matrixViewport)); return 0; };
+	ghg.solarSystemSetup = function solarSystemSetup(solarSystem,windowSize,presentation=false) { if (ghg.modelsSetup(solarSystem.ShipState,presentation) < 0) return -1; solarSystem.DecoState.FontManager.Fonts.length = 0; if (llc.rasterFontDefaults(solarSystem.DecoState.FontManager) < 0 || ghg.stageSetup(solarSystem) < 0) return -1; const matrixProjection = solarSystem.ShipState.Scene.Global.MatrixProjection; matrixProjection.FieldOfView(llc.math_pi * .25,windowSize.x/windowSize.y,.01,500); const matrixViewport = new llc.m4(null,llc.f2_t); matrixViewport.ViewportLH(windowSize.u1()); matrixProjection.Assign(matrixProjection.operatorMultiply(matrixViewport)); return 0; };
 	ghg.solarSystemReset = function solarSystemReset(solarSystem) {
 		solarSystem.ShipControllers.clear(); if (solarSystem.ShipState.Clear() < 0) return -1; solarSystem.DecoState = new ghg.SDecoState(); solarSystem.PlayState = new ghg.SPlayState(); llc.rasterFontDefaults(solarSystem.DecoState.FontManager); solarSystem.PilotsReset(); return 0;
 	};
