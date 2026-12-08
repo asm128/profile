@@ -136,7 +136,7 @@ layout(location=1) in vec3 normal;
     
 #else
 precision mediump float;
-uniform vec4 color;uniform vec3 orbitParameters;uniform highp float orbitWaveFrequency,orbitBodyRadius;uniform mediump float time;in highp vec3 orbitPosition;in highp vec2 orbitBodyOffset;in highp vec2 uv;out vec4 fragmentColor;
+uniform vec4 color;uniform float orbitOpacity;uniform vec3 orbitParameters;uniform highp float orbitWaveFrequency,orbitBodyRadius;uniform mediump float time;in highp vec3 orbitPosition;in highp vec2 orbitBodyOffset;in highp vec2 uv;out vec4 fragmentColor;
       vec4 shadeOrbit() {
         bool link = uv.y >= 2.0;
         float orbitDiameter = orbitParameters.x;
@@ -165,6 +165,6 @@ uniform vec4 color;uniform vec3 orbitParameters;uniform highp float orbitWaveFre
       }
 
 
-void main(){fragmentColor=shadeOrbit();}
+void main(){fragmentColor=shadeOrbit();fragmentColor.a=clamp(fragmentColor.a,0.0,1.0)*orbitOpacity;}
 
 #endif
