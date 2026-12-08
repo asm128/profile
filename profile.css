@@ -254,6 +254,12 @@ footer { padding: 16px 0 24px; color: var(--muted); }
 .game-options-menu button,.game-options-menu select { min-height:32px; font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); }
 .game-options-menu button { cursor:pointer; }
 .game-options-menu button:hover,.game-options summary:hover { color:var(--accent); }
+.game-options-menu { min-width:218px; max-height:calc(100vh - 90px); overflow-y:auto; }
+.game-options-menu button:disabled { opacity:.4; cursor:default; }
+#game-save-notice { max-width:190px; color:var(--muted); font:11px/1.5 Consolas,monospace; }
+#scene-pause { width:28px; height:28px; padding:0; color:var(--accent); background:transparent; border:1px solid var(--line); cursor:pointer; }
+@media(max-width:600px) { .solar-camera-controls input[type="range"] { width:65px; }.solar-camera-controls { gap:5px; font-size:11px; }.game-options-menu { min-width:205px; } }
+@media(max-width:500px) { .solar-camera-controls { max-width:calc(100vw - 24px); flex-wrap:wrap; justify-content:flex-end; }.solar-camera-controls select { max-width:125px; } }
 .pilot-name-list { display:grid; gap:5px; }
 .pilot-name-list [hidden] { display:none; }
 .pilot-name-list canvas,.pilot-name-editor canvas { image-rendering:pixelated; }

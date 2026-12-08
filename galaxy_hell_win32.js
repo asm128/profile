@@ -76,7 +76,7 @@
 				if (ghg.getShipRenderNodes(game,iShip,cache.ShipNodes) < 0) return -1;
 				for (const node of cache.ShipNodes) { const material = new llc.SRenderMaterial(graphics.Skins.Elements[scene.RenderNodes.RenderNodes[node].Skin].Material); material.Emission = new llc.n3(emission.r,emission.g,emission.b,llc.f2_t); if (llc.d3dDrawEngineNode(renderer,scene,node,renderer.RenderCache.LightsWorld,material,renderer.WebProjectilePresentation?0:1) < 0) return -1; ++drawn; }
 			}
-			if (iShip < game.PlayState.Constants.Players && !ship.Team) if (ghg.drawShipLabelGPU(renderer,game,iShip,matrixVP,metrics) < 0) return -1;
+			if (renderer.WebShowPilotLabels!==false && iShip < game.PlayState.Constants.Players && !ship.Team) if (ghg.drawShipLabelGPU(renderer,game,iShip,matrixVP,metrics) < 0) return -1;
 		}
 		if (ghg.drawExplosionsGPU(renderer,game) < 0) return -1;
 		renderer.DrawnNodes = drawn; return 0;

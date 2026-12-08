@@ -39,7 +39,8 @@
             world.Engine.SetRotation(wheel,new llc.n3(0,0,0,llc.f2_t));world.Engine.SetRotation(grip,new llc.n3(0,0,0,llc.f2_t));return servo;
         });
         let previousPoseSeconds=0;
-        world.SolarSystem.EntityMap.GravityCenters.forEach(function(entity,index){if(world.SolarSystem.PlanetarySystem.Body.Values[index].Detail.Planet.RingSystem)NodeKinds.set(world.Engine.GetRenderNode(entity),31);});
+        // Native gravity-center meshes are diagnostic spheres, not planetary rings.
+        // psGravityCenter already suppresses them in the web presentation.
         world.Engine.Entities.Names.forEach(function(name,index){if(name==="Energy Disc"&&world.Engine.Entities.Entities[index].Parent===world.ShipRing)NodeKinds.set(world.Engine.GetRenderNode(index),12);});
         let seed=(Math.random()*4294967296)>>>0;
         function skyRandom(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
