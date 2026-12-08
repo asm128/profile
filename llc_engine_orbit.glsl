@@ -60,8 +60,8 @@ layout(location=1) in vec3 normal;
             vertex.xz = mix(orbitFocus, orbitBodyPosition, texCoord.x)
               + linkNormal * (texCoord.y - 2.5) * 1.57079633 * orbitDialHalfWidth;
           } else {
-            // Keep the outer edge on the orbit and make the band one body diameter wide.
-            vertex.xz = normalize(vertex.xz) * (0.5 - texCoord.y * 2.0 * orbitBodyRadius);
+            // Keep the existing orbit edge; the band is six percent of the body diameter.
+            vertex.xz = normalize(vertex.xz) * (0.5 - texCoord.y * 2.0 * orbitBodyRadius * .06);
             orbitBodyOffset = vertex.xz - orbitBodyPosition;
           }
         }
@@ -73,7 +73,7 @@ layout(location=1) in vec3 normal;
         gl_Position = mvp * vec4(vertex, 1.0);
         if(effect == 7 && texCoord.y < 2.0) {
           vec2 radial = normalize(position.xz);
-          vec4 center = mvp * vec4(radial.x * (0.5 - orbitBodyRadius), vertex.y, radial.y * (0.5 - orbitBodyRadius), 1.0);
+          vec4 center = mvp * vec4(radial.x * (0.5 - orbitBodyRadius * .06), vertex.y, radial.y * (0.5 - orbitBodyRadius * .06), 1.0);
           vec4 tangent = mvp * vec4(-radial.y, 0.0, radial.x, 0.0);
           vec2 direction = (tangent.xy * center.w - center.xy * tangent.w) * linkViewport;
           float span = length(direction);
@@ -156,8 +156,10 @@ uniform vec4 color;uniform float orbitOpacity;uniform vec3 orbitParameters;unifo
           rgb = mix(base, vec3(1.0), 0.30 * wave);
         }
         if(link) {
-          float across = 1.0 - smoothstep(0.2, 0.5, abs(uv.y - 2.5));
-          return vec4(rgb, min(.50, color.a * 1.6) * across * mix(0.65, 1.0, diffuseFactor) * orbitParameters.y);
+          float across = abs(uv.y - 2.5) * 2.0;
+          float halo = exp(-5.0 * across * across) * (1.0 - smoothstep(.85,1.0,across));
+          float core = exp(-90.0 * across * across),wave=pow(diffuseFactor,8.0);
+          return vec4(mix(rgb,vec3(1.0),core*wave*.8),min(.50,color.a*(halo*(.18+.65*wave)+core*.45))*orbitParameters.y);
         }
         float clearance = smoothstep(orbitBodyRadius, orbitBodyRadius * 1.6, length(orbitBodyOffset));
         float edge = 1.0 - abs(uv.y - 0.5) * 2.0;

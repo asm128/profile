@@ -364,7 +364,7 @@
     function makePanel(rows, face, orbitColor) {
       const {width: glyphWidth, height: glyphHeight, top} = face;
       const panel = document.createElement("canvas");
-      panel.width = Math.max(...rows.map(row => row.length)) * glyphWidth + 12;
+      panel.width = Math.max(0,...rows.map(row => row.length)) * glyphWidth + 12;
       panel.height = rows.length * glyphHeight + 8;
       const pixels = panel.getContext("2d");
       rows.forEach((row, y) => {
@@ -555,7 +555,7 @@
     };
   function orbitRing() {
     const ring = {Positions: [], Normals: [], TextureCoords: [], PositionIndices: []};
-    const slices = 256, stride = slices + 1;
+    const slices = 8192, stride = slices + 1;
     for(let edge = 0; edge < 2; ++edge) {
       const radius = edge === 0 ? .5 : .45;
       for(let i = 0; i <= slices; ++i) {
@@ -599,7 +599,7 @@
             const node=engine.GetRenderNode(entityMap.Orbits[index]),body=engine.GetRenderNode(entityMap.Bodies[index]);if(nodes.Flags[node].NoDraw)continue;
             const model=nodes.BaseTransforms[node].Model.operatorMultiply(nodes.Transforms[node].Model),center=nodes.Transforms[body].Model.GetTranslation(),local=model.GetInverse().Transform(center),diameter=nodes.BaseTransforms[node].NodeSize.x,radius=nodes.BaseTransforms[body].NodeSize.x*.5,name=solarSystem.Body.Keys[index],color=orbitColors.get(name)||[1,1,1],skin=engine.Scene.Graphics.Skins.Elements[nodes.RenderNodes[node].Skin];
             orbit.matrix.set(model.operatorMultiply(scene.VP).Value);gl.uniformMatrix4fv(u.mvp,false,orbit.matrix);orbit.matrix.set(model.Value);gl.uniformMatrix4fv(u.orbitModel,false,orbit.matrix);orbit.matrix.set(model.operatorMultiply(scene.View).Value);gl.uniformMatrix4fv(u.modelView,false,orbit.matrix);
-            gl.uniform1f(u.orbitDialHalfWidth,.00001*(radius/(diameter*.5))/jupiterBodyToOrbit);gl.uniform1f(u.orbitBodyRadius,radius/diameter);const base=nodes.BaseTransforms[node],bodyPosition=base.OrbitBodyPosition||[local.x,local.z];gl.uniform2f(u.orbitBodyPosition,bodyPosition[0],bodyPosition[1]);gl.uniform1f(u.orbitEccentricity,base.OrbitEccentricity||0);gl.uniform4f(u.color,color[0],color[1],color[2],Math.max(.27,Math.min(.62,.27*Math.sqrt(jupiterRadius/radius))));gl.uniform3f(u.orbitParameters,diameter,1,name==="Pluto"?1:0);gl.uniform1f(u.orbitWaveFrequency,solarSystem.Type[index]===llc.CELESTIAL_BODY.Moon?1000:1);gl.drawElements(gl.TRIANGLES,orbit.count,gl.UNSIGNED_SHORT,0);++count;
+            gl.uniform1f(u.orbitDialHalfWidth,.0000035*(radius/(diameter*.5))/jupiterBodyToOrbit);gl.uniform1f(u.orbitBodyRadius,radius/diameter);const base=nodes.BaseTransforms[node],bodyPosition=base.OrbitBodyPosition||[local.x,local.z];gl.uniform2f(u.orbitBodyPosition,bodyPosition[0],bodyPosition[1]);gl.uniform1f(u.orbitEccentricity,base.OrbitEccentricity||0);gl.uniform4f(u.color,color[0],color[1],color[2],Math.max(.27,Math.min(.62,.27*Math.sqrt(jupiterRadius/radius))));gl.uniform3f(u.orbitParameters,diameter,1,name==="Pluto"?1:0);gl.uniform1f(u.orbitWaveFrequency,solarSystem.Type[index]===llc.CELESTIAL_BODY.Moon?1000:1);gl.drawElements(gl.TRIANGLES,orbit.count,gl.UNSIGNED_SHORT,0);++count;
         }
         renderer.PlanetaryOrbitCount=count;gl.depthMask(true);gl.depthFunc(gl.LESS);gl.disable(gl.BLEND);return 0;
     };
