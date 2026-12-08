@@ -127,8 +127,9 @@ const active=()=>select.value!=="game"&&select.value!=="ship";
 			const planets=world.SolarSystem.PlanetarySystem.Body.Keys.filter((_,index)=>world.SolarSystem.PlanetarySystem.Type[index]===llc.CELESTIAL_BODY.Planet);
 			let name;
 			if(event.code==="Tab"){
-				const cycle=["body-0",selectedPlanet,"body-4"],current=cycle.indexOf(select.value);
-				name=cycle[current<0?(event.shiftKey?2:0):(current+(event.shiftKey?2:1))%3];
+				const system=world.SolarSystem.PlanetarySystem,parent=selectedPlanet==="earth"?3:Number(selectedPlanet.slice(5));
+				const cycle=["body-0",selectedPlanet,...system.Body.Keys.flatMap((_,index)=>system.Parent[index]===parent&&system.Type[index]===llc.CELESTIAL_BODY.Moon?["body-"+index]:[])],current=cycle.indexOf(select.value);
+				name=cycle[current<0?(event.shiftKey?cycle.length-1:0):(current+(event.shiftKey?cycle.length-1:1))%cycle.length];
 			}else if(/^[0-9]$/.test(event.key)){
 				const number=Number(event.key),index=world.SolarSystem.PlanetarySystem.Body.Keys.indexOf(planets[number-1]);
 				name=number===0?"original":index===3?"earth":index>=0?"body-"+index:undefined;
@@ -157,6 +158,7 @@ position.AddScaled(toTarget,1-distance/range);
 				selection=select.value;position=new llc.n3(pose.position.x,pose.position.y,pose.position.z);
 				const bodyIndex=selection==="earth"?3:selection.startsWith("body-")?Number(selection.slice(5)):-1;
 				if(world.SolarSystem.PlanetarySystem.Type[bodyIndex]===llc.CELESTIAL_BODY.Planet)selectedPlanet=selection;
+				else if(world.SolarSystem.PlanetarySystem.Type[bodyIndex]===llc.CELESTIAL_BODY.Moon){const parent=world.SolarSystem.PlanetarySystem.Parent[bodyIndex];selectedPlanet=parent===3?"earth":"body-"+parent;}
 				front=pose.target.operatorSubtract(position).Normalized();
 				distance=distances.get(selection)??(selection==="original"?20:pose.target.operatorSubtract(position).Length());
 				minimum=selection==="original"?.01:pose.target.operatorSubtract(position).Length()/6*2.2;
