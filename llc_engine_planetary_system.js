@@ -758,10 +758,11 @@
         const gl=renderer.DeviceResources,reader=new llc.SJSONReader();if(llc.jsonParse(reader,table.textContent)<0)return -1;
         const sampler=gl.createSampler();gl.samplerParameteri(sampler,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.samplerParameteri(sampler,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.samplerParameteri(sampler,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.samplerParameteri(sampler,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);renderer.WebPresentation.Sampler=sampler;renderer.PlanetaryTextureCount=0;renderer.PlanetaryTextureExpected=0;renderer.PlanetaryTextureDimensions=[];
         graphics.Surfaces.Names.forEach(function(name,index){
-            const file=name.slice(name.lastIndexOf("/")+1).toLowerCase(),value=llc.jsonObjectValueGet(reader,0,file);if(value<0)return;
+            const surface=graphics.Surfaces.Elements[index],file=name.slice(name.lastIndexOf("/")+1).toLowerCase(),value=llc.jsonObjectValueGet(reader,0,file);if(value<0&&!surface.Source)return;
             ++renderer.PlanetaryTextureExpected;const image=new Image(),texture=renderer.ShaderResourceView[index];
-            image.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);renderer.PlanetaryTextureDimensions.push({file,width:image.width,height:image.height});++renderer.PlanetaryTextureCount;};
-            image.src=reader.View[value];
+            image.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);surface.Desc.Dimensions=new llc.n2(image.width,image.height,llc.u1_t);renderer.PlanetaryTextureDimensions.push({file,width:image.width,height:image.height});++renderer.PlanetaryTextureCount;};
+            image.onerror=()=>{gl.canvas.dataset.error="Texture image load failed: "+file;console.error(gl.canvas.dataset.error);};
+            image.src=surface.Source||reader.View[value];
         });
         return 0;
     };

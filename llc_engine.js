@@ -160,6 +160,15 @@
 			if (index !== -1) return this.Images.Values[index];
 			index = this.Scene.Graphics.Surfaces.Create(filePath);
 			const surface = this.Scene.Graphics.Surfaces.Elements[index];
+			if (this.WebTextureSources) {
+				surface.Source = this.WebTextureSources[fileName.toLowerCase()];
+				if (!surface.Source) return -1;
+				surface.Desc.Dimensions = new llc.n2(1, 1, llc.u1_t);
+				surface.Desc.BitDepth = 8;
+				surface.Desc.ColorType = llc.COLOR_TYPE.BGRA;
+				surface.Data = new Uint8Array([255, 255, 255, 255]);
+				return index;
+			}
 			if (llc.pngFileLoad(this.PNGCache, filePath, surface.Data) < 0) return -1;
 			surface.Desc.Dimensions = new llc.n2(this.PNGCache.Header.Size.x, this.PNGCache.Header.Size.y, llc.u1_t);
 			surface.Desc.BitDepth = this.PNGCache.Header.BitDepth;

@@ -91,7 +91,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 25415039, count: 107};
+const homepageSourceSnapshot = {bytes: 2184024, count: 107};
 
 const appendSectionHeading = (section, data) => {
   section.append(element("div", "label", data.label));
@@ -296,6 +296,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   if (!device) throw new Error("WebGL2 is unavailable");
   const world = {SolarSystem:new llc.SEnginePlanetarySystem(), Camera:new llc.SCamera(), ShipCore:llc.EID_INVALID, ShipRing:llc.EID_INVALID, ShipEngines:[], ShipWeapons:[], Engine:new llc.SEngine()};
   world.Engine.WebTrueScale=true;
+  world.Engine.WebTextureSources=JSON.parse(document.getElementById("planet-texture-data").textContent);
   llc.rasterFontDefaults(world.Engine.Scene.Graphics.Fonts);
   if (ssg.ssiegeGameSetup(world) < 0) throw new Error("ssiegeGameSetup failed");
   world.Engine.Update(0);
@@ -421,15 +422,15 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   gameRenderer.WebProjectilePresentation=true;
   const sceneTarget = new llc.SD3DRenderTarget();
   const graphics = world.Engine.Scene.Graphics;
+  const updateSpaceshipPresentation=llc.createSpaceshipPresentation(renderer,world);
   if (llc.d3dCreateBuffersFromEngineMeshes(device, graphics.Meshes, graphics.Buffers, renderer.IndexBuffer, renderer.VertexBuffer) < 0) throw new Error("Mesh upload failed");
   if (llc.d3dCreateTexturesFromEngineSurfaces(device, graphics.Surfaces, renderer.ShaderResourceView) < 0) throw new Error("Texture upload failed");
+  if(llc.restorePlanetaryTextures(renderer,graphics,document.getElementById("planet-texture-data"))<0)throw new Error("Planet texture table failed");
   if (llc.d3dCreatePixelShadersFromEngineShaders(device, graphics.Shaders, renderer.PixelShader,"#define LLC_WEB_PRESENTATION\n") < 0) throw new Error("Shader compilation failed");
   const drawPlanetReadouts=llc.createPlanetReadouts(renderer,canvas,world.SolarSystem.PlanetarySystem,world.SolarSystem.EntityMap,world.Engine);
   const updateCelestial=llc.createPlanetaryMotion(world.Engine,world.SolarSystem.PlanetarySystem,world.SolarSystem.EntityMap,renderer.PlanetaryFacts);
-  const updateSpaceshipPresentation=llc.createSpaceshipPresentation(renderer,world);
   const updateCamera=llc.createCameraControls(canvas,world,cameraSelect);
   renderer.WebPresentation.FieldOfView=llc.math_pi/3;
-  if(llc.restorePlanetaryTextures(renderer,graphics,document.getElementById("planet-texture-data"))<0)throw new Error("Planet texture table failed");
   canvas.dataset.entities = String(world.Engine.Entities.size); canvas.dataset.bodies = String(world.SolarSystem.PlanetarySystem.Body.size);
   canvas.dataset.cranes = String(world.Engine.GetChildren(world.ShipCore).filter(function (id) { return world.Engine.Entities.Names[id] === "Ship Crane"; }).length);
   canvas.dataset.depthClamp = String(Boolean(device.getExtension("EXT_depth_clamp")));
