@@ -7,11 +7,11 @@
 <link rel="stylesheet" href="../profile.css">
 <style>
 html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#000; color:#aab7c0; font:13px monospace; }
-canvas { display:block; width:100%; height:100%; }
-.controls { position:fixed; left:12px; bottom:12px; display:flex; gap:8px; align-items:center; padding:8px; border:1px solid #285845; background:#07110dd9; }
+#webgl-canvas { display:block; width:100%; height:100%; }
+.controls { position:fixed; left:12px; right:auto; bottom:12px; display:flex; gap:8px; align-items:center; padding:8px; border:1px solid #285845; background:#07110dd9; }
 .controls select,.controls button { background:#18252a; color:#e3e9ed; border:1px solid #617078; padding:4px; }
 .controls input { width:132px; }
-.controls button { width:28px; height:28px; }
+.controls > button { width:28px; height:28px; }
 #status { position:fixed; top:12px; left:12px; background:#000a; padding:6px; white-space:pre; pointer-events:none; }
 .interface-hidden #status { display:none; }
 </style>
@@ -116,7 +116,7 @@ canvas { display:block; width:100%; height:100%; }
 
 <canvas id="webgl-canvas"></canvas>
 <div id="status">Loading SsiegE…</div>
-<div class="controls">
+<div class="controls solar-camera-controls">
 <label for="camera">Camera</label><select id="camera"><option value="original">Solar system</option><option value="earth">Earth</option><option value="game" selected>Galaxy Hell</option><option value="ship">SsiegE ship</option></select>
 <input id="time" type="range" min="0" max="2.5" step="0.01" value="1" aria-label="Time scale"><output id="time-value" for="time">1.00×</output>
 <details id="game-menu" class="game-options">
