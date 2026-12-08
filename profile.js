@@ -91,7 +91,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 25408056, count: 107};
+const homepageSourceSnapshot = {bytes: 25415039, count: 107};
 
 const appendSectionHeading = (section, data) => {
   section.append(element("div", "label", data.label));
@@ -317,6 +317,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   gameDomain.Scale(new llc.n3(gameScale,gameScale,gameScale,llc.f3_t),true);
   const gameInput = {KeyboardCurrent:{KeyState:new Uint8Array(256)}};
   let controller = game.ShipControllers[0];
+  cameraSelect.addEventListener("change",()=>{Object.assign(controller,new ghg.SShipController());gameInput.KeyboardCurrent.KeyState.fill(0);});
   const pauseButton=document.getElementById("pause-game");
   const quickPause=document.createElement("button");quickPause.id="scene-pause";quickPause.type="button";document.getElementById("game-menu").before(quickPause);
   function showPauseState(){const paused=Boolean(game.PlayState.GlobalState.Paused);pauseButton.textContent=paused?"Resume":"Pause";quickPause.textContent=paused?"▶":"Ⅱ";quickPause.title=paused?"Resume scene":"Pause scene";quickPause.setAttribute("aria-label",quickPause.title);quickPause.setAttribute("aria-pressed",String(paused));}
@@ -402,6 +403,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   });
   function gameKey(event,value) {
    if(nameDialog.open)return;
+   if(cameraSelect.value!=="game"&&cameraSelect.value!=="ship")return;
    if (value && ["INPUT","SELECT","BUTTON","SUMMARY"].includes(event.target.tagName)) return;
    const keys = gameInput.KeyboardCurrent.KeyState; keys[event.keyCode] = value;
    if (event.code === "ShiftLeft") keys[160] = value; if (event.code === "ShiftRight") keys[161] = value; if (event.code === "ControlLeft") keys[162] = value; if (event.code === "ControlRight") keys[163] = value;
@@ -425,6 +427,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   const drawPlanetReadouts=llc.createPlanetReadouts(renderer,canvas,world.SolarSystem.PlanetarySystem,world.SolarSystem.EntityMap,world.Engine);
   const updateCelestial=llc.createPlanetaryMotion(world.Engine,world.SolarSystem.PlanetarySystem,world.SolarSystem.EntityMap,renderer.PlanetaryFacts);
   const updateSpaceshipPresentation=llc.createSpaceshipPresentation(renderer,world);
+  const updateCamera=llc.createCameraControls(canvas,world,cameraSelect);
   renderer.WebPresentation.FieldOfView=llc.math_pi/3;
   if(llc.restorePlanetaryTextures(renderer,graphics,document.getElementById("planet-texture-data"))<0)throw new Error("Planet texture table failed");
   canvas.dataset.entities = String(world.Engine.Entities.size); canvas.dataset.bodies = String(world.SolarSystem.PlanetarySystem.Body.size);
@@ -464,6 +467,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
      position = target.operatorAdd(new llc.n3(.025*world.WebShipScale,.02*world.WebShipScale,-.035*world.WebShipScale,llc.f3_t));
     }
     if(cameraSelect.value==="game"||cameraSelect.value==="ship")nearFar=new llc.minmax(Math.max(1e-14,position.operatorSubtract(target).Length()*.005),world.Camera.NearFar.Max,llc.f2_t);
+    ({position,target,nearFar}=updateCamera(actualSeconds,{position,target,nearFar}));
     world.WebSceneOrigin=new llc.n3(position.x,position.y,position.z,llc.f3_t);
     const renderPosition=position.operatorSubtract(world.WebSceneOrigin),renderTarget=target.operatorSubtract(world.WebSceneOrigin),renderSun=new llc.n3(0,0,0,llc.f3_t).operatorSubtract(world.WebSceneOrigin);
     if (sceneTarget.Begin(device,new llc.n2(width,height,llc.u2_t),new llc.SColorFloat(0,0,0,1)) < 0) throw new Error("Scene target failed");
@@ -502,6 +506,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
     requestAnimationFrame(frame);
    } catch (error) { canvas.dataset.error = error.message; status.textContent = error.message;status.hidden=false; console.error(error); }
   }
+  if(document.hidden||!document.hasFocus())pauseAndSave();
   requestAnimationFrame(frame);
  } catch (error) { canvas.dataset.error = error.message; status.textContent = error.message;status.hidden=false; console.error(error); }
 });

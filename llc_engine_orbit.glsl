@@ -71,6 +71,24 @@ layout(location=1) in vec3 normal;
           vertex.y -= life * (2.5 + texCoord.y);
         }
         gl_Position = mvp * vec4(vertex, 1.0);
+        if(effect == 7 && texCoord.y < 2.0) {
+          vec2 radial = normalize(position.xz);
+          vec4 center = mvp * vec4(radial.x * (0.5 - orbitBodyRadius), vertex.y, radial.y * (0.5 - orbitBodyRadius), 1.0);
+          vec4 tangent = mvp * vec4(-radial.y, 0.0, radial.x, 0.0);
+          vec2 direction = (tangent.xy * center.w - center.xy * tangent.w) * linkViewport;
+          float span = length(direction);
+          if(center.w > 0.0 && gl_Position.w > 0.0 && span > 0.0) {
+            vec2 across = vec2(-direction.y, direction.x) / span;
+            vec2 offsetPixels = (gl_Position.xy / gl_Position.w - center.xy / center.w) * linkViewport * 0.5;
+            float signedWidth = dot(offsetPixels, across);
+            if(abs(signedWidth) < 1.5) {
+              vec4 outer = mvp * vec4(radial.x * 0.5, vertex.y, radial.y * 0.5, 1.0);
+              float side = sign(dot((outer.xy * center.w - center.xy * outer.w), across)) * (1.0 - 2.0 * texCoord.y);
+              gl_Position.xy = (center.xy / center.w + side * 3.0 * across / linkViewport) * center.w;
+              gl_Position.zw = center.zw;
+            }
+          }
+        }
         plumeAlong = 0.0;
         if(effect == 9) {
           plumeAlong = 0.5 * position.y;
@@ -143,7 +161,7 @@ uniform vec4 color;uniform vec3 orbitParameters;uniform highp float orbitWaveFre
         }
         float clearance = smoothstep(orbitBodyRadius, orbitBodyRadius * 1.6, length(orbitBodyOffset));
         float edge = 1.0 - abs(uv.y - 0.5) * 2.0;
-        return vec4(rgb, min(.50, color.a * diffuseFactor * edge * clearance));
+        return vec4(rgb, min(.50, color.a * mix(0.35, 1.0, diffuseFactor) * edge * clearance));
       }
 
 
