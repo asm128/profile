@@ -91,7 +91,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 25407970, count: 107};
+const homepageSourceSnapshot = {bytes: 25408056, count: 107};
 
 const appendSectionHeading = (section, data) => {
   section.append(element("div", "label", data.label));
@@ -283,9 +283,9 @@ document.addEventListener("DOMContentLoaded", () => {
   initLogo();
 });
 
-(function () {
+llc.FileBaseURI=new URL("./ssiege/",document.currentScript.src).href;
+window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"setTimeout"](function () {
  "use strict";
- llc.FileBaseURI=new URL("./ssiege/",document.currentScript.src).href;
  const canvas = document.getElementById("webgl-canvas"), status = document.getElementById("status");
  const cameraSelect = document.getElementById("camera"), timeControl = document.getElementById("time"), timeValue = document.getElementById("time-value");
  document.getElementById("interface-toggle").addEventListener("click", function () { document.body.classList.toggle("interface-hidden"); });
@@ -504,4 +504,4 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   requestAnimationFrame(frame);
  } catch (error) { canvas.dataset.error = error.message; status.textContent = error.message;status.hidden=false; console.error(error); }
-})();
+});
