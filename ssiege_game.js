@@ -145,7 +145,7 @@
 		return iCrane;
 	};
 
-	const shipCreate = function shipCreate(world) {
+	ssg.shipCreate = function shipCreate(world) {
 		world.ShipCore = createShipCore(world.Engine);
 		if (world.ShipCore < 0) return world.ShipCore;
 		world.ShipRing = createShipRing(world.Engine);
@@ -169,7 +169,7 @@
 	ssg.ssiegeGameSetup = function ssiegeGameSetup(world) {
 		const result = llc.planetarySystemSetup(world.SolarSystem, world.Engine, "llc_solar_system.json");
 		if (result < 0) return result;
-		return shipCreate(world);
+		return ssg.shipCreate(world);
 	};
 	ssg.ssiegeGameUpdate = function ssiegeGameUpdate(world, inputEvents, outputEvents, secondsElapsed) {
 		const funcHandleEvent = function (eventToProcess, worldOutputEvents) {

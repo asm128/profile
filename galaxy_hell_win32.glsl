@@ -25,13 +25,14 @@ void main() {
 #elif defined(GALAXY_HELL_LABEL_VERTEX)
 layout(location=0) in vec2 LabelPosition;
 uniform vec2 LabelTargetMetrics;
+uniform float LabelDepth;
 uniform highp int LabelGaugeMode;
 uniform vec3 LabelGaugeRect;
 out vec2 GaugePixel;
 void main() {
 	GaugePixel=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*vec2(145.0,48.0);
 	vec2 pixel = (LabelGaugeMode!=0?LabelGaugeRect.xy+GaugePixel*LabelGaugeRect.z:LabelPosition+vec2(.5)) / LabelTargetMetrics;
-	gl_Position = vec4(pixel.x*2.0-1.0,1.0-pixel.y*2.0,0.0,1.0);
+	gl_Position = vec4(pixel.x*2.0-1.0,1.0-pixel.y*2.0,LabelDepth,1.0);
 	gl_PointSize = 1.0;
 }
 #else

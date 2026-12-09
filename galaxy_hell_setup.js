@@ -174,7 +174,7 @@ for (let iTriangle = 0; iTriangle < source.Triangles.length; ++iTriangle) { cons
 	ghg.solarSystemReset = function solarSystemReset(solarSystem) {
 		solarSystem.ShipControllers.clear(); if (solarSystem.ShipState.Clear() < 0) return -1; solarSystem.DecoState = new ghg.SDecoState(); solarSystem.PlayState = new ghg.SPlayState(); llc.rasterFontDefaults(solarSystem.DecoState.FontManager); solarSystem.PilotsReset(); return 0;
 	};
-	ghg.stageSetup = function stageSetup(solarSystem) {
+	ghg.stageSetup = function stageSetup(solarSystem, enemyCount) {
 		solarSystem.PlayState.TimeStage = 0; solarSystem.PlayState.TimeRealStage = 0;
 		if (solarSystem.PlayState.GlobalState.Stage === 0) {
 			solarSystem.DecoState.Stars.Reset(solarSystem.DrawCache.RenderTargetMetrics); solarSystem.PlayState.GlobalState.UserTime = new llc.SStageTime(); solarSystem.PlayState.GlobalState.UserTime.Started = solarSystem.PlayState.GlobalState.UserTime.Loaded = llc.timeCurrent();
@@ -209,7 +209,7 @@ for (let iTriangle = 0; iTriangle < source.Triangles.length; ++iTriangle) { cons
 					const indexShip = ghg.shipCreate(solarSystem.ShipState,0,0,iPlayer), shipPivot = solarSystem.ShipState.GetShipPivot(indexShip); shipPivot.Orientation.MakeFromEuler(0,0,llc.f2_t(-llc.math_pi_2)); shipPivot.Position = new llc.n3(-30,0,0,llc.f2_t); shipPivot.Position.z = llc.f2_t(llc.f2_t(solarSystem.PlayState.Constants.Players * 30) / 2 - iPlayer * 30);
 				}
 			}
-			while (solarSystem.ShipState.SpaceshipManager.ShipCores.length - solarSystem.PlayState.Constants.Players - 1 < solarSystem.PlayState.GlobalState.Stage + solarSystem.PlayState.PlaySetup.OffsetStage) {
+			while (solarSystem.ShipState.SpaceshipManager.ShipCores.length - solarSystem.PlayState.Constants.Players < (enemyCount === undefined ? solarSystem.PlayState.GlobalState.Stage + solarSystem.PlayState.PlaySetup.OffsetStage + 1 : enemyCount)) {
 				const indexShip = ghg.shipCreate(solarSystem.ShipState,1,-1,solarSystem.PlayState.GlobalState.Stage + solarSystem.ShipState.SpaceshipManager.ShipCores.length), shipPivot = solarSystem.ShipState.GetShipPivot(indexShip); shipPivot.Orientation.MakeFromEuler(0,0,llc.f2_t(llc.math_pi_2)); shipPivot.Position = new llc.n3(llc.f2_t(5 + 5 * solarSystem.ShipState.SpaceshipManager.ShipCores.length),0,0,llc.f2_t);
 				const enemyShipOrbiters = solarSystem.ShipState.SpaceshipManager.ShipParts[indexShip]; for (let iPart = 0; iPart < enemyShipOrbiters.length; ++iPart) { const force = solarSystem.ShipState.Engine.Integrator.Forces[solarSystem.ShipState.Engine.GetRigidBody(solarSystem.ShipState.ShipPartEntity[enemyShipOrbiters[iPart]])]; force.Rotation.y = llc.f2_t(force.Rotation.y * llc.f2_t(1 + indexShip * .35)); }
 			}

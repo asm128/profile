@@ -25,13 +25,24 @@
 	};
 	ghg.drawShipLabelGPU = function drawShipLabelGPU(renderer,game,iShip,matrixVP,targetMetrics) {
 		const pixels = renderer.LabelPixels || (renderer.LabelPixels = new llc.array_pod());
-		if(renderer.WebGaugesOnly)pixels.clear();
+		if(renderer.WebGaugesOnly||renderer.WebShowPilotLabels===false)pixels.clear();
 		else if (ghg.getShipLabelCoords(game,iShip,matrixVP,targetMetrics,game.DecoState.FontManager.Fonts[10],pixels) < 0) return -1;
-		if (pixels.length === 0&&!renderer.WebGaugesOnly) return 0;
+		if (pixels.length === 0&&!renderer.WebGaugesOnly&&(iShip!==0||!game.DecoState.ScoreParticles.Scores.length)) return 0;
 		const device = renderer.DeviceResources;
 		const manager=game.ShipState.SpaceshipManager,parts=manager.ShipParts[iShip],compact=renderer.WebGaugesOnly&&game.PlayState.Constants.Players===1,scale=Math.min(devicePixelRatio||1,targetMetrics.x/(game.PlayState.Constants.Players>2?parts.length*149+24:compact?170:350),targetMetrics.y/(compact?parts.length*52+40:480));
 		const bottom=Math.max(100*scale,110*(devicePixelRatio||1)),font=game.DecoState.FontManager.Fonts[1],legend="Life  Delay / Heat",legendX=Math.max(4,Math.min(targetMetrics.x-font.CharSize.x*legend.length-4,iShip<2?(iShip?targetMetrics.x-157*scale:12*scale):(targetMetrics.x-parts.length*149*scale)*.5)),legendY=iShip<2?(targetMetrics.y-parts.length*52*scale)*.5-font.CharSize.y-3:(iShip===2?targetMetrics.y-bottom-font.CharSize.y-3:62*scale);
 		if(renderer.WebShowGauges!==false)llc.textLineRaster(targetMetrics,font.CharSize,new llc.rect2(new llc.n2(legendX,legendY,llc.s1_t),new llc.n2(font.CharSize.x*legend.length,font.CharSize.y,llc.s1_t),llc.s1_t),font.Texture,legend,pixels);
+		const color = new llc.SColorBGRA(game.Pilots[iShip].Color); color.a = manager.ShipCores[iShip].Health > 0 ? 255 : 51;
+		const textBatches=[{pixels,color:[color.r/255,color.g/255,color.b/255,color.a/255],depth:null}];
+		if(iShip===0&&!renderer.WebGaugesOnly){
+			const scores=game.DecoState.ScoreParticles,scoreFont=game.DecoState.FontManager.Fonts[8],cache=renderer.ScorePixels||(renderer.ScorePixels=[]);
+			scores.Scores.forEach(function(score,index){
+				const point=matrixVP.Transform(scores.Particles.Position[index]);if(point.z<0||point.z>1||point.x<0||point.x>=targetMetrics.x||point.y<0||point.y>=targetMetrics.y)return;
+				const text=String(score.Score),coords=cache[index]||(cache[index]=new llc.array_pod()),rectangle=new llc.rect2(new llc.n2(Math.trunc(point.x)-Math.trunc(scoreFont.CharSize.x*text.length/2),Math.trunc(point.y)-Math.trunc(scoreFont.CharSize.y/2),llc.s1_t),new llc.n2(scoreFont.CharSize.x*text.length,scoreFont.CharSize.y,llc.s1_t),llc.s1_t);coords.clear();
+				llc.textLineRaster(targetMetrics,scoreFont.CharSize,rectangle,scoreFont.Texture,text,coords);const brightness=llc.clamped(score.Brightness,0,1);textBatches.push({pixels:coords,color:[1-brightness,brightness,0,brightness],depth:point.z});
+			});
+			renderer.ScoreParticleDrawCount=textBatches.length-1;
+		}
 		if (!renderer.LabelProgram) {
 			const bytes = []; if (llc.fileToMemory(new URL("galaxy_hell_win32.glsl",sourceURI).href,bytes) < 0) return -1;
 			const source = bytes.map(function (value) { return String.fromCharCode(value); }).join(""), vertex = device.createShader(device.VERTEX_SHADER), pixel = device.createShader(device.FRAGMENT_SHADER);
@@ -41,14 +52,15 @@
 			if (!device.getProgramParameter(program,device.LINK_STATUS)) { console.error(device.getProgramInfoLog(program)); device.deleteProgram(program); return -1; }
 			renderer.LabelProgram = program; renderer.LabelMetrics = device.getUniformLocation(program,"LabelTargetMetrics"); renderer.LabelColor = device.getUniformLocation(program,"LabelColor"); renderer.LabelBuffer = device.createBuffer(); renderer.LabelLayout = device.createVertexArray(); if (!renderer.LabelBuffer || !renderer.LabelLayout) return -1;
 			renderer.LabelGaugeMode=device.getUniformLocation(program,"LabelGaugeMode");renderer.LabelGaugeRect=device.getUniformLocation(program,"LabelGaugeRect");renderer.LabelGaugeRatios=device.getUniformLocation(program,"LabelGaugeRatios");
+			renderer.LabelDepth=device.getUniformLocation(program,"LabelDepth");
 		}
-		const previous = {program:device.getParameter(device.CURRENT_PROGRAM),layout:device.getParameter(device.VERTEX_ARRAY_BINDING),buffer:device.getParameter(device.ARRAY_BUFFER_BINDING),blend:device.isEnabled(device.BLEND),depth:device.isEnabled(device.DEPTH_TEST),cull:device.isEnabled(device.CULL_FACE),depthMask:device.getParameter(device.DEPTH_WRITEMASK),srcRGB:device.getParameter(device.BLEND_SRC_RGB),dstRGB:device.getParameter(device.BLEND_DST_RGB),srcAlpha:device.getParameter(device.BLEND_SRC_ALPHA),dstAlpha:device.getParameter(device.BLEND_DST_ALPHA),equationRGB:device.getParameter(device.BLEND_EQUATION_RGB),equationAlpha:device.getParameter(device.BLEND_EQUATION_ALPHA)};
+		const previous = {program:device.getParameter(device.CURRENT_PROGRAM),layout:device.getParameter(device.VERTEX_ARRAY_BINDING),buffer:device.getParameter(device.ARRAY_BUFFER_BINDING),blend:device.isEnabled(device.BLEND),depth:device.isEnabled(device.DEPTH_TEST),cull:device.isEnabled(device.CULL_FACE),depthMask:device.getParameter(device.DEPTH_WRITEMASK),depthFunc:device.getParameter(device.DEPTH_FUNC),srcRGB:device.getParameter(device.BLEND_SRC_RGB),dstRGB:device.getParameter(device.BLEND_DST_RGB),srcAlpha:device.getParameter(device.BLEND_SRC_ALPHA),dstAlpha:device.getParameter(device.BLEND_DST_ALPHA),equationRGB:device.getParameter(device.BLEND_EQUATION_RGB),equationAlpha:device.getParameter(device.BLEND_EQUATION_ALPHA)};
 		try {
-			const coordinates = new Uint16Array(pixels.length*2); for (let i = 0; i < pixels.length; ++i) { coordinates[i*2] = pixels[i].x; coordinates[i*2+1] = pixels[i].y; }
-			const color = new llc.SColorBGRA(game.Pilots[iShip].Color); color.a = game.ShipState.SpaceshipManager.ShipCores[iShip].Health > 0 ? 255 : 51;
-			device.useProgram(renderer.LabelProgram); device.uniform2f(renderer.LabelMetrics,targetMetrics.x,targetMetrics.y); device.uniform4f(renderer.LabelColor,color.r/255,color.g/255,color.b/255,color.a/255); device.bindVertexArray(renderer.LabelLayout); device.bindBuffer(device.ARRAY_BUFFER,renderer.LabelBuffer); device.bufferData(device.ARRAY_BUFFER,coordinates,device.DYNAMIC_DRAW); device.enableVertexAttribArray(0); device.vertexAttribPointer(0,2,device.UNSIGNED_SHORT,false,4,0);
-			device.viewport(0,0,targetMetrics.x,targetMetrics.y); device.disable(device.DEPTH_TEST); device.depthMask(false); device.disable(device.CULL_FACE); device.enable(device.BLEND); device.blendEquation(device.FUNC_ADD); device.blendFuncSeparate(device.SRC_ALPHA,device.ONE_MINUS_SRC_ALPHA,device.ONE,device.ONE_MINUS_SRC_ALPHA);device.uniform1i(renderer.LabelGaugeMode,0); device.drawArrays(device.POINTS,0,pixels.length);
+			device.useProgram(renderer.LabelProgram);device.uniform2f(renderer.LabelMetrics,targetMetrics.x,targetMetrics.y);device.bindVertexArray(renderer.LabelLayout);device.bindBuffer(device.ARRAY_BUFFER,renderer.LabelBuffer);device.enableVertexAttribArray(0);device.vertexAttribPointer(0,2,device.UNSIGNED_SHORT,false,4,0);
+			device.viewport(0,0,targetMetrics.x,targetMetrics.y);device.depthMask(false);device.disable(device.CULL_FACE);device.enable(device.BLEND);device.blendEquation(device.FUNC_ADD);device.blendFuncSeparate(device.SRC_ALPHA,device.ONE_MINUS_SRC_ALPHA,device.ONE,device.ONE_MINUS_SRC_ALPHA);device.uniform1i(renderer.LabelGaugeMode,0);
+			textBatches.forEach(function(batch){const coordinates=new Uint16Array(batch.pixels.length*2);batch.pixels.forEach((point,index)=>{coordinates[index*2]=point.x;coordinates[index*2+1]=point.y;});device.bufferData(device.ARRAY_BUFFER,coordinates,device.DYNAMIC_DRAW);device.uniform4fv(renderer.LabelColor,batch.color);device.uniform1f(renderer.LabelDepth,batch.depth===null?0:2*batch.depth-1);if(batch.depth===null)device.disable(device.DEPTH_TEST);else{device.enable(device.DEPTH_TEST);device.depthFunc(device.LEQUAL);}device.drawArrays(device.POINTS,0,batch.pixels.length);});
 			// Original guiUpdatePlayerPlay module gauges, sharing the existing GPU overlay program.
+			device.disable(device.DEPTH_TEST);device.uniform1f(renderer.LabelDepth,0);
 			device.uniform1i(renderer.LabelGaugeMode,1);
 			if(renderer.WebShowGauges!==false)for(let iOrbiter=0;iOrbiter<parts.length;++iOrbiter){
 				const orbiter=manager.Orbiters[parts[iOrbiter]],weapon=game.ShipState.WeaponManager.Weapons[orbiter.Weapon];
@@ -57,7 +69,7 @@
 				device.uniform3f(renderer.LabelGaugeRect,x,y,scale);device.uniform3f(renderer.LabelGaugeRatios,healthRatio,ratioOverheat,ratioDelay);device.drawArrays(device.TRIANGLE_STRIP,0,4);
 			}
 			device.uniform1i(renderer.LabelGaugeMode,0);return 0;
-		} finally { device.useProgram(previous.program); device.bindVertexArray(previous.layout); device.bindBuffer(device.ARRAY_BUFFER,previous.buffer); device.depthMask(previous.depthMask); device.blendFuncSeparate(previous.srcRGB,previous.dstRGB,previous.srcAlpha,previous.dstAlpha); device.blendEquationSeparate(previous.equationRGB,previous.equationAlpha); for (const [cap,enabled] of [[device.BLEND,previous.blend],[device.DEPTH_TEST,previous.depth],[device.CULL_FACE,previous.cull]]) if (enabled) device.enable(cap); else device.disable(cap); }
+		} finally { device.useProgram(previous.program); device.bindVertexArray(previous.layout); device.bindBuffer(device.ARRAY_BUFFER,previous.buffer); device.depthMask(previous.depthMask);device.depthFunc(previous.depthFunc); device.blendFuncSeparate(previous.srcRGB,previous.dstRGB,previous.srcAlpha,previous.dstAlpha); device.blendEquationSeparate(previous.equationRGB,previous.equationAlpha); for (const [cap,enabled] of [[device.BLEND,previous.blend],[device.DEPTH_TEST,previous.depth],[device.CULL_FACE,previous.cull]]) if (enabled) device.enable(cap); else device.disable(cap); }
 	};
 	ghg.drawExplosionGPU = function drawExplosionGPU(renderer,game,explosion) {
 		if (explosion.Slices.length === 0) return 0;
@@ -113,7 +125,7 @@
 				if (ghg.getShipRenderNodes(game,iShip,cache.ShipNodes) < 0) return -1;
 				for (const node of cache.ShipNodes) { const material = new llc.SRenderMaterial(graphics.Skins.Elements[scene.RenderNodes.RenderNodes[node].Skin].Material); material.Emission = new llc.n3(emission.r,emission.g,emission.b,llc.f2_t); if (llc.d3dDrawEngineNode(renderer,scene,node,renderer.RenderCache.LightsWorld,material,renderer.WebProjectilePresentation?0:1) < 0) return -1; ++drawn; }
 			}
-			if (renderer.WebShowPilotLabels!==false && iShip < game.PlayState.Constants.Players && !ship.Team) if (ghg.drawShipLabelGPU(renderer,game,iShip,matrixVP,metrics) < 0) return -1;
+			if (iShip < game.PlayState.Constants.Players && !ship.Team && (renderer.WebShowPilotLabels!==false||(iShip===0&&game.DecoState.ScoreParticles.Scores.length))) if (ghg.drawShipLabelGPU(renderer,game,iShip,matrixVP,metrics) < 0) return -1;
 		}
 		if (ghg.drawExplosionsGPU(renderer,game) < 0) return -1;
 		renderer.DrawnNodes = drawn; return 0;

@@ -384,6 +384,10 @@ html:has(.profile-home),body.profile-home { width:100%; height:100%; overflow:hi
 .profile-home [data-window-id="game-controls"] .window-client { display:grid; grid-template-rows:minmax(0,1fr); overflow:hidden; }
 .profile-home .game-viewport { display:grid; grid-template-rows:auto minmax(0,1fr); gap:8px; min-width:0; min-height:0; }
 .profile-home .game-viewport-controls { display:flex; gap:8px; align-items:center; }
+.profile-home .game-viewport-controls .game-score { flex:1; margin:0; text-align:right; }
+.profile-home .game-score th { text-align:right; }
+.profile-home .game-score td { padding-top:0; }
+.profile-home .game-statistics table { font-size:14px; }
 .profile-home .game-viewport-controls #scene-pause { width:36px; height:32px; color:var(--accent); background:var(--panel); border:1px solid var(--line); }
 .profile-home .game-viewport .game-options-menu { top:calc(100% + 8px); bottom:auto; left:0; right:auto; max-height:260px; z-index:5; }
 .profile-home #game-gauges { display:block; width:100%; height:100%; min-width:0; min-height:0; }
