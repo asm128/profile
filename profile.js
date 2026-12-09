@@ -97,7 +97,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 31271003, count: 110};
+const homepageSourceSnapshot = {bytes: 31270882, count: 110};
 
 const homepageSourceSize = async () => {
   const normalizeURL = value => {
@@ -579,7 +579,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   gameTimeControl.addEventListener("input",()=>{game.CustomTimeScale=Number(gameTimeControl.value);gameTimeValue.textContent=game.CustomTimeScale.toFixed(2)+"×";});
   const quickPause=document.createElement("button");quickPause.id="scene-pause";quickPause.type="button";document.getElementById("game-menu").before(quickPause);
   function showPauseState(){const paused=Boolean(game.PlayState.GlobalState.Paused);pauseButton.textContent=paused?"Resume":"Pause";quickPause.textContent=paused?"▶":"Ⅱ";quickPause.title=paused?"Resume game":"Pause game";quickPause.setAttribute("aria-label",quickPause.title);quickPause.setAttribute("aria-pressed",String(paused));}
-  quickPause.addEventListener("click",()=>pauseButton.click());showPauseState();
+  quickPause.addEventListener("click",()=>{pauseButton.click();quickPause.blur();});showPauseState();
   const saveButton=document.createElement("button"),loadButton=document.createElement("button"),saveNotice=document.createElement("output");saveButton.id="save-game";saveButton.type="button";saveButton.textContent="Save game";loadButton.id="load-game";loadButton.type="button";loadButton.textContent="Load game";saveNotice.id="game-save-notice";saveNotice.setAttribute("aria-live","polite");pauseButton.after(saveButton,loadButton,saveNotice);
   const saveKey="factor-nine-galaxy-hell-v1",autoSaveKey=saveKey+"-autosave",stateTypes=new Map(),stateFunctions=new Map();
   Object.entries({llc,ghg,ssg}).forEach(([space,values])=>Object.entries(values).forEach(([name,value])=>{if(typeof value==="function"&&!stateFunctions.has(value)){const id=space+"."+name;stateFunctions.set(value,id);stateTypes.set(id,value);}}));
@@ -654,6 +654,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
     if(cameraSelect.value!=="game"&&cameraSelect.value!=="ship"){cameraSelect.value="game";cameraSelect.dispatchEvent(new Event("change"));}
     document.getElementById("game-menu").open=false;
    }else saveGame(false);
+   pauseButton.blur();
   });
   document.getElementById("game-menu").addEventListener("toggle",function(){if(this.open){game.PlayState.GlobalState.Paused=true;showPauseState();Object.assign(controller,new ghg.SShipController());gameInput.KeyboardCurrent.KeyState.fill(0);saveGame(false);}});
   document.getElementById("new-game").addEventListener("click",function(){
@@ -666,9 +667,8 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
    showPauseState();saveGame(false);
   });
   function gameKey(event,value) {
-   if(nameDialog.open)return;
-   if(cameraSelect.value!=="game"&&cameraSelect.value!=="ship")return;
-   if (value && ["INPUT","SELECT","BUTTON","SUMMARY"].includes(event.target.tagName)) return;
+   const owner=event.target.closest?.('.sgui-window');
+   if(value&&(nameDialog.open||(cameraSelect.value!=="game"&&cameraSelect.value!=="ship")||(owner&&owner.dataset.windowId!=='game-controls')||event.target.isContentEditable||["INPUT","TEXTAREA","SELECT","BUTTON","SUMMARY"].includes(event.target.tagName)))return;
    const keys = gameInput.KeyboardCurrent.KeyState; keys[event.keyCode] = value;
    if (event.code === "ShiftLeft") keys[160] = value; if (event.code === "ShiftRight") keys[161] = value; if (event.code === "ControlLeft") keys[162] = value; if (event.code === "ControlRight") keys[163] = value;
    controller.Forward = keys[38] || keys[87]; controller.Back = keys[40] || keys[83]; controller.Left = keys[37] || keys[65]; controller.Right = keys[39] || keys[68]; controller.Turbo = keys[163] || keys[17] || keys[160] || keys[16];
@@ -677,7 +677,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   addEventListener("keydown",function (event) { gameKey(event,1); }); addEventListener("keyup",function (event) { gameKey(event,0); });
   function pauseAndSave(){Object.assign(controller,new ghg.SShipController());gameInput.KeyboardCurrent.KeyState.fill(0);game.PlayState.GlobalState.Paused=true;showPauseState();saveGame(false);}
   addEventListener("blur",pauseAndSave);addEventListener("pagehide",pauseAndSave);addEventListener("beforeunload",pauseAndSave);
-  addEventListener("keydown",function(event){if(event.code==="Escape"&&!event.repeat)pauseButton.click();});
+  addEventListener("keydown",function(event){if(event.code==="Escape"&&!event.repeat&&!event.defaultPrevented&&!nameDialog.open&&(cameraSelect.value==="game"||cameraSelect.value==="ship")&&document.querySelector('.sgui-window.is-active')?.dataset.windowId==='game-controls')pauseButton.click();});
   document.addEventListener("visibilitychange",function(){if(document.hidden)pauseAndSave();});
   const renderer = new llc.Sample3DSceneRenderer();
   if (renderer.Initialize(device) < 0) throw new Error("Renderer initialization failed");
