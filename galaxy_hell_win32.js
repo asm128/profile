@@ -115,7 +115,7 @@
 		}
 		if (!renderer.WebProjectilePresentation&&renderer.VertexShader.length === 1) if (renderer.CreateVertexShader("vsGalaxyHell") < 0) return -1;
 		const constants = renderer.ConstantBufferScene = new llc.SEngineSceneConstants(); constants.View.Identity(); constants.Screen.ViewportLH(metrics.u1()); constants.Perspective = matrixVP.operatorMultiply(constants.Screen.GetInverse()); constants.LightDirection = game.ShipState.Scene.Global.LightVector.f2(); constants.Time = llc.f2_t(game.DecoState.AnimationTime);
-		if(renderer.WebSunDirection){constants.LightDirection=renderer.WebSunDirection.f2();constants.CameraPosition=renderer.WebShotCamera.f2();}
+		if(renderer.WebSunDirection){constants.LightDirection=renderer.WebSunDirection.f2();constants.CameraPosition=renderer.WebShotCamera.f2();if(renderer.WebCameraFront)constants.CameraFront=renderer.WebCameraFront.f2();}
 		if (scene.BuildLightList(renderer.RenderCache.LightsWorld) < 0) return -1;
 		for (let iLight = 0; iLight < cache.LightPointsWorld.length; ++iLight) { const light = new llc.SRenderLight(); light.Position = cache.LightPointsWorld[iLight].f2(); light.Color.Diffuse = new llc.SColorFloat(new llc.SColorBGRA(cache.LightColorsWorld[iLight])); light.Range = 10; if (renderer.RenderCache.LightsWorld.push_back(light) < 0) return -1; }
 		const pulse = Math.abs(llc.f2_t(Math.sin(llc.f2_t(llc.f2_t(game.DecoState.AnimationTime) * 3)))); let drawn = 0;
@@ -123,7 +123,9 @@
 			const ship = game.ShipState.SpaceshipManager.ShipCores[iShip]; if (ship.Health <= 0 && ship.Team) continue; const color = new llc.SColorFloat(iShip < game.PlayState.Constants.Players ? new llc.SColorBGRA(game.Pilots[iShip].Color) : llc.RED), emission = pulse < .5 ? new llc.SColorFloat() : color.operatorMultiplyF3(pulse * .5);
 			if (iShip !== replacedPlayer) {
 				if (ghg.getShipRenderNodes(game,iShip,cache.ShipNodes) < 0) return -1;
-				for (const node of cache.ShipNodes) { const material = new llc.SRenderMaterial(graphics.Skins.Elements[scene.RenderNodes.RenderNodes[node].Skin].Material); material.Emission = new llc.n3(emission.r,emission.g,emission.b,llc.f2_t); if (llc.d3dDrawEngineNode(renderer,scene,node,renderer.RenderCache.LightsWorld,material,renderer.WebProjectilePresentation?0:1) < 0) return -1; ++drawn; }
+				let shipNodes=cache.ShipNodes;
+				if(renderer.WebProjectilePresentation&&renderer.WebClipView){const order=renderer.RenderCache.ShipOrder||(renderer.RenderCache.ShipOrder=new llc.SRenderNodeList());if(scene.BuildRenderList(constants.CameraPosition,constants.CameraFront,order,true,{Nodes:shipNodes,View:renderer.WebClipView,Perspective:renderer.WebClipPerspective,NearFar:renderer.WebClipNearFar,Bounds:renderer.VertexBuffer.Bounds,PixelHeight:metrics.y})<0)return -1;shipNodes=order.Solid.concat(order.Alpha);}
+				for (const node of shipNodes) { const material = new llc.SRenderMaterial(graphics.Skins.Elements[scene.RenderNodes.RenderNodes[node].Skin].Material); material.Emission = new llc.n3(emission.r,emission.g,emission.b,llc.f2_t); if (llc.d3dDrawEngineNode(renderer,scene,node,renderer.RenderCache.LightsWorld,material,renderer.WebProjectilePresentation?0:1) < 0) return -1; ++drawn; }
 			}
 			if (iShip < game.PlayState.Constants.Players && !ship.Team && (renderer.WebShowPilotLabels!==false||(iShip===0&&game.DecoState.ScoreParticles.Scores.length))) if (ghg.drawShipLabelGPU(renderer,game,iShip,matrixVP,metrics) < 0) return -1;
 		}

@@ -468,6 +468,30 @@
 			check("engine-scene-clone-shader", scene.RenderNodes.RenderNodes[cloneNodeID].Shader !== shaderID && scene.Graphics.Shaders.Elements[scene.RenderNodes.RenderNodes[cloneNodeID].Shader] === shader, scene.RenderNodes.RenderNodes[cloneNodeID].Shader);
 			check("engine-scene-clone-skin", cloneSkinID !== solidSkinID && scene.Graphics.Skins.Elements[cloneSkinID] !== scene.Graphics.Skins.Elements[solidSkinID], cloneSkinID);
 			check("engine-scene-clone-surface", cloneSurfaceID !== surfaceID && scene.Graphics.Surfaces.Elements[cloneSurfaceID] !== scene.Graphics.Surfaces.Elements[surfaceID] && scene.Graphics.Surfaces.Elements[cloneSurfaceID].Data[1] === 23, cloneSurfaceID);
+			{
+				const visibleScene=new llc.SEngineScene(),mesh=visibleScene.Graphics.Meshes.Create("visibility"),solid=visibleScene.Graphics.Skins.Create("solid"),alpha=visibleScene.Graphics.Skins.Create("alpha"),eye=new llc.n3(0,0,0,llc.f2_t),front=new llc.n3(0,0,1,llc.f2_t),list=new llc.SRenderNodeList(),view=new llc.m4(null,llc.f2_t),perspective=new llc.m4(null,llc.f2_t);
+				view.Identity();perspective.FieldOfView(llc.math_pi*.5,1,1,20);visibleScene.Graphics.Skins.Elements[alpha].Material.Color.Diffuse.a=.5;
+				[[0,0,9,solid],[0,0,3,solid],[0,0,4,alpha],[0,0,8,alpha],[100,0,10,solid],[10.5,0,10,solid],[0,0,.5,solid],[0,0,-5,solid],[0,0,22,solid],[0,0,20.5,solid],[14,0,10,solid],[0,0,5,solid],[0,0,5,solid]].forEach(function(p){const id=visibleScene.RenderNodes.Create(),node=visibleScene.RenderNodes.RenderNodes[id];node.Mesh=mesh;node.Skin=p[3];visibleScene.RenderNodes.Transforms[id].Model.SetTranslation(new llc.n3(p[0],p[1],p[2],llc.f2_t),false);});
+				visibleScene.RenderNodes.BaseTransforms[10].Model.Value[0]=4;visibleScene.RenderNodes.BaseTransforms[10].Model.Value[4]=2;
+				visibleScene.RenderNodes.Flags[11].NoDraw=true;visibleScene.RenderNodes.RenderNodes[12].Mesh=llc.EID_INVALID;
+				const visibility={View:view,Perspective:perspective,NearFar:new llc.minmax(1,20,llc.f2_t),Bounds:[{Center:eye,Radius:1}]},before=JSON.stringify(visibleScene.RenderNodes);
+				check("engine-scene-frustum-build",visibleScene.BuildRenderList(eye,front,list,true,visibility)===0,list);
+				check("engine-scene-frustum-opaque-front-to-back",list.Solid.join(",")==="6,1,0,5,10,9",list.Solid);
+				check("engine-scene-frustum-alpha-back-to-front",list.Alpha.join(",")==="3,2",list.Alpha);
+				check("engine-scene-frustum-retains-intersecting-edges",[5,6,9,10].every(id=>list.Solid.includes(id)),list.Solid);
+				check("engine-scene-frustum-rejects-outside-hidden-invalid",[4,7,8,11,12].every(id=>!list.Solid.includes(id)&&!list.Alpha.includes(id)),list);
+				check("engine-scene-frustum-does-not-change-render-nodes",JSON.stringify(visibleScene.RenderNodes)===before,before.length);
+				visibility.Nodes=[0,3,4];visibleScene.BuildRenderList(eye,front,list,true,visibility);
+				check("engine-scene-frustum-candidate-subset",list.Solid.join(",")==="0"&&list.Alpha.join(",")==="3",list);
+				visibility.Nodes=[0,10];visibility.PixelHeight=1;visibleScene.BuildRenderList(eye,front,list,true,visibility);
+				check("engine-scene-live-subpixel-hull-detail-rejected",list.Solid.length===0,list.Solid);
+				visibility.DetailNodes=new Set([10]);visibleScene.BuildRenderList(eye,front,list,true,visibility);
+				check("engine-scene-detail-policy-keeps-other-geometry",list.Solid.join(",")==="0",list.Solid);
+				visibility.DetailNodes=null;visibility.PixelHeight=1000;visibleScene.BuildRenderList(eye,front,list,true,visibility);
+				check("engine-scene-live-visible-hull-detail-retained",list.Solid.join(",")==="0,10",list.Solid);
+				visibleScene.BuildRenderList(eye,front,list);
+				check("engine-scene-native-default-policy-preserved",list.Solid.includes(4)&&list.Solid.includes(8)&&!list.Solid.includes(7)&&list.Alpha.join(",")==="3,2",list);
+			}
 			const engine = new llc.SEngine();
 			const engineRoot = engine.Entities.Create();
 			engine.Entities.Entities[engineRoot].RigidBody = engine.Integrator.Create();
@@ -866,6 +890,7 @@
 				if (gpu) {
 					const gpuVertices = [], gpuIndices = [], gpuTextures = [];
 					check("engine-gpu-mesh-upload", llc.d3dCreateBuffersFromEngineMeshes(gpu, actualWorldEngine.Scene.Graphics.Meshes, actualWorldEngine.Scene.Graphics.Buffers, gpuIndices, gpuVertices) === 0 && gpuVertices.length === actualWorldEngine.Scene.Graphics.Meshes.size && gpuIndices.length === actualWorldEngine.Scene.Graphics.Meshes.size, [gpuVertices.length, gpuIndices.length]);
+					check("engine-gpu-upload-bounds-enclose-source-positions",actualWorldEngine.Scene.Graphics.Meshes.Elements.every(function(mesh,index){const bounds=gpuVertices.Bounds[index],source=actualWorldEngine.Scene.Graphics.Buffers.Elements[mesh.GeometryBuffers[1]],values=new Float32Array(source.Data.buffer,source.Data.byteOffset,source.Data.byteLength/4);return Number.isFinite(bounds.Radius)&&bounds.Radius>0&&Array.from({length:values.length/3},function(_,vertex){return new llc.n3(values[vertex*3],values[vertex*3+1],values[vertex*3+2],llc.f2_t).operatorSubtract(bounds.Center).Length()<=bounds.Radius*(1+1e-6);}).every(Boolean);}),gpuVertices.Bounds.length);
 					const firstMesh = actualWorldEngine.Scene.Graphics.Meshes.Elements[0], firstSourceIndices = actualWorldEngine.Scene.Graphics.Buffers.Elements[firstMesh.GeometryBuffers[0]];
 					gpu.bindBuffer(gpu.ELEMENT_ARRAY_BUFFER, gpuIndices[0]);
 					const firstGPUIndices = new Uint8Array(gpu.getBufferParameter(gpu.ELEMENT_ARRAY_BUFFER, gpu.BUFFER_SIZE));

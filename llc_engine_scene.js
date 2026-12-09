@@ -132,21 +132,32 @@
 			}
 			return iRenderNode;
 		}
-		BuildRenderList(cameraPosition, cameraFront, renderList, includeIntersectingBounds = false) {
+		BuildRenderList(cameraPosition, cameraFront, renderList, includeIntersectingBounds = false, visibility = null) {
 			renderList.Solid.length = 0; renderList.Alpha.length = 0;
-			for (let iNode = 0; iNode < this.RenderNodes.size; ++iNode) {
+			const depths=renderList.Depths||(renderList.Depths=[]);
+			for (const iNode of (visibility?.Nodes||this.RenderNodes.RenderNodes.keys())) {
 				if (this.RenderNodes.Flags[iNode].NoDraw) continue;
 				const node = this.RenderNodes.RenderNodes[iNode];
 				if (node.Mesh >= this.Graphics.Meshes.size || node.Skin >= this.Graphics.Skins.size || !this.Graphics.Skins.Elements[node.Skin]) continue;
 				const model = this.RenderNodes.BaseTransforms[iNode].Model.operatorMultiply(this.RenderNodes.Transforms[iNode].Model);
-				const offset=model.GetTranslation().operatorSubtract(cameraPosition);
-				if (includeIntersectingBounds ? offset.Dot(cameraFront) <= -this.RenderNodes.BaseTransforms[iNode].NodeSize.Length()*.5 : offset.Normalize().Dot(cameraFront) <= 0) continue;
+				const bounds=visibility?.Bounds?.[node.Mesh];
+				if(bounds&&visibility.View&&visibility.Perspective){
+					const viewModel=model.operatorMultiply(visibility.View),position=viewModel.Transform(bounds.Center),m=viewModel.Value,projection=visibility.Perspective.Value;
+					// A conservative transformed sphere; nonuniform parent scales stay inside this bound.
+					const radius=bounds.Radius*Math.hypot(m[0],m[1],m[2],m[4],m[5],m[6],m[8],m[9],m[10]);
+					if(position.z+radius<(visibility.NearFar?.Min||0)||position.z-radius>(visibility.NearFar?.Max??Infinity)||Math.abs(position.x)*projection[0]>position.z+radius*Math.hypot(projection[0],1)||Math.abs(position.y)*projection[5]>position.z+radius*Math.hypot(projection[5],1))continue;
+					// The live scene's projected-detail test applies only to hull meshes; lights keep their own bounds.
+					if(visibility.PixelHeight&&(!visibility.DetailNodes||visibility.DetailNodes.has(iNode))&&radius*projection[5]*visibility.PixelHeight*.5<position.z-radius)continue;
+				}else{
+					const offset=model.GetTranslation().operatorSubtract(cameraPosition);
+					if (includeIntersectingBounds ? offset.Dot(cameraFront) <= -this.RenderNodes.BaseTransforms[iNode].NodeSize.Length()*.5 : offset.Normalize().Dot(cameraFront) <= 0) continue;
+				}
 				const skin = this.Graphics.Skins.Elements[node.Skin];
 				(skin.Material.Color.Diffuse.a < 1 ? renderList.Alpha : renderList.Solid).push(iNode);
+				depths[iNode]=cameraFront.Dot(model.GetTranslation());
 			}
-			const nodeDepth = (iNode) => cameraFront.Dot(this.RenderNodes.BaseTransforms[iNode].Model.operatorMultiply(this.RenderNodes.Transforms[iNode].Model).GetTranslation());
-			renderList.Solid.sort(function (a, b) { return nodeDepth(a) - nodeDepth(b); });
-			renderList.Alpha.sort(function (a, b) { return nodeDepth(b) - nodeDepth(a); });
+			renderList.Solid.sort(function (a, b) { return depths[a] - depths[b]; });
+			renderList.Alpha.sort(function (a, b) { return depths[b] - depths[a]; });
 			return 0;
 		}
 		Clone(iRenderNode, cloneSkin, cloneSurfaces, cloneShaders) {

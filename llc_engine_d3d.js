@@ -3,6 +3,7 @@
 	const shaderSourceURI = document.currentScript.src;
 
 	llc.d3dCreateBuffersFromEngineMeshes = function d3dCreateBuffersFromEngineMeshes(device, engineMeshes, engineBuffers, indexBuffers, vertexBuffers) {
+		vertexBuffers.Bounds = [];
 		for (let iMesh = 0; iMesh < engineMeshes.size; ++iMesh) {
 			const mesh = engineMeshes.Elements[iMesh];
 			if (!mesh) continue;
@@ -15,12 +16,16 @@
 				engineBufferVertices.push(buffer); layoutOffsets.push(vertexSize); vertexSize += buffer.Desc.Format.TotalBytes();
 			}
 			const packed = [];
+			const positions=engineBufferVertices[0],positionStride=positions.Desc.Format.TotalBytes(),positionData=new DataView(positions.Data.buffer,positions.Data.byteOffset,positions.Data.byteLength),minimum=new llc.n3(Infinity,Infinity,Infinity,llc.f2_t),maximum=new llc.n3(-Infinity,-Infinity,-Infinity,llc.f2_t);
 			for (let iValue = 0, valueCount = engineBufferVertices[0].Data.length / engineBufferVertices[0].Desc.Format.TotalBytes(); iValue < valueCount; ++iValue) {
+				const offset=iValue*positionStride,x=positionData.getFloat32(offset,true),y=positionData.getFloat32(offset+4,true),z=positionData.getFloat32(offset+8,true);
+				minimum.x=llc.min(minimum.x,x);minimum.y=llc.min(minimum.y,y);minimum.z=llc.min(minimum.z,z);maximum.x=llc.max(maximum.x,x);maximum.y=llc.max(maximum.y,y);maximum.z=llc.max(maximum.z,z);
 				for (let iBuffer = 0; iBuffer < engineBufferVertices.length; ++iBuffer) {
 					const buffer = engineBufferVertices[iBuffer], size = buffer.Desc.Format.TotalBytes();
 					packed.push.apply(packed, buffer.Data.slice(iValue * size, (iValue + 1) * size));
 				}
 			}
+			vertexBuffers.Bounds[iMesh]={Center:minimum.operatorAdd(maximum).operatorMultiply(.5),Radius:maximum.operatorSubtract(minimum).Length()*.5};
 			{
 				const buffer = device.createBuffer(); if (!buffer) return -1;
 				device.bindBuffer(device.ARRAY_BUFFER, buffer);

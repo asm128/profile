@@ -97,7 +97,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 31274736, count: 110};
+const homepageSourceSnapshot = {bytes: 31278452, count: 110};
 
 const homepageSourceSize = async () => {
   const normalizeURL = value => {
@@ -779,7 +779,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
         if(llc.drawSpaceshipPlumes(gameRenderer,spaceTraffic,domain,renderer.ConstantBufferScene)<0)throw new Error('Civilian plume draw failed');trafficPlumes+=gameRenderer.WebPlumes.VisibleCount;++trafficGroups;
         if(location.chase>=0){
           const chase=spaceChases[location.chase],ambient=chase.Game,shipRenderer=chase.Renderer,player=chase.Player,metrics=new llc.n2(width,height,llc.u1_t),scene=renderer.ConstantBufferScene,projection=domain.operatorMultiply(scene.VPS),inverse=domain.GetInverse();
-          gameRenderer.WebShotCamera=inverse.Transform(scene.CameraPosition);gameRenderer.WebSunPosition=inverse.Transform(scene.LightPosition);gameRenderer.WebSunDirection=gameRenderer.WebSunPosition.Normalized();gameRenderer.WebSunBlocker={Position:inverse.Transform(center),Radius:location.radius/size};gameRenderer.WebShotProjection=domain.operatorMultiply(scene.VP);gameRenderer.WebShowPilotLabels=false;gameRenderer.WebShotCount=0;
+          gameRenderer.WebClipView=domain.operatorMultiply(scene.View);gameRenderer.WebClipPerspective=scene.Perspective;gameRenderer.WebClipNearFar=nearFar;gameRenderer.WebCameraFront=inverse.TransformDirection(scene.CameraFront).Normalized();gameRenderer.WebShotCamera=inverse.Transform(scene.CameraPosition);gameRenderer.WebSunPosition=inverse.Transform(scene.LightPosition);gameRenderer.WebSunDirection=gameRenderer.WebSunPosition.Normalized();gameRenderer.WebSunBlocker={Position:inverse.Transform(center),Radius:location.radius/size};gameRenderer.WebShotProjection=domain.operatorMultiply(scene.VP);gameRenderer.WebShowPilotLabels=false;gameRenderer.WebShotCount=0;
           ambient.DrawCache.LightPointsWorld.clear();ambient.DrawCache.LightColorsWorld.clear();ghg.getLightArrays(ambient.ShipState,ambient.DecoState,ambient.DrawCache.LightPointsWorld,ambient.DrawCache.LightColorsWorld,ghg.DEBRIS_COLORS);
           if(ghg.drawShipsGPU(gameRenderer,ambient,ambient.DrawCache,projection,metrics,0)<0)throw new Error('Chase ship draw failed');
           if(llc.drawSpaceshipPlumes(gameRenderer,ambient.ShipState,domain,scene)<0)throw new Error('Chase plume draw failed');
@@ -796,7 +796,8 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
     game.DrawCache.LightPointsWorld.clear(); game.DrawCache.LightColorsWorld.clear(); ghg.getLightArrays(game.ShipState,game.DecoState,game.DrawCache.LightPointsWorld,game.DrawCache.LightColorsWorld,ghg.DEBRIS_COLORS);
     const renderGameDomain=new llc.m4(gameDomain.Value,llc.f3_t);renderGameDomain.SetTranslation(gameDomain.GetTranslation().operatorSubtract(world.WebSceneOrigin),false);
     const gameVP=renderGameDomain.operatorMultiply(renderer.ConstantBufferScene.VPS);
-    gameRenderer.WebShotCamera=gameDomain.GetInverse().Transform(position);
+    const gameInverse=gameDomain.GetInverse();gameRenderer.WebClipView=renderGameDomain.operatorMultiply(renderer.ConstantBufferScene.View);gameRenderer.WebClipPerspective=renderer.ConstantBufferScene.Perspective;gameRenderer.WebClipNearFar=nearFar;gameRenderer.WebCameraFront=gameInverse.TransformDirection(renderer.ConstantBufferScene.CameraFront).Normalized();
+    gameRenderer.WebShotCamera=gameInverse.Transform(position);
     gameRenderer.WebSunDirection=gameDomain.GetInverse().TransformDirection(new llc.n3(0,0,0).operatorSubtract(gameDomain.GetTranslation()).Normalized()).Normalized();
     gameRenderer.WebSunPosition=gameDomain.GetInverse().Transform(new llc.n3(0,0,0));gameRenderer.WebSunBlocker={Position:gameDomain.GetInverse().Transform(world.Engine.Scene.RenderNodes.Transforms[earthNode].Model.GetTranslation().operatorAdd(world.WebSceneOrigin)),Radius:earthDiameter*.5/gameScale};
     gameRenderer.WebShotProjection=renderGameDomain.operatorMultiply(renderer.ConstantBufferScene.VP);gameRenderer.WebShotCount=0;

@@ -46,7 +46,7 @@
         let seed=(Math.random()*4294967296)>>>0;
         function skyRandom(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
         const bolts=Array.from({length:3},()=>({bearing:skyRandom()*2*Math.PI,drift:(skyRandom()-.5)*.9,rate:3.1+4.6*skyRandom(),offset:80*skyRandom(),salt:49*skyRandom()}));
-        renderer.WebPresentation={NodeKinds,Light:new Float32Array(4),Axis:new Float32Array(3),BoltState:new Float32Array(12),Phase:0};
+        renderer.WebPresentation={NodeKinds,DetailNodes:world.WebShipNodes,Light:new Float32Array(4),Axis:new Float32Array(3),BoltState:new Float32Array(12),Phase:0};
         return function(seconds,parts){
             const duration=seconds-previousPoseSeconds;previousPoseSeconds=seconds;
             world.CraneControllers.forEach(function(servo){
@@ -155,7 +155,9 @@
         renderer.ConstantBufferScene=scene;renderer.WebSunPosition=scene.LightPosition;renderer.WebSunBlocker=null;renderer.RenderCache.LightsWorld.clear();traffic.VisibleNodes.length=0;
         const scale=domain.TransformDirection(new llc.n3(1,0,0,llc.f2_t)).Length(),radius=.01554*scale/traffic.HullUnit*.5,projection=viewScene.Perspective.Value,height=renderer.DeviceResources.drawingBufferHeight;
         traffic.Traffic.forEach(function(ship){const position=viewScene.View.Transform(domain.Transform(traffic.Engine.GetBodyCenter(ship.Entity).Position)),depth=position.z,distance=position.Length(),visible=depth+radius>0&&Math.abs(position.x)*projection[0]<depth+radius*Math.hypot(projection[0],1)&&Math.abs(position.y)*projection[5]<depth+radius*Math.hypot(projection[5],1)&&radius*projection[5]*height*.5>=distance-radius;ship.Nodes.forEach(function(id){nodes.Flags[id].NoDraw=!visible;if(visible)traffic.VisibleNodes.push(id);});});
-        let result=0;traffic.VisibleNodes.forEach(function(id){if(llc.d3dDrawEngineNode(renderer,traffic.Engine.Scene,id,renderer.RenderCache.LightsWorld,undefined,0)<0)result=-1;});
+        const order=renderer.RenderCache.ShipOrder||(renderer.RenderCache.ShipOrder=new llc.SRenderNodeList());
+        if(traffic.Engine.Scene.BuildRenderList(scene.CameraPosition,scene.CameraFront,order,true,{Nodes:traffic.VisibleNodes,View:scene.View,Perspective:scene.Perspective,Bounds:renderer.VertexBuffer.Bounds})<0)return -1;
+        let result=0;order.Solid.concat(order.Alpha).forEach(function(id){if(llc.d3dDrawEngineNode(renderer,traffic.Engine.Scene,id,renderer.RenderCache.LightsWorld,undefined,0)<0)result=-1;});
         return result;
     };
     llc.drawSpaceshipPlumes=function(renderer,world,domain=null,viewScene=renderer.ConstantBufferScene){
