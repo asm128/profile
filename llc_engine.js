@@ -35,7 +35,7 @@
 	llc.SEngine = class SEngine {
 		constructor() {
 			this.Scene = new llc.SEngineScene(); this.Entities = new llc.SVirtualEntityManager(); this.Integrator = new llc.SRigidBodyIntegrator();
-			this.ParamsBox = new llc.linear_map_pod(); this.ParamsDisc = new llc.linear_map_pod(); this.ParamsCircleSide = new llc.linear_map_pod(); this.ParamsCylinderWall = new llc.linear_map_pod(); this.ParamsCylinder = new llc.linear_map_pod(); this.ParamsFigure0 = new llc.linear_map_pod(); this.ParamsGrid = new llc.linear_map_pod(); this.ParamsHelixHalf = new llc.linear_map_pod(); this.ParamsHelix = new llc.linear_map_pod(); this.ParamsSphere = new llc.linear_map_pod(); this.ParamsTube = new llc.linear_map_pod(); this.ParamsRingSide = new llc.linear_map_pod(); this.ParamsRingFlat = new llc.linear_map_pod();
+			this.ParamsBox = new llc.linear_map_pod(); this.ParamsDisc = new llc.linear_map_pod(); this.ParamsCircleSide = new llc.linear_map_pod(); this.ParamsCylinderWall = new llc.linear_map_pod(); this.ParamsCylinder = new llc.linear_map_pod(); this.ParamsFigure0 = new llc.linear_map_pod(); this.ParamsGrid = new llc.linear_map_pod(); this.ParamsHelixHalf = new llc.linear_map_pod(); this.ParamsHelix = new llc.linear_map_pod(); this.ParamsSphere = new llc.linear_map_pod(); this.ParamsTube = new llc.linear_map_pod(); this.ParamsTorus = new llc.linear_map_pod(); this.ParamsRingSide = new llc.linear_map_pod(); this.ParamsRingFlat = new llc.linear_map_pod();
 			this.Images = new llc.linear_map_pod(); this.PNGCache = new llc.SPNGData();
 		}
 		GetRigidBody(idEntity) { return this.Entities.Entities[idEntity].RigidBody; }
@@ -188,5 +188,6 @@
 		CreateRingSide(params, entityName) { const radius = params.Radius.Max; return this.CreateEntityFromGeometry(entityName === undefined ? "Ring Side" : entityName, new llc.n3(radius, radius, radius, llc.f2_t), true, params, this.ParamsRingSide, function (geometry) { return llc.geometryBuildRingSide(geometry, params); }); }
 		CreateRingFlat(params, entityName) { const radius = params.Radius.Max; return this.CreateEntityFromGeometry(entityName === undefined ? "Ring flat" : entityName, new llc.n3(radius, radius, radius, llc.f2_t), true, params, this.ParamsRingFlat, function (geometry) { return llc.geometryBuildRingFlat(geometry, params); }); }
 		CreateTube(params, entityName) { const radius = llc.max(params.RadiusYMax.Max, params.RadiusYMin.Max); return this.CreateEntityFromGeometry(entityName === undefined ? "Tube" : entityName, new llc.n3(radius, radius, radius, llc.f2_t), true, params, this.ParamsTube, function (geometry) { return llc.geometryBuildRing(geometry, params); }); }
+		CreateTorus(params, entityName) { const radius = params.Radius + params.TubeRadius; return this.CreateEntityFromGeometry(entityName === undefined ? "Torus" : entityName, new llc.n3(radius, params.TubeRadius, radius, llc.f2_t), true, params, this.ParamsTorus, function (geometry) { return llc.geometryBuildTorus(geometry, params); }); }
 	};
 })(globalThis.llc || (globalThis.llc = {}));

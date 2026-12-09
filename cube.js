@@ -1533,6 +1533,8 @@ function startCanvasFallback(canvas, frameStats) {
   if(!context)
     return 0;
   const render = now => {
+    const width=Math.round(canvas.clientWidth*devicePixelRatio),height=Math.round(canvas.clientHeight*devicePixelRatio);
+    if(width>0&&height>0&&(canvas.width!==width||canvas.height!==height)){canvas.width=width;canvas.height=height;}
     drawCubeTexture(context, canvas.width, now * .001);
     frameStats(now);
     requestAnimationFrame(render);
@@ -1701,6 +1703,12 @@ function startCube(gl, canvas, frameStats) {
   let textureTime = -1;
   let lastRenderTime;
   const render = now => {
+    const width=Math.round(canvas.clientWidth*devicePixelRatio),height=Math.round(canvas.clientHeight*devicePixelRatio);
+    if(width>0&&height>0&&(canvas.width!==width||canvas.height!==height)){
+      canvas.width=width;canvas.height=height;
+      m4.perspective(projection,Math.PI/4,width/height,.1,100);
+      gl.viewport(0,0,width,height);
+    }
     const time = now * .001;
     const duration = lastRenderTime === undefined ? 0 : Math.min(Math.max((now - lastRenderTime) * .001, 0), .05);
     lastRenderTime = now;

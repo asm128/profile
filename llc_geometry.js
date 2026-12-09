@@ -52,6 +52,19 @@
 		operatorEquals(other) { return this.Origin.operatorEquals(other.Origin) && this.Slices === other.Slices && this.Reverse === other.Reverse && this.Circumference === other.Circumference && this.Radius.operatorEquals(other.Radius); }
 	};
 
+	llc.SParamsTorus = class SParamsTorus {
+		constructor(other) {
+			this.Origin = other ? new llc.n3(other.Origin.x, other.Origin.y, other.Origin.z, llc.f2_t) : new llc.n3(0, 0, 0, llc.f2_t);
+			this.CellCount = other ? new llc.n2(other.CellCount.x, other.CellCount.y, llc.u1_t) : new llc.n2(64, 12, llc.u1_t);
+			this.Reverse = other ? Boolean(other.Reverse) : false;
+			this.Circumference = llc.f2_t(other ? other.Circumference : 1);
+			this.Radius = llc.f2_t(other ? other.Radius : .5);
+			this.TubeRadius = llc.f2_t(other ? other.TubeRadius : .025);
+			this.Orientation = other ? new llc.quat(other.Orientation.x, other.Orientation.y, other.Orientation.z, other.Orientation.w, llc.f2_t) : new llc.quat(0, 0, 0, 1, llc.f2_t);
+		}
+		operatorEquals(other) { return this.Origin.operatorEquals(other.Origin) && this.CellCount.operatorEquals(other.CellCount) && this.Reverse === other.Reverse && this.Circumference === other.Circumference && this.Radius === other.Radius && this.TubeRadius === other.TubeRadius && this.Orientation.operatorEquals(other.Orientation); }
+	};
+
 	llc.SParamsTube = class SParamsTube {
 		constructor(other) {
 			this.Origin = other ? new llc.n3(other.Origin.x, other.Origin.y, other.Origin.z, llc.f2_t) : new llc.n3(0, 0, 0, llc.f2_t);
@@ -215,6 +228,25 @@
 				geometry.Positions.push(params.Orientation.RotateVector(new llc.n3(radius, y * lengthScale, 0, llc.f3_t).RotateY(sliceScale * x + sliceOffset).f2().operatorSubtract(params.Origin)));
 		}
 		return geometryBuildGridIndices(geometry.PositionIndices, vertexOffset, params.CellCount, false, false);
+	};
+
+	llc.geometryBuildTorus = function geometryBuildTorus(geometry, params) {
+		const vertexOffset = geometry.Positions.length, normalOffset = geometry.Normals.length, textureOffset = geometry.TextureCoords.length;
+		const wall = new llc.SParamsCylinderWall();
+		wall.CellCount = new llc.n2(params.CellCount.y, params.CellCount.x, llc.u1_t);
+		wall.Radius = new llc.minmax(params.TubeRadius, params.TubeRadius, llc.f2_t);
+		wall.Reverse = params.Reverse;
+		const result = llc.geometryBuildCylinderWall(geometry, wall);
+		if(result < 0) return result;
+		geometry.Positions.slice(vertexOffset).forEach((position, index) => {
+			const texture = geometry.TextureCoords[textureOffset + index], along = 1 - texture.y;
+			const angle = -llc.math_2pi * (along === 1 && params.Circumference === 1 ? 0 : along * params.Circumference);
+			geometry.Positions[vertexOffset + index] = params.Orientation.RotateVector(new llc.n3(params.Radius + position.x, position.z, 0, llc.f3_t).RotateY(angle).f2().operatorSubtract(params.Origin));
+			const normal = geometry.Normals[normalOffset + index];
+			geometry.Normals[normalOffset + index] = params.Orientation.RotateVector(new llc.n3(normal.x, normal.z, 0, llc.f3_t).RotateY(angle).f2());
+			geometry.TextureCoords[textureOffset + index] = new llc.n2(along, texture.x, llc.f2_t);
+		});
+		return 0;
 	};
 
 	llc.geometryBuildFigure0 = function geometryBuildFigure0(geometry, params) {

@@ -88,6 +88,18 @@
 		const tube = new llc.SGeometryBuffers();
 		llc.geometryBuildRing(tube, tubeParams);
 		assertCounts("tube", tube, 40, 40, 40, 96);
+		const torusParams = new llc.SParamsTorus();
+		torusParams.CellCount = new llc.n2(32, 12, llc.u1_t);
+		const torus = new llc.SGeometryBuffers();
+		llc.geometryBuildTorus(torus, torusParams);
+		assertCounts("torus", torus, 429, 429, 429, 2304);
+		assert("torus round cross-section", torus.Positions.every(point => Math.abs(Math.hypot(Math.hypot(point.x, point.z) - torusParams.Radius, point.y) - torusParams.TubeRadius) < 1e-7));
+		assert("torus normals normalized", torus.Normals.every(normal => Math.abs(normal.Length() - 1) < 1e-6));
+		assert("torus first and last sections meet", torus.Positions.slice(0, 13).every((point, index) => point.operatorSubtract(torus.Positions[32 * 13 + index]).Length() < 1e-7));
+		assert("torus seam normals meet", torus.Normals.slice(0, 13).every((normal, index) => normal.operatorSubtract(torus.Normals[32 * 13 + index]).Length() < 1e-7));
+		const beforeAppend = torus.Positions[0], indexCount = torus.PositionIndices.length;
+		llc.geometryBuildTorus(torus, torusParams);
+		assert("torus append preserves earlier geometry", torus.Positions[0] === beforeAppend && torus.Positions.length === 858 && torus.PositionIndices.slice(indexCount).every(index => index >= 429));
 
 		const helixParams = new llc.SParamsHelix();
 		helixParams.CellCount = new llc.n2(2, 2, llc.u1_t);
@@ -106,10 +118,12 @@
 		assertCounts("cylinder", cylinder, 87, 87, 87, 294);
 
 		const result = "PASS " + assertions.length + " assertions";
+		document.body.dataset.pass = "true";
 		document.getElementById("result").textContent = result;
 		document.title = result;
 	} catch (error) {
 		const result = "FAIL " + error.message + "\n" + error.stack;
+		document.body.dataset.pass = "false";
 		document.getElementById("result").textContent = result;
 		document.title = "FAIL";
 	}

@@ -1,11 +1,11 @@
 "use strict";
 
-function renderArticle(data) {
-  document.title = data.title;
-  const header = document.getElementById("article-header");
-  for(const [title, url] of Object.entries(data.navigation))
-    header.append(link(title, url));
-  const main = document.getElementById("article-main");
+function renderArticle(data, main = document.getElementById("article-main")) {
+  if(main.id === "article-main") {
+    document.title = data.title;
+    const header = document.getElementById("article-header");
+    Object.entries(data.navigation).forEach(([title,url])=>header.append(link(title,url)));
+  }
   main.append(element("h1", "", data.title));
   main.append(element("p", "label", data.subtitle));
   for(const section of data.sections) {
@@ -89,4 +89,4 @@ function appendTextParts(target, value) {
   }
 }
 
-document.addEventListener("DOMContentLoaded", () => renderArticle(JSON.parse(articleJSON)));
+document.addEventListener("DOMContentLoaded", () => {if(document.getElementById("article-main"))renderArticle(JSON.parse(articleJSON));});

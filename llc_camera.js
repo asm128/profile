@@ -12,12 +12,12 @@
 	};
 	// Free/orbit navigation recovered from solar_system.js:createCameraControls.
 	// Use the current engine vectors and existing camera/time toolbar.
-	llc.createCameraControls = function(canvas, world, select, facts=new Map()) {
+	llc.createCameraControls = function(canvas, world, select, facts=new Map(), labels=[]) {
 		const mode=document.createElement("button");
 		mode.id="camera-mode";mode.type="button";select.after(mode);
 		const worldUp=new llc.n3(0,1,0),held=new Set(),distances=new Map();
 		const movementKeys=new Set(["KeyW","KeyS","KeyA","KeyD","Space","KeyQ","KeyC","KeyZ"]);
-		let tracking=true,fast=false,selection=null,position=null,front=null,targetCenter=null,distance=0,minimum=.01,selectedPlanet="earth";
+		let tracking=true,fast=false,selection=null,position=null,front=null,targetCenter=null,distance=0,minimum=.01,selectedPlanet="earth",resetSelection=null;
 		        const nodes=world.Engine.Scene.RenderNodes,earth=world.Engine.GetRenderNode(world.SolarSystem.EntityMap.Bodies[3]);
         const earthRadius=nodes.BaseTransforms[earth].NodeSize.x*.5,earthRadiusKm=earthRadius/world.Engine.KilometersToScene;
         const approachRadius=3,eyeHeight=.00002,atmosphereRadius=1.16,radians=Math.PI/180;
@@ -114,7 +114,7 @@
             if(!surface||landed!==(s.height===eyeHeight))updateMode();
         }
 const active=()=>select.value!=="game"&&select.value!=="ship";
-		function updateMode(){mode.textContent=surface?(surface.height===eyeHeight?"Landed":"Approach"):tracking?"Orbit":"Free";mode.setAttribute("aria-pressed",String(tracking));mode.title="T: Free/Orbit · WASD: move · Q/Space: up · Z/C: down · Shift: faster · Shift+wheel: zoom";}
+		function updateMode(){mode.textContent=surface?(surface.height===eyeHeight?"Landed":"Approach"):tracking?"Orbit":"Free";mode.setAttribute("aria-pressed",String(tracking));mode.title="T: Free/Orbit · R: reset selected camera · WASD: move · Q/Space: up · Z/C: down · Shift: faster · Shift+wheel: zoom";}
 		function toggleMode(){surface=null;tracking=!tracking;updateMode();}
 		updateMode();mode.addEventListener("click",()=>{toggleMode();mode.blur();});
 		select.addEventListener("change",()=>{held.clear();fast=false;});
@@ -123,6 +123,7 @@ const active=()=>select.value!=="game"&&select.value!=="ship";
 			fast=event.shiftKey;
 			if(movementKeys.has(event.code)){held.add(event.code);event.preventDefault();return;}
 			if(event.repeat)return;
+			if(event.code==="KeyR"){event.preventDefault();resetSelection=select.value;return;}
 			if(event.code==="KeyT"){event.preventDefault();toggleMode();return;}
 			const planets=world.SolarSystem.PlanetarySystem.Body.Keys.filter((_,index)=>world.SolarSystem.PlanetarySystem.Type[index]===llc.CELESTIAL_BODY.Planet);
 			let name;
@@ -154,16 +155,44 @@ position.AddScaled(toTarget,1-distance/range);
 			if(!active()){held.clear();canvas.dataset.cameraMode="Follow";return pose;}
 			targetCenter=pose.target;bodyIndex=select.value==="earth"?3:select.value.startsWith("body-")?Number(select.value.slice(5)):-1;bodyNode=bodyIndex<0?-1:world.Engine.GetRenderNode(world.SolarSystem.EntityMap.Bodies[bodyIndex]);bodyRadius=bodyNode<0?0:nodes.BaseTransforms[bodyNode].NodeSize.x*.5;bodyModel=bodyNode<0?null:nodes.Transforms[bodyNode].Model;
 			if(selection!==select.value){
-				if(selection!==null)distances.set(selection,surface?minimum:distance);surface=null;updateMode();
+				if(selection!==null)distances.get(selection).distance=surface?minimum:distance;surface=null;updateMode();
 				selection=select.value;position=new llc.n3(pose.position.x,pose.position.y,pose.position.z);
 				const bodyIndex=selection==="earth"?3:selection.startsWith("body-")?Number(selection.slice(5)):-1;
 				if(world.SolarSystem.PlanetarySystem.Type[bodyIndex]===llc.CELESTIAL_BODY.Planet)selectedPlanet=selection;
 				else if(world.SolarSystem.PlanetarySystem.Type[bodyIndex]===llc.CELESTIAL_BODY.Moon){const parent=world.SolarSystem.PlanetarySystem.Parent[bodyIndex];selectedPlanet=parent===3?"earth":"body-"+parent;}
 				front=pose.target.operatorSubtract(position).Normalized();
-				distance=distances.get(selection)??(selection==="original"?20:pose.target.operatorSubtract(position).Length());
+				if(!distances.has(selection)){
+                    let creationDistance=pose.target.operatorSubtract(position).Length();
+                    if(selection==="original"&&labels.length){
+                        const tangent=Math.tan(pose.fieldOfView/2),aspect=canvas.width/canvas.height;
+                        const elevated=new llc.n3(front.x,0,front.z,llc.f3_t).Normalized().operatorMultiply(Math.SQRT1_2);elevated.y=-Math.SQRT1_2;
+                        const names=labels.filter(label=>!label.moon);
+                        // Keep the Sun centered. Rotate the higher view to fill both horizontal edges.
+                        const fitted=Array.from({length:72},(_,index)=>elevated.operatorMultiply(1).RotateY(index*llc.math_pi*2/72)).reduce((best,direction)=>{
+                            const view=new llc.m4(undefined,llc.f3_t);view.LookAt(pose.target,pose.target.operatorAdd(direction),worldUp);
+                            const points=names.map(label=>({label,center:view.Transform(nodes.Transforms[label.node].Model.GetTranslation())}));
+                            const range=points.reduce((distance,{label,center})=>{
+                                const horizontal=tangent*aspect*Math.max(.1,1-(label.title.width+48)/canvas.width);
+                                const vertical=tangent*Math.max(.1,1-2*(label.title.height+37)/canvas.height);
+                                return Math.max(distance,(Math.abs(center.x)+label.radius)/horizontal-center.z,(Math.abs(center.y)+label.radius)/vertical-center.z,2.2*label.radius-center.z);
+                            },.01);
+                            const bounds=points.reduce((box,{label,center})=>{
+                                const depth=range+center.z,x=center.x/(depth*tangent*aspect),y=-center.y/(depth*tangent)-2*(label.title.height+13)/canvas.height;
+                                return {left:Math.min(box.left,x-label.title.width/canvas.width),right:Math.max(box.right,x+label.title.width/canvas.width),top:Math.min(box.top,y),bottom:Math.max(box.bottom,y+2*label.title.height/canvas.height)};
+                            },{left:0,right:0,top:0,bottom:0});
+                            const score=bounds.right-bounds.left-.05*Math.abs(bounds.right+bounds.left)+.02*(bounds.bottom-bounds.top);
+                            return !best||score>best.score?{front:direction,distance:range,score}:best;
+                        },null);
+                        front=fitted.front;creationDistance=fitted.distance;
+                    }
+                    distances.set(selection,{distance:creationDistance,creationOffset:front.operatorMultiply(-creationDistance)});
+                }
+				distance=distances.get(selection).distance;
+                if(selection==="original")front=distances.get(selection).creationOffset.operatorMultiply(-1).Normalized();
 				minimum=selection==="original"?.01:pose.target.operatorSubtract(position).Length()/6*2.2;
 				position=pose.target.operatorSubtract(front.operatorMultiply(distance));
 			}
+			if(resetSelection===selection){const camera=distances.get(selection);position=targetCenter.operatorAdd(camera.creationOffset);front=targetCenter.operatorSubtract(position).Normalized();distance=camera.creationOffset.Length();camera.distance=distance;surface=null;held.clear();fast=false;resetSelection=null;updateMode();}
 			            const inputRate=.25*(fast?10:1);let movementTime=Math.min(duration,.05)*inputRate;
             const step=Math.max(minimum,distance*.25)*movementTime,planarStep=step*.5;
             const forward=Number(held.has("KeyW"))-Number(held.has("KeyS")),sideways=Number(held.has("KeyD"))-Number(held.has("KeyA")),vertical=Number(held.has("Space")||held.has("KeyQ"))-Number(held.has("KeyC")||held.has("KeyZ"));

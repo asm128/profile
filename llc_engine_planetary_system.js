@@ -388,13 +388,13 @@
       const node = world.Engine.GetRenderNode(body.Body);
       return {node, radius: nodes.BaseTransforms[node].NodeSize.x * .5};
     });
-    const planets = [];
+    const planets = world.ReadoutRenderer.PlanetaryReadoutLabels = [];
     font.onload = () => {
       for(const [name, body] of world.PlanetFacts) {
         const entities = world.Bodies.get(name);
         const node = world.Engine.GetRenderNode(entities.Body);
         const orbitColor = orbitColors.get(name);
-        planets.push({node, radius: nodes.BaseTransforms[node].NodeSize.x * .5,
+        planets.push({node, name, parent: entities.Parent, moon: entities.Moon, radius: nodes.BaseTransforms[node].NodeSize.x * .5,
           title: makePanel([name], nameFont, orbitColor),
           left: makePanel(makeRows(body, leftFields), factFont),
           right: makePanel(makeRows(body, rightFields), factFont)});
@@ -462,13 +462,8 @@
         }
       }
 
-      const horizontalHalfFov = Math.atan(1 / projection[0]);
-      for(const {planet, screenX, screenY, radius, depth, hidden} of projected) {
-        const yaw = Math.atan(Math.abs(2 * screenX / width - 1) / projection[0]);
-        const selected = planet.node === target;
-        const sideOpacity = .1 + .9 * (1 - yaw / horizontalHalfFov) ** 2;
-        const fadedOpacity = hidden ? .1 : Math.max(.1, heightOpacity * sideOpacity);
-        context.globalAlpha = selected ? 1 : 1 - closeUp * (1 - fadedOpacity);
+      projected.forEach(entry => {
+        const {planet, screenX, screenY, radius} = entry;
         const title = planet.title;
         let x = Math.round(screenX - title.width / 2), y = Math.round(screenY - Math.max(5, radius) - 8 - title.height);
         x = Math.max(0, Math.min(x, width - title.width));
@@ -495,8 +490,26 @@
             }
           }
         }
-        draw(title, x, y, depth, planet.node);
-      }
+        entry.labelX = x; entry.labelY = y;
+      });
+      projected.forEach(entry => {
+        const {planet, depth, hidden, labelX: x, labelY: y} = entry;
+        let opacity = 1;
+        if(planet.moon) {
+          const parent = projected.find(other => other.planet.node === planet.parent);
+          if(hidden) opacity = 0;
+          else if(parent) {
+            const horizontal = Math.max(x - parent.labelX - parent.planet.title.width, parent.labelX - x - planet.title.width);
+            const vertical = Math.max(y - parent.labelY - parent.planet.title.height, parent.labelY - y - planet.title.height);
+            const clearance = llc.clamped(Math.max(horizontal, vertical) / planet.title.height, 0, 1);
+            opacity = clearance * clearance * (3 - 2 * clearance);
+          }
+        }
+        entry.opacity = opacity;
+        if(opacity === 0) return;
+        context.globalAlpha = opacity;
+        draw(planet.title, x, y, depth, planet.node);
+      });
       context.globalAlpha = 1;
     };
   }
@@ -521,7 +534,8 @@
         const reader=file.Reader,indices=[],names=[];llc.jsonObjectKeyList(reader,0,indices,names);
         names.forEach(function(name,index){
             const bodyIndex=solarSystem.Body.Keys.indexOf(name);if(bodyIndex<0)return;
-            world.Bodies.set(name,{Body:entityMap.Bodies[bodyIndex],Orbit:entityMap.Orbits[bodyIndex]});
+            const parent=solarSystem.Parent[bodyIndex];
+            world.Bodies.set(name,{Body:entityMap.Bodies[bodyIndex],Orbit:entityMap.Orbits[bodyIndex],Parent:parent<0?EID_INVALID:engine.GetRenderNode(entityMap.Bodies[parent]),Moon:solarSystem.Type[bodyIndex]===llc.CELESTIAL_BODY.Moon});
             const body={},keys=[],tokens=[];llc.jsonObjectKeyList(reader,indices[index]+2,tokens,keys);
             keys.forEach(function(key){
                 const token=llc.jsonObjectValueGet(reader,indices[index]+2,key),out={Value:null};
@@ -543,7 +557,7 @@
             if(!texture){texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,panel);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);textures.set(panel,texture);}
             gl.useProgram(program);gl.bindVertexArray(layout);gl.bindTexture(gl.TEXTURE_2D,texture);gl.uniform1i(uniforms.panelTexture,0);gl.uniform4f(uniforms.rectangle,x,y,panel.width,panel.height);gl.uniform2f(uniforms.viewport,width,height);
             const projection=renderer.ConstantBufferScene.Perspective.Value;
-            gl.uniform1f(uniforms.clipDepth,2*(projection[10]*depth+projection[14])/depth-1);gl.uniform1f(uniforms.opacity,opacity);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+            gl.uniform1f(uniforms.clipDepth,2*(projection[10]*depth+projection[14])/depth-1);gl.uniform1f(uniforms.opacity,opacity*(renderer.PlanetaryReferenceOpacity??1));gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
         }
         const draw=createPlanetReadouts(canvas,world,engine.Scene.RenderNodes,drawPanel),view=new Float32Array(16);
         return function(near,width,height,target){
@@ -586,23 +600,29 @@
             const bytes=[];if(llc.fileToMemory(new URL("llc_engine_orbit.glsl",planetaryShaderURI).href,bytes)<0)return -1;
             const source=bytes.map(value=>String.fromCharCode(value)).join(""),vertex=gl.createShader(gl.VERTEX_SHADER),fragment=gl.createShader(gl.FRAGMENT_SHADER),program=gl.createProgram();
             gl.shaderSource(vertex,"#version 300 es\n#define LLC_PLANETARY_ORBIT_VERTEX\n"+source);gl.shaderSource(fragment,"#version 300 es\n"+source);gl.compileShader(vertex);gl.compileShader(fragment);gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS)){console.error(gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment),gl.getProgramInfoLog(program));return -1;}gl.deleteShader(vertex);gl.deleteShader(fragment);
-            const uniforms={};for(const name of ["mvp","modelView","orbitModel","orbitDialHalfWidth","orbitBodyRadius","orbitBandWidth","orbitPixelWidths","orbitBodyClip","orbitBodyPosition","orbitBodyPositionLow","orbitEccentricity","orbitOpacity","effect","time","color","orbitParameters","orbitWaveFrequency","linkViewport"])uniforms[name]=gl.getUniformLocation(program,name);
-            renderer.PlanetaryOrbits={program,uniforms,geometries:new Map(),matrix:new Float32Array(16)};
+            const uniforms={};for(const name of ["mvp","modelView","orbitModel","orbitDialHalfWidth","orbitBodyRadius","orbitBandWidth","orbitBodyClip","orbitBodyPosition","orbitBodyPositionLow","orbitEccentricity","orbitOpacity","orbitGlow","orbitGlowRadius","orbitGlowStrength","effect","time","color","orbitParameters","orbitWaveFrequency","orbitWaveReference","orbitWavePhase","linkWaveFrequency","linkViewport"])uniforms[name]=gl.getUniformLocation(program,name);
+            renderer.PlanetaryOrbits={program,uniforms,geometries:new Map(),glowGeometries:new Map(),matrix:new Float32Array(16)};
         }
         const orbit=renderer.PlanetaryOrbits,u=orbit.uniforms,nodes=engine.Scene.RenderNodes,scene=renderer.ConstantBufferScene;
         const reference=entityMap.Bodies.reduce((largest,entity,index)=>solarSystem.Type[index]===llc.CELESTIAL_BODY.Star?largest:largest<0||nodes.BaseTransforms[engine.GetRenderNode(entity)].NodeSize.x>nodes.BaseTransforms[engine.GetRenderNode(entityMap.Bodies[largest])].NodeSize.x?index:largest,-1);
         if(reference<0){renderer.PlanetaryOrbitCount=0;return 0;}
-        const referenceRadius=nodes.BaseTransforms[engine.GetRenderNode(entityMap.Bodies[reference])].NodeSize.x*.5,referenceSemiMajor=nodes.BaseTransforms[engine.GetRenderNode(entityMap.Orbits[reference])].NodeSize.x*.5;
-        gl.useProgram(orbit.program);gl.bindVertexArray(orbit.layout);gl.uniform1i(u.effect,7);gl.uniform1f(u.orbitOpacity,.75);gl.uniform1f(u.time,scene.Time);gl.uniform2f(u.linkViewport,gl.drawingBufferWidth,gl.drawingBufferHeight);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);gl.disable(gl.CULL_FACE);gl.disable(gl.SCISSOR_TEST);gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-        let count=0;
+        const referenceRadius=nodes.BaseTransforms[engine.GetRenderNode(entityMap.Bodies[reference])].NodeSize.x*.5;
+        const nearest=entityMap.Bodies.reduce((range,entity,index)=>{if(solarSystem.Type[index]===llc.CELESTIAL_BODY.Star)return range;const node=engine.GetRenderNode(entity),size=nodes.BaseTransforms[node].NodeSize,radius=Math.max(size.x,size.y,size.z)*.5;return radius>0?Math.min(range,nodes.Transforms[node].Model.GetTranslation().operatorSubtract(scene.CameraPosition).Length()/radius):range;},Infinity),proximity=llc.clamped((nearest-1)/5,0,1);
+        renderer.PlanetaryReferenceOpacity=.5+.5*proximity*proximity*(3-2*proximity);
+        gl.useProgram(orbit.program);gl.bindVertexArray(orbit.layout);gl.uniform1i(u.effect,7);gl.uniform1f(u.orbitOpacity,.75*renderer.PlanetaryReferenceOpacity);gl.uniform1f(u.time,scene.Time);gl.uniform2f(u.linkViewport,gl.drawingBufferWidth,gl.drawingBufferHeight);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);gl.disable(gl.CULL_FACE);gl.disable(gl.SCISSOR_TEST);gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+        let count=0,glowCount=0;
         for(let index=1;index<solarSystem.Body.size;++index){
-            const node=engine.GetRenderNode(entityMap.Orbits[index]),body=engine.GetRenderNode(entityMap.Bodies[index]);if(nodes.Flags[node].NoDraw)continue;
+            const node=engine.GetRenderNode(entityMap.Orbits[index]),body=engine.GetRenderNode(entityMap.Bodies[index]);if(nodes.Flags[node].NoDraw||solarSystem.Parent[index]<0)continue;
             const model=nodes.BaseTransforms[node].Model.operatorMultiply(nodes.Transforms[node].Model),center=nodes.Transforms[body].Model.GetTranslation(),local=model.GetInverse().Transform(center),diameter=nodes.BaseTransforms[node].NodeSize.x,radius=nodes.BaseTransforms[body].NodeSize.x*.5,name=solarSystem.Body.Keys[index],skin=engine.Scene.Graphics.Skins.Elements[nodes.RenderNodes[node].Skin],color=orbitColors.get(name)||[skin.Material.Color.Diffuse.r,skin.Material.Color.Diffuse.g,skin.Material.Color.Diffuse.b];if(!(diameter>0&&radius>0))continue;
             orbit.matrix.set(model.operatorMultiply(scene.VP).Value);gl.uniformMatrix4fv(u.mvp,false,orbit.matrix);orbit.matrix.set(model.Value);gl.uniformMatrix4fv(u.orbitModel,false,orbit.matrix);orbit.matrix.set(model.operatorMultiply(scene.View).Value);gl.uniformMatrix4fv(u.modelView,false,orbit.matrix);
-            gl.uniform1f(u.orbitBodyRadius,radius/diameter);const base=nodes.BaseTransforms[node],bodyPosition=base.OrbitBodyPosition||[local.x,local.z];gl.uniform2f(u.orbitBodyPosition,bodyPosition[0],bodyPosition[1]);gl.uniform2f(u.orbitBodyPositionLow,bodyPosition[0]-Math.fround(bodyPosition[0]),bodyPosition[1]-Math.fround(bodyPosition[1]));gl.uniform1f(u.orbitEccentricity,base.OrbitEccentricity||0);gl.uniform4f(u.color,color[0],color[1],color[2],Math.max(.27,Math.min(.62,.27*Math.sqrt(referenceRadius/radius))));gl.uniform3f(u.orbitParameters,diameter,1,name==="Pluto"?1:0);gl.uniform1f(u.orbitWaveFrequency,solarSystem.Type[index]===llc.CELESTIAL_BODY.Moon?1000:Math.min(1,2*referenceSemiMajor/diameter));
+            gl.uniform1f(u.orbitBodyRadius,radius/diameter);const base=nodes.BaseTransforms[node],bodyPosition=base.OrbitBodyPosition||[local.x,local.z];gl.uniform2f(u.orbitBodyPosition,bodyPosition[0],bodyPosition[1]);gl.uniform2f(u.orbitBodyPositionLow,bodyPosition[0]-Math.fround(bodyPosition[0]),bodyPosition[1]-Math.fround(bodyPosition[1]));gl.uniform1f(u.orbitEccentricity,base.OrbitEccentricity||0);gl.uniform4f(u.color,color[0],color[1],color[2],Math.max(.27,Math.min(.62,.27*Math.sqrt(referenceRadius/radius))));gl.uniform3f(u.orbitParameters,diameter,1,name==="Pluto"?1:0);
             const bodyModel=nodes.BaseTransforms[body].Model.operatorMultiply(nodes.Transforms[body].Model),bodyMVP=bodyModel.operatorMultiply(scene.VP),radial=new llc.n3(bodyPosition[0],0,bodyPosition[1],llc.f3_t).Normalized(),worldRadial=model.TransformDirection(radial),tangent=model.TransformDirection(new llc.n3(-radial.z,0,radial.x,llc.f3_t)),across=model.TransformDirection(new llc.n3(0,1,0,llc.f3_t)).Cross(tangent).Normalized();
             const bodyInverse=bodyModel.GetInverse(),crossSection=1/bodyInverse.TransformDirection(across).Length(),linkRadial=new llc.n3(bodyPosition[0]-(base.OrbitEccentricity||0)*.5,0,bodyPosition[1],llc.f3_t),linkNormal=new llc.n3(-linkRadial.z,0,linkRadial.x,llc.f3_t).Normalized(),linkAcross=model.TransformDirection(new llc.n3(0,1,0,llc.f3_t)).Cross(model.TransformDirection(linkRadial)).Normalized(),linkSection=1/bodyInverse.TransformDirection(linkAcross).Length();
-            gl.uniform2f(u.orbitPixelWidths,.15*crossSection*Math.abs(scene.Perspective.MathElement(1,1))*gl.drawingBufferHeight,.1*linkSection*Math.abs(scene.Perspective.MathElement(1,1))*gl.drawingBufferHeight);gl.uniform1f(u.orbitBandWidth,.5*crossSection/Math.abs(worldRadial.Dot(across)));gl.uniform1f(u.orbitDialHalfWidth,.35*linkSection/(Math.PI*Math.abs(model.TransformDirection(linkNormal).Dot(linkAcross))));gl.uniform4f(u.orbitBodyClip,bodyMVP.MathElement(3,0),bodyMVP.MathElement(3,1),bodyMVP.MathElement(3,2),bodyMVP.MathElement(3,3));
+            const distant=llc.clamped((center.operatorSubtract(scene.CameraPosition).Length()/radius-30)/270,0,1),glowStrength=distant*distant*(3-2*distant);
+            gl.uniform1f(u.orbitGlow,0);gl.uniform1f(u.orbitGlowStrength,glowStrength);
+            const kilometersToScene=engine.KilometersToScene||crossSection/solarSystem.Body.Values[index].Diameter,origin=nodes.Transforms[engine.GetRenderNode(entityMap.Bodies[solarSystem.Parent[index]])].Model.GetTranslation(),fromCentre=center.operatorSubtract(origin),centreDistance=fromCentre.Length(),centreKilometers=centreDistance/kilometersToScene;
+            gl.uniform1f(u.orbitWaveFrequency,1/(1000*kilometersToScene));gl.uniform1f(u.linkWaveFrequency,model.TransformDirection(linkRadial).Length()/(10000*kilometersToScene));gl.uniform4f(u.orbitWaveReference,fromCentre.x/centreDistance,fromCentre.y/centreDistance,fromCentre.z/centreDistance,1/centreDistance);gl.uniform3f(u.orbitWavePhase,(centreKilometers%1000)*(2*Math.PI/1000),(centreKilometers%10000)*(2*Math.PI/10000),(centreKilometers%100000)*(2*Math.PI/100000));
+            gl.uniform1f(u.orbitBandWidth,2.5*crossSection/Math.abs(worldRadial.Dot(across)));gl.uniform1f(u.orbitDialHalfWidth,5*linkSection/(Math.PI*Math.abs(model.TransformDirection(linkNormal).Dot(linkAcross))));gl.uniform4f(u.orbitBodyClip,bodyMVP.MathElement(3,0),bodyMVP.MathElement(3,1),bodyMVP.MathElement(3,2),bodyMVP.MathElement(3,3));
             // Bound chord error by the body and visible pixel scale, independently of names or units.
             const error=Math.max(.0025*crossSection,.5*Math.abs(bodyMVP.MathElement(3,3))/(Math.abs(scene.Perspective.MathElement(1,1))*gl.drawingBufferHeight)),angle=2*Math.asin(Math.sqrt(Math.min(1,error/diameter))),slices=Math.max(256,Math.min(262144,2**Math.ceil(Math.log2(Math.PI/angle))));
             if(!orbit.geometries.has(slices)){
@@ -611,8 +631,21 @@
                 orbit.geometries.set(slices,{layout,positions,positionsLow,uvs,indices,count:ring.PositionIndices.length,indexType:Index===Uint32Array?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT,slices});
             }
             Object.assign(orbit,orbit.geometries.get(slices));gl.bindVertexArray(orbit.layout);gl.drawElements(gl.TRIANGLES,orbit.count,orbit.indexType,0);++count;
+            if(glowStrength>0){
+                const glowSlices=Math.max(256,Math.min(2048,slices));
+                if(!orbit.glowGeometries.has(glowSlices)){
+                    const params=new llc.SParamsTorus();params.CellCount=new llc.n2(glowSlices,12,llc.u1_t);
+                    const geometry=new llc.SGeometryBuffers();if(llc.geometryBuildTorus(geometry,params)<0)return -1;
+                    const mesh={layout:gl.createVertexArray(),positions:gl.createBuffer(),normals:gl.createBuffer(),uvs:gl.createBuffer(),indices:gl.createBuffer(),count:geometry.PositionIndices.length};
+                    gl.bindVertexArray(mesh.layout);
+                    [["positions",0,3,geometry.Positions.flatMap(value=>[value.x,value.y,value.z])],["normals",1,3,geometry.Normals.flatMap(value=>[value.x,value.y,value.z])],["uvs",2,2,geometry.TextureCoords.flatMap(value=>[value.x,value.y])]].forEach(([key,attribute,size,data])=>{gl.bindBuffer(gl.ARRAY_BUFFER,mesh[key]);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);gl.enableVertexAttribArray(attribute);gl.vertexAttribPointer(attribute,size,gl.FLOAT,false,0,0);});
+                    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,mesh.indices);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(geometry.PositionIndices),gl.STATIC_DRAW);orbit.glowGeometries.set(glowSlices,mesh);
+                }
+                const glow=orbit.glowGeometries.get(glowSlices),glowRadius=Math.min(diameter*.04,Math.max(2.5*crossSection,20*Math.abs(bodyMVP.MathElement(3,3))/(Math.abs(scene.Perspective.MathElement(1,1))*gl.drawingBufferHeight)));
+                gl.uniform1f(u.orbitGlow,1);gl.uniform1f(u.orbitGlowRadius,glowRadius/diameter);gl.bindVertexArray(glow.layout);gl.vertexAttrib3f(3,0,0,0);gl.drawElements(gl.TRIANGLES,glow.count,gl.UNSIGNED_SHORT,0);++glowCount;
+            }
         }
-        renderer.PlanetaryOrbitCount=count;gl.depthMask(true);gl.depthFunc(gl.LESS);gl.disable(gl.BLEND);return 0;
+        renderer.PlanetaryOrbitCount=count;renderer.PlanetaryOrbitGlowCount=glowCount;gl.depthMask(true);gl.depthFunc(gl.LESS);gl.disable(gl.BLEND);return 0;
     };
     llc.drawPlanetarySky=function(renderer,seconds){
         const gl=renderer.DeviceResources;
