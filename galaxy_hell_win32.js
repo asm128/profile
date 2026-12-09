@@ -25,12 +25,13 @@
 	};
 	ghg.drawShipLabelGPU = function drawShipLabelGPU(renderer,game,iShip,matrixVP,targetMetrics) {
 		const pixels = renderer.LabelPixels || (renderer.LabelPixels = new llc.array_pod());
-		if (ghg.getShipLabelCoords(game,iShip,matrixVP,targetMetrics,game.DecoState.FontManager.Fonts[10],pixels) < 0) return -1;
-		if (pixels.length === 0) return 0;
+		if(renderer.WebGaugesOnly)pixels.clear();
+		else if (ghg.getShipLabelCoords(game,iShip,matrixVP,targetMetrics,game.DecoState.FontManager.Fonts[10],pixels) < 0) return -1;
+		if (pixels.length === 0&&!renderer.WebGaugesOnly) return 0;
 		const device = renderer.DeviceResources;
-		const manager=game.ShipState.SpaceshipManager,parts=manager.ShipParts[iShip],scale=Math.min(devicePixelRatio||1,targetMetrics.x/(game.PlayState.Constants.Players>2?parts.length*149+24:350),targetMetrics.y/480);
+		const manager=game.ShipState.SpaceshipManager,parts=manager.ShipParts[iShip],compact=renderer.WebGaugesOnly&&game.PlayState.Constants.Players===1,scale=Math.min(devicePixelRatio||1,targetMetrics.x/(game.PlayState.Constants.Players>2?parts.length*149+24:compact?170:350),targetMetrics.y/(compact?parts.length*52+40:480));
 		const bottom=Math.max(100*scale,110*(devicePixelRatio||1)),font=game.DecoState.FontManager.Fonts[1],legend="Life  Delay / Heat",legendX=Math.max(4,Math.min(targetMetrics.x-font.CharSize.x*legend.length-4,iShip<2?(iShip?targetMetrics.x-157*scale:12*scale):(targetMetrics.x-parts.length*149*scale)*.5)),legendY=iShip<2?(targetMetrics.y-parts.length*52*scale)*.5-font.CharSize.y-3:(iShip===2?targetMetrics.y-bottom-font.CharSize.y-3:62*scale);
-		llc.textLineRaster(targetMetrics,font.CharSize,new llc.rect2(new llc.n2(legendX,legendY,llc.s1_t),new llc.n2(font.CharSize.x*legend.length,font.CharSize.y,llc.s1_t),llc.s1_t),font.Texture,legend,pixels);
+		if(renderer.WebShowGauges!==false)llc.textLineRaster(targetMetrics,font.CharSize,new llc.rect2(new llc.n2(legendX,legendY,llc.s1_t),new llc.n2(font.CharSize.x*legend.length,font.CharSize.y,llc.s1_t),llc.s1_t),font.Texture,legend,pixels);
 		if (!renderer.LabelProgram) {
 			const bytes = []; if (llc.fileToMemory(new URL("galaxy_hell_win32.glsl",sourceURI).href,bytes) < 0) return -1;
 			const source = bytes.map(function (value) { return String.fromCharCode(value); }).join(""), vertex = device.createShader(device.VERTEX_SHADER), pixel = device.createShader(device.FRAGMENT_SHADER);
@@ -49,7 +50,7 @@
 			device.viewport(0,0,targetMetrics.x,targetMetrics.y); device.disable(device.DEPTH_TEST); device.depthMask(false); device.disable(device.CULL_FACE); device.enable(device.BLEND); device.blendEquation(device.FUNC_ADD); device.blendFuncSeparate(device.SRC_ALPHA,device.ONE_MINUS_SRC_ALPHA,device.ONE,device.ONE_MINUS_SRC_ALPHA);device.uniform1i(renderer.LabelGaugeMode,0); device.drawArrays(device.POINTS,0,pixels.length);
 			// Original guiUpdatePlayerPlay module gauges, sharing the existing GPU overlay program.
 			device.uniform1i(renderer.LabelGaugeMode,1);
-			for(let iOrbiter=0;iOrbiter<parts.length;++iOrbiter){
+			if(renderer.WebShowGauges!==false)for(let iOrbiter=0;iOrbiter<parts.length;++iOrbiter){
 				const orbiter=manager.Orbiters[parts[iOrbiter]],weapon=game.ShipState.WeaponManager.Weapons[orbiter.Weapon];
 				const healthRatio=llc.f2_t(llc.clamped(orbiter.Health.Weight(),0,1)),ratioOverheat=orbiter.Health.Value>0&&weapon.Trigger.Overheat.Limit>0?llc.f2_t(weapon.Trigger.Overheat.WeightClamp()):0,ratioDelay=orbiter.Health.Value>0?(weapon.Trigger.Delay.Limit>0?llc.f2_t(weapon.Trigger.Delay.WeightClamp()):1):0;
 				const x=iShip<2?(iShip?targetMetrics.x-157*scale:12*scale):(targetMetrics.x-parts.length*149*scale)*.5+iOrbiter*149*scale,y=iShip<2?(targetMetrics.y-parts.length*52*scale)*.5+iOrbiter*52*scale:(iShip===2?targetMetrics.y-bottom:12*scale);

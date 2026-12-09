@@ -652,7 +652,8 @@
         if(!renderer.PlanetarySky){
             const bytes=[];if(llc.fileToMemory(new URL("llc_engine_planetary_system.glsl",planetaryShaderURI).href,bytes)<0)return -1;const source=bytes.map(value=>String.fromCharCode(value)).join("");
             function shader(type,text){const handle=gl.createShader(type);gl.shaderSource(handle,text);gl.compileShader(handle);if(!gl.getShaderParameter(handle,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(handle));return handle;}
-            const vertex=shader(gl.VERTEX_SHADER,"#version 300 es\n#define LLC_PLANETARY_SKY_VERTEX\n"+source),fragment=shader(gl.FRAGMENT_SHADER,"#version 300 es\n#define LLC_PLANETARY_SKY_FRAGMENT\n"+source),program=gl.createProgram();gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));gl.deleteShader(vertex);gl.deleteShader(fragment);
+            const pixelShared=[];if(llc.fileToMemory(new URL("PixelShaderShared.glsl",planetaryShaderURI).href,pixelShared)<0)return -1;
+            const vertex=shader(gl.VERTEX_SHADER,"#version 300 es\n#define LLC_PLANETARY_SKY_VERTEX\n"+source),fragment=shader(gl.FRAGMENT_SHADER,"#version 300 es\nprecision highp float;\n#define LLC_PLANETARY_SKY_FRAGMENT\n"+pixelShared.map(value=>String.fromCharCode(value)).join("")+source),program=gl.createProgram();gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));gl.deleteShader(vertex);gl.deleteShader(fragment);
             const turn=2*Math.PI;
     let seed = (Math.random() * 4294967296) >>> 0;
     function skyRandom() {
@@ -729,9 +730,9 @@
     }
 
             const layout=gl.createVertexArray(),buffer=gl.createBuffer();gl.bindVertexArray(layout);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(sky),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);
-            renderer.PlanetarySky={program,layout,buffer,texture:cloudTexture,count:sky.length/4,view:new Float32Array(16),projection:new Float32Array(16),skyView:gl.getUniformLocation(program,"skyView"),skyProjection:gl.getUniformLocation(program,"skyProjection"),skyTime:gl.getUniformLocation(program,"skyTime"),cloudMap:gl.getUniformLocation(program,"cloudMap")};
+            renderer.PlanetarySky={program,layout,buffer,texture:cloudTexture,count:sky.length/4,view:new Float32Array(16),projection:new Float32Array(16),NoiseStrength:new Float32Array([.65,.35]),skyNoiseStrength:gl.getUniformLocation(program,"skyNoiseStrength"),skyView:gl.getUniformLocation(program,"skyView"),skyProjection:gl.getUniformLocation(program,"skyProjection"),skyTime:gl.getUniformLocation(program,"skyTime"),cloudMap:gl.getUniformLocation(program,"cloudMap")};
         }
-        const sky=renderer.PlanetarySky;sky.view.set(renderer.ConstantBufferScene.View.Value);sky.projection.set(renderer.ConstantBufferScene.Perspective.Value);gl.useProgram(sky.program);gl.uniformMatrix4fv(sky.skyView,false,sky.view);gl.uniformMatrix4fv(sky.skyProjection,false,sky.projection);gl.uniform1f(sky.skyTime,seconds%1024);gl.activeTexture(gl.TEXTURE0);gl.bindSampler(0,null);gl.bindTexture(gl.TEXTURE_2D,sky.texture);gl.uniform1i(sky.cloudMap,0);gl.bindVertexArray(sky.layout);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.POINTS,0,sky.count);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);return 0;
+        const sky=renderer.PlanetarySky;sky.view.set(renderer.ConstantBufferScene.View.Value);sky.projection.set(renderer.ConstantBufferScene.Perspective.Value);gl.useProgram(sky.program);gl.uniformMatrix4fv(sky.skyView,false,sky.view);gl.uniformMatrix4fv(sky.skyProjection,false,sky.projection);gl.uniform1f(sky.skyTime,seconds%1024);gl.uniform2fv(sky.skyNoiseStrength,sky.NoiseStrength);gl.activeTexture(gl.TEXTURE0);gl.bindSampler(0,null);gl.bindTexture(gl.TEXTURE_2D,sky.texture);gl.uniform1i(sky.cloudMap,0);gl.bindVertexArray(sky.layout);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendEquation(gl.FUNC_ADD);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.POINTS,0,sky.count);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);return 0;
     };
     // Recovered from aea532e (Saturday 2026-12-05): UTC J2000 initialization and elapsed simulation time.
     llc.createPlanetaryMotion=function(engine,solarSystem,entityMap,facts,startMilliseconds=Date.now()){
@@ -745,18 +746,18 @@
             const perihelion=body.parent?(body.perihelion??body.distance_from_sun)*engine.KilometersToScene*1000000:0;
             const aphelion=body.parent?(body.aphelion??body.distance_from_sun)*engine.KilometersToScene*1000000:0;
             const semiMajor=(perihelion+aphelion)*.5,eccentricity=body.orbital_eccentricity||0,semiMinor=semiMajor*Math.sqrt(1-eccentricity*eccentricity);
-            const epoch=body.orbit_epoch_j2000,inclination=(epoch?.inclination??body.orbital_inclination??0)*radians,tilt=(body.obliquity_to_orbit||0)*radians;
+            const epoch=body.orbit_epoch_j2000,rotationEpoch=body.rotation_epoch_j2000,inclination=(epoch?.inclination??body.orbital_inclination??0)*radians,tilt=(rotationEpoch?.obliquity??body.obliquity_to_orbit??0)*radians;
             engine.SetRotation(orbit,zero);engine.SetRotation(center,zero);engine.SetRotation(entity,zero);
             engine.SetOrientation(orbit,new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(localX,inclination));
             engine.SetOrientation(center,new llc.quat(0,0,0,1,llc.f2_t));
             const axialOrientation=new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(localX,tilt);engine.SetOrientation(entity,axialOrientation);
-            if(body.rotation_period)celestialRotations.push({entity,tilt:axialOrientation,period:body.rotation_period/24,phaseDays:0});
             if(semiMajor){
                 engine.SetMeshScale(orbit,new llc.n3(semiMajor*2,semiMajor*2,semiMinor*2,llc.f2_t),true);
                 engine.SetMeshPosition(orbit,new llc.n3(-semiMajor*eccentricity,0,0,llc.f2_t));
                 base.OrbitEccentricity=eccentricity;base.OrbitBodyPosition=new Float64Array([.5,0]);
                 if(body.orbital_period)celestialRotations.push({orbit,center,base,semiMajor,semiMinor,eccentricity,epoch,period:body.orbital_period,phaseDays:startupDays,position:new llc.n3(semiMajor,0,0,llc.f3_t)});
             }
+            if(body.rotation_period)celestialRotations.push({entity,orbit,epoch:rotationEpoch,tilt:axialOrientation,period:body.rotation_period/24,phaseDays:0});
             if(entityMap.Clouds[index]!==llc.EID_INVALID){engine.SetParent(entityMap.Clouds[index],entity);engine.SetOrientation(entityMap.Clouds[index],new llc.quat(0,0,0,1,llc.f2_t));engine.GetBodyFlags(entityMap.Clouds[index]).TimeScale=1/60;}
         });
         engine.WebCelestialEpochMilliseconds=startMilliseconds;
@@ -789,9 +790,12 @@
                     motion.base.OrbitBodyPosition[0]=.5*cosine;motion.base.OrbitBodyPosition[1]=-.5*sine;
                     engine.SetPosition(motion.center,motion.position);return;
                 }
-                const {entity,tilt,period,phaseDays}=motion,phase=-turn*(((phaseDays+days)%period)/period);
+                const {entity,tilt,period,phaseDays,epoch}=motion;
+                // UTC approximates UT1 for the epoch model; the map's Greenwich meridian is at U=.5.
+                const phase=epoch?((epoch.prime_meridian+epoch.texture_longitude_offset+epoch.rotation_rate*(j2000Centuries*36525+days))*radians)%turn:-turn*(((phaseDays+days)%period)/period);
                 const rotation=new llc.quat(0,0,0,1,llc.f2_t).CreateFromAxisAngle(localY,phase);
-                engine.SetOrientation(entity,tilt.operatorMultiply(rotation));
+                const orientation=tilt.operatorMultiply(rotation);
+                engine.SetOrientation(entity,epoch?engine.GetBodyCenter(motion.orbit).Orientation.operatorConjugate().operatorMultiply(orientation):orientation);
             });
             engine.WebCelestialSeconds=seconds;
         };

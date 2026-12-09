@@ -105,6 +105,7 @@
 		, "gravity"					: 9.8
 		, "escape_velocity"			: 11.2
 		, "rotation_period"			: 23.9
+        , "rotation_epoch_j2000": { "prime_meridian": 280.46061837504, "rotation_rate": 360.9856122880876, "texture_longitude_offset": 180, "obliquity": 23.43928 }
 		, "length_of_day"			: 24.0
 		, "distance_from_sun"		: 149.6
 		, "perihelion"				: 147.1

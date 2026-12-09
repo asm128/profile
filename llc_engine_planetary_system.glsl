@@ -3,7 +3,7 @@ precision highp float;
 
       layout(location=0) in vec4 star;
       uniform mat4 skyView, skyProjection;
-      uniform float skyTime;
+      uniform highp float skyTime;
       out mediump vec4 skyColor;
       out mediump float cloudTile;
 
@@ -28,6 +28,8 @@ precision highp float;
 
       precision mediump float;
       uniform sampler2D cloudMap;
+      uniform highp float skyTime;
+      uniform vec2 skyNoiseStrength;
       in mediump vec4 skyColor;
       in mediump float cloudTile;
 
@@ -37,7 +39,11 @@ precision highp float;
         if(cloudTile >= 0.0) {
           vec2 tile = vec2(mod(cloudTile, 3.0), floor(cloudTile / 3.0));
           vec2 uv = (tile + mix(vec2(0.5 / 24.0), vec2(23.5 / 24.0), gl_PointCoord)) / vec2(3.0, 2.0);
-          opacity *= texture(cloudMap, uv).r;
+          float smoothNoise = texture(cloudMap, uv).r;
+          float randWeight = .5 + .5 * rand(gl_PointCoord);
+          float randWave = .5 + .5 * rand(gl_PointCoord * sin(skyTime));
+          float radioNoise = 1.0 - step(.2, abs(randWave - randWeight));
+          opacity *= smoothNoise * (skyNoiseStrength.x + skyNoiseStrength.y * radioNoise);
         }
         fragmentColor = vec4(skyColor.rgb, opacity);
       }

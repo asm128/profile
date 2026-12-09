@@ -1,3 +1,4 @@
+#if !defined(LLC_PLANETARY_SKY_FRAGMENT)
 #define saturate(value) clamp(value, 0.0, 1.0)
 in vec3 worldPosition;
 in vec3 worldNormal;
@@ -36,10 +37,12 @@ vec4					lightCalcSpecular				(vec4 specularMaterial, vec4 specularLight, vec3 e
 	}
 }
 
+#endif
 float					rand							(vec2 uv) {
 	return fract(sin(dot(uv,vec2(12.9898,78.233)))*43758.5453123);
 }
 
+#if !defined(LLC_PLANETARY_SKY_FRAGMENT)
 float					wave3							(vec3 position, vec3 center, float distanceScale, float timeScale) {
 	return max(0.0, sin(distance(position, center) * distanceScale + CameraFront.w * timeScale));
 }
@@ -47,3 +50,4 @@ float					wave3							(vec3 position, vec3 center, float distanceScale, float ti
 float					wave2							(vec2 position, vec3 center, float distanceScale, float timeScale) {
 	return max(0.0, sin((distance(position, center.xz * .5) * distanceScale - CameraFront.w * (.005 / center.z)) * 3.14159 * timeScale));
 }
+#endif

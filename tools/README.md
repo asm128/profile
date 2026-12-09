@@ -14,6 +14,6 @@ The command calls LLC's existing `pathList`, `pathNodePath`, path-content `getWo
 
 To build, set `LLCSourceDir` to an existing LLC source directory containing `llc_index_path.h`, then build `website_index.slnx` / `website_index` in Release x64 through the workspace's established `operations/tools/build.bat` interface. The project references those source files without copying or modifying LLC. Build products are under `tools/build/`.
 
-Markdown display uses the vendored Marked 18.4.1 browser build; its license is in `vendor/marked.LICENSE.md`. The existing `article.js` renderer displays the JSON articles.
+The existing `article.js` uses plain browser JavaScript to display the site's Markdown and JSON articles. The gallery is a list of image links; its cards are generated when its viewport opens. No third-party browser library or package manager is required.
 
-GitHub Pages publishes this already-built static site using the root .nojekyll marker. It keeps the vendored browser renderer and original document paths available without Jekyll processing. See https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site .
+GitHub Pages publishes this already-built static site using the root .nojekyll marker, preserving the original document paths without Jekyll processing. See https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site .

@@ -1,5 +1,32 @@
 "use strict";
 
+// The site's Markdown uses headings, paragraphs, lists, tables, code and links.
+function renderMarkdown(text, main) {
+  const inline = value => value.replace(/`([^`]+)`|(!?)\[([^\]]*)\]\(([^\s)]+)\)|(\*\*|__)(.+?)\5|(\*|_)([^*_]+)\7|[&<>"]/g, (match, code, image, label, url, strong, bold, emphasis, italic) => {
+    if(code !== undefined) return element("code", "", code).outerHTML;
+    if(label !== undefined) { const node = image ? element("img") : link("", url); if(image) { node.src=url; node.alt=label; node.loading="lazy"; } else node.innerHTML=inline(label); return node.outerHTML; }
+    if(strong || emphasis) return "<"+(strong?"strong":"em")+">"+inline(bold??italic)+"</"+(strong?"strong":"em")+">";
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[match];
+  });
+  text.replace(/\r\n?/g,"\n").split(/(^```[^\n]*\n[\s\S]*?^```[ \t]*$)/gm).forEach((part,index) => {
+    if(index%2) { const pre=element("pre"); pre.append(element("code","",part.slice(part.indexOf("\n")+1,part.lastIndexOf("\n")))); main.append(pre); return; }
+    part.split(/\n\s*\n/).filter(block=>block.trim()).forEach(block => {
+      if(/^\s*</.test(block)) { main.insertAdjacentHTML("beforeend",block); return; }
+      const heading=block.match(/^(#{1,6}) (.*)$/), rows=block.trim().split("\n"); let node;
+      if(heading) { node=element("h"+heading[1].length); node.id=heading[2].toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").replace(/\s+/g,"-"); node.innerHTML=inline(heading[2]); }
+      else if(/^\|[ :|\-]+\|$/.test(rows[1]||"")) {
+        const align=rows[1].slice(1,-1).split("|").map(cell=>cell.trim().endsWith(":")?(cell.trim().startsWith(":")?"center":"right"):"left");
+        node=element("table"); node.innerHTML=rows.filter((_row,i)=>i!==1).map((row,i)=>(i?"":"<thead>")+"<tr>"+row.trim().slice(1,-1).split("|").map((cell,column)=>"<"+(i?"td":"th scope=\"col\"")+" style=\"text-align:"+align[column]+"\">"+inline(cell.trim())+"</"+(i?"td":"th")+">").join("")+"</tr>"+(i?"":"</thead><tbody>")).join("")+"</tbody>";
+      } else if(/^\s*(?:[-*+]|\d+[.)]) /.test(block)) {
+        node=element(/^\d/.test(block)?"ol":"ul"); block.split(/\n(?=\S)/).forEach(item=>{const lines=item.split("\n"),entry=element("li"); entry.innerHTML=inline(lines.shift().replace(/^\s*(?:[-*+]|\d+[.)]) /,"")); if(lines.length)renderMarkdown(lines.join("\n").replace(/^ {2,4}/gm,""),entry); node.append(entry);});
+      } else if(/^>/.test(block)) { node=element("blockquote"); renderMarkdown(block.replace(/^> ?/gm,""),node); }
+      else if(/^(?:-{3,}|\*{3,}|_{3,})$/.test(block.trim())) node=element("hr");
+      else { node=element("p"); node.innerHTML=inline(block); }
+      main.append(node);
+    });
+  });
+}
+
 function renderArticle(data, main = document.getElementById("article-main")) {
   if(main.id === "article-main") {
     document.title = data.title;

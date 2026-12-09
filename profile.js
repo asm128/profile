@@ -97,7 +97,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 31303914, count: 110};
+const homepageSourceSnapshot = {bytes: 31227359, count: 109};
 
 const homepageSourceSize = async () => {
   const normalizeURL = value => {
@@ -242,6 +242,9 @@ document.addEventListener("DOMContentLoaded", () => {
   // Window behavior reused from asm128/pamdora ed8e8fc; content and theme remain profile-owned.
   main.classList.add("sgui-workspace");
   const taskbar=element("nav","desktop-taskbar");taskbar.setAttribute("aria-label","Viewport bar");
+  const gamePanel=element('div','game-viewport'),gameControls=element('div','game-viewport-controls'),gameGauges=element('canvas');
+  gameGauges.id='game-gauges';gameGauges.setAttribute('aria-label','Player module life, delay and heat gauges');
+  gameControls.append(document.getElementById('game-menu'));gamePanel.append(gameControls,gameGauges);
   const launchers=element("div","taskbar-launchers"),viewportButtons=element("div","taskbar-windows");
   const taskbarGroups=new Map([['document','Documents'],['image','Images']].map(([kind,title])=>{
     const group=element('details','taskbar-group'),summary=element('summary'),items=element('div','taskbar-group-items');
@@ -252,7 +255,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const addViewport=(id,title,content)=>{
     const viewport=element("section","sgui-window"),titlebar=element("header","window-titlebar"),tools=element("span","window-tools"),client=element("div","window-client");
     viewport.dataset.windowId=id;viewport.dataset.windowTitle=title;viewport.setAttribute("aria-label",title+" viewport");
-    if(id==="browser"||id==="camera")viewport.classList.add("is-closed");
+    if(id==="browser"||id==="camera"||id==='game-controls')viewport.classList.add("is-closed");
     titlebar.append(element("span","window-title",title),tools);
     [["minimize","\u2014","Minimize"],["maximize","\u25a1","Maximize"],["close","\u00d7","Close"]].forEach(([command,glyph,label])=>{
       const button=element("button","window-control"+(command==="close"?" window-close":""),glyph);button.type="button";button.dataset.windowCommand=command;button.title=label+" "+title;button.setAttribute("aria-label",button.title);tools.append(button);
@@ -263,7 +266,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if(attachViewport){viewportNodes.set(id,viewport);attachViewport(viewport);attachTaskbar(button);}
     return viewport;
   };
-  [["website","Factor Nine",information],["cube","Cube",cubeFigure],["browser","Browser",browser],["camera","Camera",cameraReadout]].forEach(([id,title,content])=>addViewport(id,title,content));
+  [["website","Factor Nine",information],["cube","Cube",cubeFigure],["browser","Browser",browser],["camera","Camera",cameraReadout],['game-controls','Game',gamePanel]].forEach(([id,title,content])=>addViewport(id,title,content));
   taskbar.append(document.querySelector(".solar-camera-controls"));document.body.append(taskbar);
 const desktop = document.querySelector(".sgui-workspace");
 const viewportNodes = new Map([...document.querySelectorAll(".sgui-window")].map(node => [node.dataset.windowId, node]));
@@ -423,11 +426,11 @@ activateViewport(viewportNodes.get("website"));
     if(record.kind==="home"){const viewport=viewportNodes.get("website");viewport.classList.remove("is-closed","is-minimized");activateViewport(viewport);readerBack.click();return;}
     const documentReader=element("article","information-reader");documentReader.dataset.source=record.path;
     if(record.kind==="article")renderArticle(JSON.parse(record.text),documentReader);
-    else {
-      const renderer=new marked.Renderer();
-      renderer.image=function(token){const asset=contentAssets.get(new URL(token.href,new URL(record.path,document.baseURI)).href);return marked.Renderer.prototype.image.call(this,{...token,href:asset||token.href});};
-      renderer.heading=function(token){const id=token.text.toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").replace(/\s+/g,"-");return '<h'+token.depth+' id="'+id+'">'+this.parser.parseInline(token.tokens)+'</h'+token.depth+'>\n';};
-      documentReader.innerHTML=marked.parse(record.text,{renderer});
+    else renderMarkdown(record.text,documentReader);
+    if(record.path==='documentation/gallery.md') {
+      documentReader.classList.add('website-documentation');
+      documentReader.querySelectorAll('p').forEach(group=>group.classList.add('grid'));
+      documentReader.querySelectorAll('a').forEach(card=>{card.className='card';const image=element('img');image.loading='lazy';image.alt=card.textContent;image.setAttribute('src',card.getAttribute('href'));card.prepend(image);});
     }
     if(record.path==='documentation.md'||record.path==='documentation/gallery.md')documentReader.querySelector(':scope > h1')?.remove();
     documentReader.querySelectorAll("img[src]").forEach(picture=>{const url=new URL(picture.getAttribute("src"),new URL(record.path,document.baseURI)).href;picture.src=contentAssets.get(url)||url;});
@@ -489,6 +492,7 @@ activateViewport(viewportNodes.get("website"));
   const taskbarResize=new ResizeObserver(()=>document.body.style.setProperty("--taskbar-height",taskbar.offsetHeight+"px"));taskbarResize.observe(taskbar);
   search.addEventListener("input",()=>requestAnimationFrame(fitInformation));category.addEventListener("change",()=>requestAnimationFrame(fitInformation));readerBack.addEventListener("click",()=>requestAnimationFrame(fitInformation));
   if(location.hash==="#documentation")showInformation(contentByURL.get(new URL("./documentation.html",document.baseURI).href));
+  if(location.hash==="#screenshots")showInformation(contentByURL.get(new URL("./documentation/gallery.md",document.baseURI).href));
 
 
   const renderFinished = performance.now();
@@ -566,7 +570,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   gameDomain.Scale(new llc.n3(gameScale,gameScale,gameScale,llc.f3_t),true);
   const gameInput = {KeyboardCurrent:{KeyState:new Uint8Array(256)}};
   let controller = game.ShipControllers[0];
-  cameraSelect.addEventListener("change",()=>{Object.assign(controller,new ghg.SShipController());gameInput.KeyboardCurrent.KeyState.fill(0);});
+  cameraSelect.addEventListener("change",()=>{Object.assign(controller,new ghg.SShipController());gameInput.KeyboardCurrent.KeyState.fill(0);if((cameraSelect.value==='game'||cameraSelect.value==='ship')&&document.querySelector('[data-window-id="game-controls"]').classList.contains('is-closed'))document.querySelector('[data-taskbar-window="game-controls"]').click();});
   const pauseButton=document.getElementById("pause-game");
   const gameTimeLabel=document.createElement("label"),gameTimeName=document.createElement("span"),gameTimeControl=timeControl.cloneNode(false),gameTimeValue=document.createElement("output");
   gameTimeLabel.className="game-time-control";gameTimeLabel.htmlFor="game-time";gameTimeName.textContent="Game time";gameTimeControl.id="game-time";gameTimeControl.value=String(game.CustomTimeScale??1);gameTimeControl.setAttribute("aria-label","Game time scale");gameTimeValue.setAttribute("for","game-time");gameTimeValue.textContent=Number(gameTimeControl.value).toFixed(2)+"×";gameTimeLabel.append(gameTimeName,gameTimeControl,gameTimeValue);pauseButton.before(gameTimeLabel);
@@ -609,7 +613,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
     if(snapshot.version!==1||!(snapshot.game instanceof ghg.SGalaxyHell)||!snapshot.game.ShipState.SpaceshipManager.ShipCores.length)throw new Error("Saved game is incomplete");
     const restored=snapshot.game;restored.DrawCache=new ghg.SGalaxyHellDrawCache();restored.ShipState.Engine.Scene.Graphics=game.ShipState.Engine.Scene.Graphics;restored.DecoState.FontManager=game.DecoState.FontManager;restored.ShipState.Engine.Scene.RenderCache=new llc.SEngineRenderCache();restored.ShipState.Engine.PNGCache=new llc.SPNGData();restored.PlayState.GlobalState.Paused=true;
     gameRenderer.ReleaseDeviceResources();if(gameRenderer.Initialize(device)<0)throw new Error("Saved scene could not be displayed");gameRenderer.WebProjectilePresentation=true;
-    game=restored;controller=game.ShipControllers[0];Object.assign(controller,new ghg.SShipController());gameInput.KeyboardCurrent.KeyState.fill(0);snapshot.players.forEach((pilot,index)=>{Object.assign(players[index],pilot);});document.getElementById("player-count").value=String(game.PlayState.Constants.Players);cameraSelect.value=snapshot.camera;gameTimeControl.value=String(game.CustomTimeScale??1);gameTimeValue.textContent=Number(gameTimeControl.value).toFixed(2)+"×";updatePilotNames();showPauseState();canvas.dataset.loadedAt=String(snapshot.savedAt);canvas.dataset.loadError="";saveNotice.textContent=announce?"Loaded · paused":"Saved game ready · paused";return true;
+    game=restored;controller=game.ShipControllers[0];Object.assign(controller,new ghg.SShipController());gameInput.KeyboardCurrent.KeyState.fill(0);snapshot.players.forEach((pilot,index)=>{Object.assign(players[index],pilot);});document.getElementById("player-count").value=String(game.PlayState.Constants.Players);if(announce)cameraSelect.value=snapshot.camera;gameTimeControl.value=String(game.CustomTimeScale??1);gameTimeValue.textContent=Number(gameTimeControl.value).toFixed(2)+"×";updatePilotNames();showPauseState();canvas.dataset.loadedAt=String(snapshot.savedAt);canvas.dataset.loadError="";saveNotice.textContent=announce?"Loaded · paused":"Saved game ready · paused";return true;
    }catch(error){canvas.dataset.loadError=error.message;saveNotice.textContent="Could not load: "+error.message;return false;}
   }
   saveButton.addEventListener("click",()=>{game.PlayState.GlobalState.Paused=true;showPauseState();saveGame();});loadButton.addEventListener("click",()=>loadGame());
@@ -670,6 +674,8 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   const renderer = new llc.Sample3DSceneRenderer();
   if (renderer.Initialize(device) < 0) throw new Error("Renderer initialization failed");
   const gameRenderer = new llc.Sample3DSceneRenderer(); if (gameRenderer.Initialize(device) < 0) throw new Error("Game renderer initialization failed");
+  gameRenderer.WebShowGauges=false;
+  const gaugeViewport=document.querySelector('[data-window-id="game-controls"]'),gaugeCanvas=document.getElementById('game-gauges');let gaugeRenderer=null;
   gameRenderer.WebProjectilePresentation=true;
   const sceneTarget = new llc.SD3DRenderTarget();
   const graphics = world.Engine.Scene.Graphics;
@@ -691,6 +697,8 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   const inputEvents = [], outputEvents = [];
   let lastTime = performance.now(), secondsTotal = 0, elapsed = 0, frameCount = 0, meterFrames = 0, meterStart = lastTime;
   loadGame(false);
+  // The camera-centered sky pass owns the background instead of the finite native shell.
+  world.Engine.Scene.RenderNodes.Flags[world.Engine.GetRenderNode(world.SolarSystem.EntityMap.Background)].NoDraw=true;
   renderer.WebPresentation.Background=function(){if(llc.drawPlanetarySky(renderer,elapsed)<0)throw new Error("Sky draw failed");};
   function frame(now) {
    try {
@@ -765,6 +773,14 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
     canvas.dataset.shotDepth = gameRenderer.ShotRenderTarget ? "uint32" : "pending"; canvas.dataset.shotLineCapacity = String(game.DrawCache.ShotPixelCoords.LineCapacity || 0);
     device.bindFramebuffer(device.READ_FRAMEBUFFER,sceneTarget.Target); device.bindFramebuffer(device.DRAW_FRAMEBUFFER,null); device.blitFramebuffer(0,0,width,height,0,0,width,height,device.COLOR_BUFFER_BIT,device.NEAREST); device.bindFramebuffer(device.FRAMEBUFFER,null); canvas.dataset.gpuTarget = "RGBA8/D32F";
     canvas.dataset.frame = String(++frameCount); canvas.dataset.camera = cameraSelect.value; canvas.dataset.seconds = String(secondsTotal);
+    if(!gaugeViewport.classList.contains('is-closed')&&!gaugeViewport.classList.contains('is-minimized')&&getComputedStyle(gaugeViewport).visibility!=='hidden'){
+      if(!gaugeRenderer){gaugeRenderer=new llc.Sample3DSceneRenderer();const gaugeDevice=gaugeCanvas.getContext('webgl2',{alpha:true,antialias:false});if(!gaugeDevice||gaugeRenderer.Initialize(gaugeDevice)<0)throw new Error('Gauge viewport initialization failed');gaugeRenderer.WebGaugesOnly=true;}
+      const gaugeWidth=Math.max(1,Math.round(gaugeCanvas.clientWidth*devicePixelRatio)),gaugeHeight=Math.max(1,Math.round(gaugeCanvas.clientHeight*devicePixelRatio));
+      if(gaugeCanvas.width!==gaugeWidth||gaugeCanvas.height!==gaugeHeight){gaugeCanvas.width=gaugeWidth;gaugeCanvas.height=gaugeHeight;}
+      const gaugeDevice=gaugeRenderer.DeviceResources,gaugeMetrics=new llc.n2(gaugeWidth,gaugeHeight,llc.u1_t);gaugeDevice.clearColor(0,0,0,0);gaugeDevice.clear(gaugeDevice.COLOR_BUFFER_BIT);
+      game.ShipControllers.forEach((_value,index)=>{if(index<game.PlayState.Constants.Players&&ghg.drawShipLabelGPU(gaugeRenderer,game,index,gameVP,gaugeMetrics)<0)throw new Error('Gauge viewport draw failed');});
+      gaugeCanvas.dataset.frame=String(frameCount);gaugeCanvas.dataset.players=String(game.PlayState.Constants.Players);
+    }
     const playerPosition = game.ShipState.GetShipPosition(0); canvas.dataset.playerPosition = JSON.stringify([playerPosition.x,playerPosition.y,playerPosition.z]); canvas.dataset.playerController = JSON.stringify(controller); canvas.dataset.playerHealth = String(game.ShipState.SpaceshipManager.ShipCores[0].Health); canvas.dataset.playerBullets = String(game.ShipState.SpaceshipManager.ShipScores[0].Bullets); canvas.dataset.explosions = String(game.DecoState.Explosions.length);
     ++meterFrames;
     if (now - meterStart >= 500) {
