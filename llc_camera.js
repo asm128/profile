@@ -17,6 +17,10 @@
 		mode.id="camera-mode";mode.type="button";select.after(mode);
 		const worldUp=new llc.n3(0,1,0),held=new Set(),distances=new Map();
 		const movementKeys=new Set(["KeyW","KeyS","KeyA","KeyD","Space","KeyQ","KeyC","KeyZ"]);
+		const timeControl=document.getElementById("time"),timeRate=document.getElementById("time-value"),heldTimeKeys=new Map();
+		let timeScale=llc.f2_t(Number(timeControl?.value??1));
+		timeControl?.addEventListener("input",()=>{heldTimeKeys.clear();timeScale=llc.f2_t(Number(timeControl.value));});
+		if(timeControl)timeControl.title="Hold + to accelerate solar time; hold - to slow it down. The slider sets 0 to 2.5x.";
 		let tracking=true,fast=false,selection=null,position=null,front=null,targetCenter=null,distance=0,minimum=.01,selectedPlanet="earth",resetSelection=null;
 		        const nodes=world.Engine.Scene.RenderNodes,earth=world.Engine.GetRenderNode(world.SolarSystem.EntityMap.Bodies[3]);
         const earthRadius=nodes.BaseTransforms[earth].NodeSize.x*.5,earthRadiusKm=earthRadius/world.Engine.KilometersToScene;
@@ -121,6 +125,8 @@ const active=()=>select.value!=="game"&&select.value!=="ship";
 		window.addEventListener("keydown",event=>{
 			if(!active()||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.target?.isContentEditable||/^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY|A)$/.test(event.target?.tagName||""))return;
 			fast=event.shiftKey;
+			const faster=event.code==="NumpadAdd"||event.key==="+";
+			if(faster||event.code==="NumpadSubtract"||event.key==="-"){heldTimeKeys.set(event.code,faster?1:-1);event.preventDefault();return;}
 			if(movementKeys.has(event.code)){held.add(event.code);event.preventDefault();return;}
 			if(event.repeat)return;
 			if(event.code==="KeyR"){event.preventDefault();resetSelection=select.value;return;}
@@ -137,9 +143,9 @@ const active=()=>select.value!=="game"&&select.value!=="ship";
 			}
 			if(name!==undefined){event.preventDefault();select.value=name;select.dispatchEvent(new Event("change"));}
 		});
-		window.addEventListener("keyup",event=>{held.delete(event.code);fast=event.shiftKey;});
-		window.addEventListener("blur",()=>{held.clear();fast=false;});
-		document.addEventListener("visibilitychange",()=>{if(document.hidden){held.clear();fast=false;}});
+		window.addEventListener("keyup",event=>{held.delete(event.code);heldTimeKeys.delete(event.code);fast=event.shiftKey;});
+		window.addEventListener("blur",()=>{held.clear();heldTimeKeys.clear();fast=false;});
+		document.addEventListener("visibilitychange",()=>{if(document.hidden){held.clear();heldTimeKeys.clear();fast=false;}});
 		window.addEventListener("wheel",event=>{
 			if(!active()||!position||!event.shiftKey||event.ctrlKey||event.deltaY===0||!event.cancelable)return;
 			event.preventDefault();
@@ -150,7 +156,7 @@ const unit=event.deltaMode===1?3:event.deltaMode===2?1:100;
 			const radius=landingBodyRadius();if(radius&&distance<range&&range>=approachRadius*radius&&distance<=approachRadius*radius){distance=approachRadius*radius;position=targetCenter.operatorSubtract(toTarget.operatorMultiply(distance/range));enterApproach(radius);return;}
 position.AddScaled(toTarget,1-distance/range);
 		},{passive:false});
-		return function(duration,pose){
+		const updateCamera=function(duration,pose){
 			mode.disabled=!active();
 			if(!active()){held.clear();canvas.dataset.cameraMode="Follow";return pose;}
 			targetCenter=pose.target;bodyIndex=select.value==="earth"?3:select.value.startsWith("body-")?Number(select.value.slice(5)):-1;bodyNode=bodyIndex<0?-1:world.Engine.GetRenderNode(world.SolarSystem.EntityMap.Bodies[bodyIndex]);bodyRadius=bodyNode<0?0:nodes.BaseTransforms[bodyNode].NodeSize.x*.5;bodyModel=bodyNode<0?null:nodes.Transforms[bodyNode].Model;
@@ -203,5 +209,16 @@ position.AddScaled(toTarget,1-distance/range);
             canvas.dataset.cameraMode=tracking?"Orbit":"Free";canvas.dataset.cameraPosition=JSON.stringify([position.x,position.y,position.z]);canvas.dataset.cameraFront=JSON.stringify([front.x,front.y,front.z]);
 			return {position,target:position.operatorAdd(front.operatorMultiply(distance)),up,nearFar:new llc.minmax(surface?Math.max(1e-14,Math.min(distance*.005,surface.height*surface.radius*.25)):Math.max(1e-14,Math.min(.1,distance*.005)),pose.nearFar.Max,llc.f2_t)};
 		};
+		// Recover test_gpk_solarsystem's float time control; body motion remains engine-owned.
+		updateCamera.updateTimeScale=function(duration){
+			const previous=timeScale,seconds=llc.f2_t(duration),directions=[...heldTimeKeys.values()];
+			if(directions.includes(-1))timeScale=llc.f2_t(timeScale*llc.f2_t(.5*seconds));
+			if(directions.includes(1))timeScale=llc.f2_t(timeScale+llc.f2_t(llc.f2_t(llc.f2_t(.1)*seconds)+llc.f2_t(timeScale*.25)));
+			if(!Number.isFinite(timeScale*duration))timeScale=previous;
+			if(timeRate)timeRate.textContent=Number(timeScale.toPrecision(3))+"×";
+			canvas.dataset.solarTimeScale=String(timeScale);
+			return timeScale;
+		};
+		return updateCamera;
 	};
 })(globalThis.llc || (globalThis.llc = {}));

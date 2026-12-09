@@ -1,10 +1,12 @@
 #if defined(GALAXY_HELL_WEB_TRAIL_VERTEX)
 layout(location=0) in vec3 shotPosition;
 layout(location=1) in vec3 shotPrevious;
+layout(location=2) in float shotBrightness;
 uniform mat4 ShotProjection;
 uniform vec2 ShotViewport;
 uniform float ShotWidth;
-out vec2 trailUV;
+out mediump vec2 trailUV;
+flat out mediump float trailBrightness;
 void main() {
     const vec2 corners[6]=vec2[6](vec2(-1,0),vec2(1,0),vec2(-1,1),vec2(1,0),vec2(1,1),vec2(-1,1));
     vec2 corner=corners[gl_VertexID];vec4 a=ShotProjection*vec4(shotPosition,1),b=ShotProjection*vec4(shotPrevious,1);
@@ -12,13 +14,19 @@ void main() {
     vec2 delta=(b.xy/b.w-a.xy/a.w)*ShotViewport,side=length(delta)>0.0?normalize(vec2(-delta.y,delta.x)):vec2(1,0);
     vec4 point=mix(a,b,corner.y);
     float radius=ShotWidth*length(vec3(ShotProjection[0].x,ShotProjection[1].x,ShotProjection[2].x))*ShotViewport.x*0.5;
-    point.xy+=side*corner.x*2.0/ShotViewport*max(radius,(ShotWidth>0.0?1.1:1.0)*point.w);
+    // The source trail's bright core occupies 0.24 of its full halo radius.
+    // Keep that core resolved; the previous minimum applied to the entire halo.
+    point.xy+=side*corner.x*2.0/ShotViewport*max(radius,(ShotWidth>0.0?1.1/0.24:1.0)*point.w);
     gl_Position=vec4(point.xy,2.0*point.z-point.w,point.w);trailUV=vec2((corner.x+1.0)*.5,corner.y);
+    trailBrightness=shotBrightness;
 }
 #elif defined(GALAXY_HELL_WEB_TRAIL_PIXEL)
 precision mediump float;
-in vec2 trailUV;
+in mediump vec2 trailUV;
+flat in mediump float trailBrightness;
 uniform vec4 ShotColor;
+uniform float ShotIntensity;
+uniform int ShotLine;
 layout(location=0) out vec4 trailColor;
 void main() {
     vec2 uv=trailUV;vec4 color=ShotColor;
@@ -26,7 +34,8 @@ void main() {
     float core = 1.0 - smoothstep(0.06, 0.24, across);
     float halo = pow(max(0.0, 1.0 - across), 2.2);
     float ends = smoothstep(0.0, 0.05, uv.y) * (1.0 - smoothstep(0.94, 1.0, uv.y));
-    trailColor=vec4(color.rgb, ends * max(core, halo * 0.45));
+    float brightness=ShotLine!=0 ? trailBrightness*(1.0-uv.y) : 1.0-across*across*trailBrightness;
+    trailColor=vec4(color.rgb, ends * max(core, halo * 0.45 * max(0.0,brightness*ShotIntensity)));
 }
 #elif defined(GALAXY_HELL_SHOTS_VERTEX)
 void main() { vec2 position=gl_VertexID==0 ? vec2(-1.0,-1.0) : gl_VertexID==1 ? vec2(3.0,-1.0) : vec2(-1.0,3.0); gl_Position=vec4(position,0.0,1.0); }

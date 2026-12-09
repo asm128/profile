@@ -115,7 +115,7 @@
 			if (!this.LightBuffer) { this.LightBuffer = device.createTexture(); if (!this.LightBuffer) return -1; }
 			device.activeTexture(device.TEXTURE2); device.bindTexture(device.TEXTURE_2D,this.LightBuffer); device.bindSampler(2,null); device.texParameteri(device.TEXTURE_2D,device.TEXTURE_MIN_FILTER,device.NEAREST); device.texParameteri(device.TEXTURE_2D,device.TEXTURE_MAG_FILTER,device.NEAREST); device.texParameteri(device.TEXTURE_2D,device.TEXTURE_MAX_LEVEL,0); if (height > this.LightHeight) { if (height > device.getParameter(device.MAX_TEXTURE_SIZE)) return -1; device.texImage2D(device.TEXTURE_2D,0,device.RGBA32F,6,height,0,device.RGBA,device.FLOAT,null); this.LightHeight = height; } if (lights.length) device.texSubImage2D(device.TEXTURE_2D,0,0,0,6,lights.length,device.RGBA,device.FLOAT,values); this.LightData = values; return 0;
 		}
-		Render(iMesh, indexRange, iTextures, iShader, alpha, constantBufferModel,lights,vertexShader = 0,cullMode = llc.CULL_MODE.CCW) {
+		Render(iMesh, indexRange, iTextures, iShader, alpha, constantBufferModel,lights,vertexShader = 0,cullMode = llc.CULL_MODE.CCW,instances = null) {
 			if (cullMode > llc.CULL_MODE.NONE || cullMode >= this.RasterizerState.length || iTextures.length > 128 || iShader >= this.PixelShader.length || vertexShader >= this.VertexShader.length || iMesh >= this.IndexBuffer.length || iMesh >= this.VertexBuffer.length) return -9;
 			const device = this.DeviceResources, model = constantBufferModel, scene = this.ConstantBufferScene;
 			const material = model.Material, color = material.Color;
@@ -149,6 +149,7 @@
 				program.WebReactorLight=device.getUniformLocation(program,"WebReactorLight");program.WebReactorAxis=device.getUniformLocation(program,"WebReactorAxis");program.WebSurfaceKind=device.getUniformLocation(program,"WebSurfaceKind");program.WebBoltState=device.getUniformLocation(program,"WebBoltState[0]");
 				program.WebReactorPhase=device.getUniformLocation(program,"WebReactorPhase");
 				program.WebShotCamera=device.getUniformLocation(program,"WebShotCamera");
+				program.ProjectileInstances=device.getUniformLocation(program,"ProjectileInstances");
 				this.LinkedPrograms[programIndex] = program;
 			}
 			else device.useProgram(program);
@@ -178,7 +179,12 @@
 			if(this.WebProjectilePresentation&&this.CannonballMode){device.frontFace(device.CW);device.enable(device.BLEND);device.blendFunc(device.SRC_ALPHA,device.ONE);device.depthMask(false);}
 			const integerDepth = this.ProjectileDepthInfo && this.CannonballMode !== 0; device.uniform1i(program.ProjectileDepthMode,integerDepth ? 1 : 0);
 			if (integerDepth) { const target=this.ProjectileDepthInfo, bounds=this.ProjectileDepthRectangle || {x:0,y:0,width:target.Width,height:target.Height}; device.bindFramebuffer(device.READ_FRAMEBUFFER,target.DepthTarget); device.readBuffer(device.COLOR_ATTACHMENT0); device.activeTexture(device.TEXTURE6); device.bindTexture(device.TEXTURE_2D,target.SnapshotDepth); device.bindSampler(6,null); if(bounds.width>0 && bounds.height>0) device.copyTexSubImage2D(device.TEXTURE_2D,0,bounds.x,bounds.y,bounds.x,bounds.y,bounds.width,bounds.height); device.bindFramebuffer(device.FRAMEBUFFER,target.FrameTarget); device.drawBuffers([device.COLOR_ATTACHMENT0,device.COLOR_ATTACHMENT1]); device.disable(device.DEPTH_TEST); device.depthMask(false); }
-			if (this.FragmentClip) device.drawArrays(device.TRIANGLES,indexRange.Offset,indexRange.Count); else device.drawElements(device.TRIANGLES, indexRange.Count, device.UNSIGNED_SHORT, indexRange.Offset * 2);
+			device.uniform1i(program.ProjectileInstances,instances ? 1 : 0);
+			if(instances) {
+				device.bindBuffer(device.ARRAY_BUFFER,instances.Buffer);device.enableVertexAttribArray(3);device.vertexAttribPointer(3,3,device.FLOAT,false,instances.Stride,0);device.vertexAttribDivisor(3,1);
+				device.drawElementsInstanced(device.TRIANGLES,indexRange.Count,device.UNSIGNED_SHORT,indexRange.Offset*2,instances.Count);
+				device.vertexAttribDivisor(3,0);device.disableVertexAttribArray(3);device.uniform1i(program.ProjectileInstances,0);
+			} else if (this.FragmentClip) device.drawArrays(device.TRIANGLES,indexRange.Offset,indexRange.Count); else device.drawElements(device.TRIANGLES, indexRange.Count, device.UNSIGNED_SHORT, indexRange.Offset * 2);
 			return 0;
 		}
 	};

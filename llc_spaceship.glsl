@@ -24,6 +24,10 @@ precision highp float;
         // Keep the bright core of a resolved jet, then let its width shrink with its projected length.
         float axisPixels = 0.5 * span / max(1e-20, abs(tail.w * head.w));
         float coreRadius = min(1.10, 0.5 * axisPixels);
+#if defined(GALAXY_HELL_GUIDED_VERTEX)
+        // shadePlume places the core inside 0.60 of the billboard radius.
+        coreRadius /= 0.60;
+#endif
         float nearWidth = max(radius, coreRadius * abs(nearest.w));
         float sideView = smoothstep(0.0, 1.0, span / max(1e-20, 4.0 * abs(nearest.w) * nearWidth));
         vec4 center = mix(nearest, tail + along * axis, sideView);

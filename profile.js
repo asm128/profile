@@ -97,7 +97,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 31270882, count: 110};
+const homepageSourceSnapshot = {bytes: 31274736, count: 110};
 
 const homepageSourceSize = async () => {
   const normalizeURL = value => {
@@ -722,7 +722,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
    try {
     if(canvas.dataset.error)throw new Error(canvas.dataset.error);
     if(renderer.PlanetaryTextureCount!==renderer.PlanetaryTextureExpected||!renderer.PlanetaryReadoutLabels.length){lastTime=now;requestAnimationFrame(frame);return;}
-    const actualSeconds = (now - lastTime) * .001, seconds = actualSeconds * Number(timeControl.value); lastTime = now; secondsTotal += seconds;
+    const actualSeconds = (now - lastTime) * .001, seconds = actualSeconds * updateCamera.updateTimeScale(actualSeconds); lastTime = now; secondsTotal += seconds;
     elapsed+=actualSeconds;
     updateCelestial(secondsTotal);
     if (ssg.ssiegeGameUpdate(world, inputEvents, outputEvents, seconds / 86400) < 0) throw new Error("ssiegeGameUpdate failed");
