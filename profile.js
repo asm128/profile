@@ -97,7 +97,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 31227417, count: 109};
+const homepageSourceSnapshot = {bytes: 31227580, count: 109};
 
 const homepageSourceSize = async () => {
   const normalizeURL = value => {
@@ -646,7 +646,13 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   document.getElementById("player-count").addEventListener("change",updatePilotNames);updatePilotNames();
   nameDialog.addEventListener("cancel",event=>{event.preventDefault();const events=[];llc.eventEnqueueKeyboardDown(events,llc.SYSTEM_KEY.Escape);updateNameEditor(events);});
   nameDialog.addEventListener("keydown",event=>{if(event.key==="Tab")return;event.stopPropagation();if(event.ctrlKey||event.metaKey||event.altKey)return;const events=[];if(["Enter","Escape","Backspace","Clear","ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key))llc.eventEnqueueKeyboardDown(events,event.keyCode);else if(event.key.length===1)llc.eventEnqueueTextChar(events,event.key.charCodeAt(0));else return;event.preventDefault();updateNameEditor(events);},true);
-  pauseButton.addEventListener("click",function(){game.PlayState.GlobalState.Paused=!game.PlayState.GlobalState.Paused;showPauseState();if(!game.PlayState.GlobalState.Paused)document.getElementById("game-menu").open=false;else saveGame(false);});
+  pauseButton.addEventListener("click",function(){
+   game.PlayState.GlobalState.Paused=!game.PlayState.GlobalState.Paused;showPauseState();
+   if(!game.PlayState.GlobalState.Paused){
+    if(cameraSelect.value!=="game"&&cameraSelect.value!=="ship"){cameraSelect.value="game";cameraSelect.dispatchEvent(new Event("change"));}
+    document.getElementById("game-menu").open=false;
+   }else saveGame(false);
+  });
   document.getElementById("game-menu").addEventListener("toggle",function(){if(this.open){game.PlayState.GlobalState.Paused=true;showPauseState();Object.assign(controller,new ghg.SShipController());gameInput.KeyboardCurrent.KeyState.fill(0);saveGame(false);}});
   document.getElementById("new-game").addEventListener("click",function(){
    if(ghg.solarSystemReset(game)<0)throw new Error("Game reset failed");
