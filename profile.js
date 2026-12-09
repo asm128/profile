@@ -91,7 +91,7 @@ const profileJSON = `{
 }`;
 
 const profile = JSON.parse(profileJSON);
-const homepageSourceSnapshot = {bytes: 2284464, count: 107};
+const homepageSourceSnapshot = {bytes: 2289288, count: 107};
 
 const appendSectionHeading = (section, data) => {
   section.append(element("div", "label", data.label));
@@ -288,6 +288,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
  "use strict";
  const canvas = document.getElementById("webgl-canvas"), status = document.getElementById("status");
  const cameraSelect = document.getElementById("camera"), timeControl = document.getElementById("time"), timeValue = document.getElementById("time-value");
+ timeControl.setAttribute("aria-label","Solar system time scale");timeControl.insertAdjacentText("beforebegin","Solar ");
  document.getElementById("interface-toggle").addEventListener("click", function () { const hidden=document.body.classList.toggle("interface-hidden");this.setAttribute("aria-checked",String(!hidden)); });
  timeControl.addEventListener("input", function () { timeValue.textContent = Number(timeControl.value).toFixed(2) + "×"; });
  try {
@@ -321,8 +322,11 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   let controller = game.ShipControllers[0];
   cameraSelect.addEventListener("change",()=>{Object.assign(controller,new ghg.SShipController());gameInput.KeyboardCurrent.KeyState.fill(0);});
   const pauseButton=document.getElementById("pause-game");
+  const gameTimeLabel=document.createElement("label"),gameTimeName=document.createElement("span"),gameTimeControl=timeControl.cloneNode(false),gameTimeValue=document.createElement("output");
+  gameTimeLabel.className="game-time-control";gameTimeLabel.htmlFor="game-time";gameTimeName.textContent="Game time";gameTimeControl.id="game-time";gameTimeControl.value=String(game.CustomTimeScale??1);gameTimeControl.setAttribute("aria-label","Game time scale");gameTimeValue.setAttribute("for","game-time");gameTimeValue.textContent=Number(gameTimeControl.value).toFixed(2)+"×";gameTimeLabel.append(gameTimeName,gameTimeControl,gameTimeValue);pauseButton.before(gameTimeLabel);
+  gameTimeControl.addEventListener("input",()=>{game.CustomTimeScale=Number(gameTimeControl.value);gameTimeValue.textContent=game.CustomTimeScale.toFixed(2)+"×";});
   const quickPause=document.createElement("button");quickPause.id="scene-pause";quickPause.type="button";document.getElementById("game-menu").before(quickPause);
-  function showPauseState(){const paused=Boolean(game.PlayState.GlobalState.Paused);pauseButton.textContent=paused?"Resume":"Pause";quickPause.textContent=paused?"▶":"Ⅱ";quickPause.title=paused?"Resume scene":"Pause scene";quickPause.setAttribute("aria-label",quickPause.title);quickPause.setAttribute("aria-pressed",String(paused));}
+  function showPauseState(){const paused=Boolean(game.PlayState.GlobalState.Paused);pauseButton.textContent=paused?"Resume":"Pause";quickPause.textContent=paused?"▶":"Ⅱ";quickPause.title=paused?"Resume game":"Pause game";quickPause.setAttribute("aria-label",quickPause.title);quickPause.setAttribute("aria-pressed",String(paused));}
   quickPause.addEventListener("click",()=>pauseButton.click());showPauseState();
   const saveButton=document.createElement("button"),loadButton=document.createElement("button"),saveNotice=document.createElement("output");saveButton.id="save-game";saveButton.type="button";saveButton.textContent="Save game";loadButton.id="load-game";loadButton.type="button";loadButton.textContent="Load game";saveNotice.id="game-save-notice";saveNotice.setAttribute("aria-live","polite");pauseButton.after(saveButton,loadButton,saveNotice);
   const saveKey="factor-nine-galaxy-hell-v1",autoSaveKey=saveKey+"-autosave",stateTypes=new Map(),stateFunctions=new Map();
@@ -330,7 +334,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
   Object.entries({Uint8Array,Int8Array,Uint16Array,Int16Array,Uint32Array,Int32Array,Float32Array,Float64Array,BigUint64Array,BigInt64Array,Number,Boolean,BigInt}).forEach(([name,type])=>{stateTypes.set(name,type);if(!stateFunctions.has(type))stateFunctions.set(type,name);});
   function saveGame(announce=true){
    try{
-    const snapshot={version:1,savedAt:Date.now(),game,players,camera:cameraSelect.value,time:Number(timeControl.value),secondsTotal,elapsed};
+    const snapshot={version:1,savedAt:Date.now(),game,players,camera:cameraSelect.value};
     const text=JSON.stringify(snapshot,function(key,value){
      if(["DrawCache","RenderCache","PNGCache","Graphics","FontManager"].includes(key))return undefined;
      if(key==="Paused")return true;
@@ -359,7 +363,7 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
     if(snapshot.version!==1||!(snapshot.game instanceof ghg.SGalaxyHell)||!snapshot.game.ShipState.SpaceshipManager.ShipCores.length)throw new Error("Saved game is incomplete");
     const restored=snapshot.game;restored.DrawCache=new ghg.SGalaxyHellDrawCache();restored.ShipState.Engine.Scene.Graphics=game.ShipState.Engine.Scene.Graphics;restored.DecoState.FontManager=game.DecoState.FontManager;restored.ShipState.Engine.Scene.RenderCache=new llc.SEngineRenderCache();restored.ShipState.Engine.PNGCache=new llc.SPNGData();restored.PlayState.GlobalState.Paused=true;
     gameRenderer.ReleaseDeviceResources();if(gameRenderer.Initialize(device)<0)throw new Error("Saved scene could not be displayed");gameRenderer.WebProjectilePresentation=true;
-    game=restored;controller=game.ShipControllers[0];Object.assign(controller,new ghg.SShipController());gameInput.KeyboardCurrent.KeyState.fill(0);snapshot.players.forEach((pilot,index)=>{Object.assign(players[index],pilot);});document.getElementById("player-count").value=String(game.PlayState.Constants.Players);cameraSelect.value=snapshot.camera;timeControl.value=String(snapshot.time);timeValue.textContent=Number(timeControl.value).toFixed(2)+"×";secondsTotal=snapshot.secondsTotal;elapsed=snapshot.elapsed;lastTime=performance.now();updatePilotNames();showPauseState();canvas.dataset.loadedAt=String(snapshot.savedAt);canvas.dataset.loadError="";saveNotice.textContent=announce?"Loaded · paused":"Saved game ready · paused";return true;
+    game=restored;controller=game.ShipControllers[0];Object.assign(controller,new ghg.SShipController());gameInput.KeyboardCurrent.KeyState.fill(0);snapshot.players.forEach((pilot,index)=>{Object.assign(players[index],pilot);});document.getElementById("player-count").value=String(game.PlayState.Constants.Players);cameraSelect.value=snapshot.camera;gameTimeControl.value=String(game.CustomTimeScale??1);gameTimeValue.textContent=Number(gameTimeControl.value).toFixed(2)+"×";updatePilotNames();showPauseState();canvas.dataset.loadedAt=String(snapshot.savedAt);canvas.dataset.loadError="";saveNotice.textContent=announce?"Loaded · paused":"Saved game ready · paused";return true;
    }catch(error){canvas.dataset.loadError=error.message;saveNotice.textContent="Could not load: "+error.message;return false;}
   }
   saveButton.addEventListener("click",()=>{game.PlayState.GlobalState.Paused=true;showPauseState();saveGame();});loadButton.addEventListener("click",()=>loadGame());
@@ -444,13 +448,13 @@ window[typeof window.requestIdleCallback==="function"?"requestIdleCallback":"set
    try {
     if(canvas.dataset.error)throw new Error(canvas.dataset.error);
     if(renderer.PlanetaryTextureCount!==renderer.PlanetaryTextureExpected){lastTime=now;requestAnimationFrame(frame);return;}
-    const actualSeconds = (now - lastTime) * .001, seconds = actualSeconds * (game.PlayState.GlobalState.Paused?0:Number(timeControl.value)); lastTime = now; secondsTotal += seconds;
+    const actualSeconds = (now - lastTime) * .001, seconds = actualSeconds * Number(timeControl.value); lastTime = now; secondsTotal += seconds;
     elapsed+=actualSeconds;
     updateCelestial(secondsTotal);
     if (ssg.ssiegeGameUpdate(world, inputEvents, outputEvents, seconds / 86400) < 0) throw new Error("ssiegeGameUpdate failed");
     const width = Math.round(innerWidth * devicePixelRatio), height = Math.round(innerHeight * devicePixelRatio);
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-    game.CustomTimeScale = Number(timeControl.value); game.DrawCache.RenderTargetMetrics = new llc.n2(width,height,llc.u1_t);
+    game.CustomTimeScale = Number(gameTimeControl.value); game.DrawCache.RenderTargetMetrics = new llc.n2(width,height,llc.u1_t);
     if (ghg.solarSystemUpdate(game,actualSeconds,gameInput,[]) < 0) throw new Error("Galaxy Hell update failed");
     const fleetCenter=new llc.m4(world.Engine.Scene.RenderNodes.Transforms[earthNode].Model.Value,llc.f3_t).GetTranslation();
     fleetCenter.y+=earthDiameter*.5*1.05+3.5*world.WebShipScale;

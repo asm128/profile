@@ -4,6 +4,7 @@ precision highp float;
       layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
       layout(location=2) in vec2 texCoord;
+      layout(location=3) in vec3 positionLow;
       uniform mat4 modelView;
       uniform float hullScale;
       uniform float exhaustScale;
@@ -11,7 +12,11 @@ layout(location=1) in vec3 normal;
       uniform mat4 orbitModel;
       uniform highp float orbitDialHalfWidth;
       uniform highp float orbitBodyRadius;
+      uniform highp float orbitBandWidth;
+      uniform highp vec2 orbitPixelWidths;
+      uniform highp vec4 orbitBodyClip;
       uniform highp vec2 orbitBodyPosition;
+      uniform highp vec2 orbitBodyPositionLow;
       uniform highp float orbitEccentricity;
       uniform mediump int effect;
       uniform mediump float time;
@@ -25,7 +30,6 @@ layout(location=1) in vec3 normal;
       out vec3 surfaceNormal;
       out highp vec3 orbitPosition;
       out highp vec2 orbitBodyOffset;
-      flat out highp float orbitHalfWidthPixels;
       out vec2 uv;
       out mediump float plumeAlong;
       
@@ -53,18 +57,14 @@ layout(location=1) in vec3 normal;
         vec3 vertex = position;
         uv = texCoord;
         orbitBodyOffset = vec2(0.0);
-        orbitHalfWidthPixels = 1.5;
         if(effect == 7) {
           vec2 orbitFocus = vec2(orbitEccentricity * 0.5, 0.0);
           if(texCoord.y >= 2.0) {
             vec2 linkDirection = orbitBodyPosition - orbitFocus;
             vec2 linkNormal = normalize(vec2(-linkDirection.y, linkDirection.x));
-            vertex.xz = mix(orbitFocus, orbitBodyPosition, texCoord.x)
-              + linkNormal * (texCoord.y - 2.5) * 1.57079633 * orbitDialHalfWidth;
+            vertex.xz = mix(orbitFocus, orbitBodyPosition, texCoord.x);
           } else {
-            // Keep the existing orbit edge; the band is six percent of the body diameter.
-            vertex.xz = normalize(vertex.xz) * (0.5 - texCoord.y * 2.0 * orbitBodyRadius * .06);
-            orbitBodyOffset = vertex.xz - orbitBodyPosition;
+            orbitBodyOffset = (vertex.xz - orbitBodyPosition) + (positionLow.xz - orbitBodyPositionLow) + normalize(vertex.xz) * (0.5 - texCoord.y) * orbitBandWidth;
           }
         }
         life = fract(time * (0.7 + texCoord.y * 0.6) + texCoord.x);
@@ -73,22 +73,27 @@ layout(location=1) in vec3 normal;
           vertex.y -= life * (2.5 + texCoord.y);
         }
         gl_Position = mvp * vec4(vertex, 1.0);
+        if(effect == 7) {
+          gl_Position = orbitBodyClip + mvp * vec4(vertex.x - orbitBodyPosition.x, vertex.y, vertex.z - orbitBodyPosition.y, 0.0);
+          if(texCoord.y < 2.0) gl_Position += mvp * vec4(positionLow.x - orbitBodyPositionLow.x, positionLow.y, positionLow.z - orbitBodyPositionLow.y, 0.0);
+        }
         if(effect == 7 && texCoord.y < 2.0) {
           vec2 radial = normalize(position.xz);
-          vec4 center = mvp * vec4(radial.x * (0.5 - orbitBodyRadius * .06), vertex.y, radial.y * (0.5 - orbitBodyRadius * .06), 1.0);
+          vec4 center = gl_Position;
+          gl_Position += (mvp * vec4(radial.x, 0.0, radial.y, 0.0)) * (0.5 - texCoord.y) * orbitBandWidth;
           vec4 tangent = mvp * vec4(-radial.y, 0.0, radial.x, 0.0);
           vec2 direction = (tangent.xy * center.w - center.xy * tangent.w) * linkViewport;
           float span = length(direction);
-          vec4 body = mvp * vec4(orbitBodyPosition.x, 0.0, orbitBodyPosition.y, 1.0);
-          orbitHalfWidthPixels = max(1.5, .06 * orbitBodyRadius * length(vec3(mvp[0].x, mvp[1].x, mvp[2].x)) * linkViewport.x * 0.5 / max(abs(body.w), 1e-20));
           if(center.w > 0.0 && gl_Position.w > 0.0 && span > 0.0) {
             vec2 across = vec2(-direction.y, direction.x) / span;
             vec2 offsetPixels = (gl_Position.xy / gl_Position.w - center.xy / center.w) * linkViewport * 0.5;
             float signedWidth = dot(offsetPixels, across);
-            if(abs(signedWidth) < 1.5) {
-              vec4 outer = mvp * vec4(radial.x * 0.5, vertex.y, radial.y * 0.5, 1.0);
-              float side = sign(dot((outer.xy * center.w - center.xy * outer.w), across)) * (1.0 - 2.0 * texCoord.y);
-              gl_Position.xy = (center.xy / center.w + side * 3.0 * across / linkViewport) * center.w;
+            if(abs(signedWidth) < max(1.5, 0.5 * orbitPixelWidths.x / center.w)) {
+              vec4 radialClip = mvp * vec4(radial.x, 0.0, radial.y, 0.0);
+              float side = sign(dot(radialClip.xy * center.w - center.xy * radialClip.w, across));
+              if(side == 0.0) side = 1.0;
+              side *= 1.0 - 2.0 * texCoord.y;
+              gl_Position.xy = center.xy + side * max(3.0, orbitPixelWidths.x / center.w) * across / linkViewport * center.w;
               gl_Position.zw = center.zw;
             }
           }
@@ -102,19 +107,21 @@ layout(location=1) in vec3 normal;
         if(effect == 7 && texCoord.y >= 2.0) {
           vec2 orbitFocus = vec2(orbitEccentricity * 0.5, 0.0);
           vec2 linkCenter = mix(orbitFocus, orbitBodyPosition, texCoord.x);
-          vec4 center = mvp * vec4(linkCenter.x, vertex.y, linkCenter.y, 1.0);
-          vec4 focus = mvp * vec4(orbitFocus.x, vertex.y, orbitFocus.y, 1.0);
-          vec4 body = mvp * vec4(orbitBodyPosition.x, vertex.y, orbitBodyPosition.y, 1.0);
+          vec4 center = orbitBodyClip + mvp * vec4(linkCenter.x - orbitBodyPosition.x, vertex.y, linkCenter.y - orbitBodyPosition.y, 0.0);
+          vec4 focus = orbitBodyClip + mvp * vec4(orbitFocus.x - orbitBodyPosition.x, vertex.y, orbitFocus.y - orbitBodyPosition.y, 0.0);
+          vec4 body = orbitBodyClip;
+          vec2 linkNormal = normalize(vec2(-(orbitBodyPosition.y - orbitFocus.y), orbitBodyPosition.x - orbitFocus.x));
+          gl_Position = center + mvp * vec4(linkNormal.x, 0.0, linkNormal.y, 0.0) * (texCoord.y - 2.5) * 1.57079633 * orbitDialHalfWidth;
           vec2 direction = (body.xy * focus.w - focus.xy * body.w) * linkViewport;
           float directionLength = length(direction);
           if(center.w > 0.0 && gl_Position.w > 0.0 && directionLength > 0.0) {
             vec2 across = vec2(-direction.y, direction.x) / directionLength;
             vec2 offsetPixels = (gl_Position.xy / gl_Position.w - center.xy / center.w) * linkViewport * 0.5;
             float signedWidth = dot(offsetPixels, across);
-            // Keep the soft-edged link at least three pixels wide.
-            if(abs(signedWidth) < 1.5) {
+            // Keep the soft-edged link readable in proportion to the body.
+            if(abs(signedWidth) < max(1.5, 0.5 * orbitPixelWidths.y / center.w)) {
               float side = signedWidth == 0.0 ? sign(texCoord.y - 2.5) : sign(signedWidth);
-              gl_Position.xy = (center.xy / center.w + side * 3.0 * across / linkViewport) * center.w;
+              gl_Position.xy = center.xy + side * max(3.0, orbitPixelWidths.y / center.w) * across / linkViewport * center.w;
               gl_Position.zw = center.zw;
             }
           }
@@ -134,13 +141,13 @@ layout(location=1) in vec3 normal;
           toExhaust = mat3(modelView) * delta / (1.85 * length(modelView[1].xyz));
         }
         surfaceNormal = normal;
-        orbitPosition = effect == 7 ? (mat3(orbitModel) * position) : vec3(0.0);
+        orbitPosition = effect == 7 ? (mat3(orbitModel) * (texCoord.y < 2.0 ? position * (1.0 - .1 * texCoord.y) : position)) : vec3(0.0);
         gl_Position.z=2.0*gl_Position.z-gl_Position.w;
       }
     
 #else
 precision mediump float;
-uniform vec4 color;uniform float orbitOpacity;uniform vec3 orbitParameters;uniform highp float orbitWaveFrequency,orbitBodyRadius;uniform mediump float time;in highp vec3 orbitPosition;in highp vec2 orbitBodyOffset;in highp vec2 uv;flat in highp float orbitHalfWidthPixels;out vec4 fragmentColor;
+uniform vec4 color;uniform float orbitOpacity;uniform vec3 orbitParameters;uniform highp float orbitWaveFrequency,orbitBodyRadius;uniform mediump float time;in highp vec3 orbitPosition;in highp vec2 orbitBodyOffset;in highp vec2 uv;out vec4 fragmentColor;
       vec4 shadeOrbit() {
         bool link = uv.y >= 2.0;
         float orbitDiameter = orbitParameters.x;
@@ -167,9 +174,7 @@ uniform vec4 color;uniform float orbitOpacity;uniform vec3 orbitParameters;unifo
         }
         float clearance = smoothstep(orbitBodyRadius, orbitBodyRadius * 1.6, length(orbitBodyOffset));
         float edge = 1.0 - abs(uv.y - 0.5) * 2.0;
-        highp float edgeDistancePixels = abs(uv.y - 0.5) / max(length(vec2(dFdx(uv.y), dFdy(uv.y))), 1e-20);
-        edge *= 1.0 - smoothstep(orbitHalfWidthPixels - 1.0, orbitHalfWidthPixels, edgeDistancePixels);
-        return vec4(rgb, min(.50, color.a * mix(0.35, 1.0, diffuseFactor) * edge * clearance));
+        return vec4(rgb, min(.50, color.a * diffuseFactor * edge * clearance));
       }
 
 
