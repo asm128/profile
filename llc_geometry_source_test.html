@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>LLC geometry source test</title>
+	<script src="llc_eval.js"></script>
+	<script src="llc_typeint.js"></script>
+	<script src="llc_math.js"></script>
+	<script src="llc_minmax.js"></script>
+	<script src="llc_n2.js"></script>
+	<script src="llc_n3.js"></script>
+	<script src="llc_quat.js"></script>
+	<script src="llc_geometry_buffers.js"></script>
+	<script src="llc_voxel.js"></script>
+	<script src="llc_geometry.js"></script>
+</head>
+<body>
+<pre id="result">RUNNING</pre>
+<script>
+(function () {
+	"use strict";
+	const assertions = [];
+	function assert(name, condition) {
+		if (!condition) throw new Error(name);
+		assertions.push(name);
+	}
+	function assertCounts(name, geometry, positions, normals, textureCoords, indices) {
+		assert(name + " positions", geometry.Positions.length === positions);
+		assert(name + " normals", geometry.Normals.length === normals);
+		assert(name + " texture coordinates", geometry.TextureCoords.length === textureCoords);
+		assert(name + " indices", geometry.PositionIndices.length === indices);
+	}
+	try {
+		const boxParams = new llc.SParamsBox();
+		const boxCopy = new llc.SParamsBox(boxParams);
+		boxCopy.Orientation.x = llc.f2_t(1);
+		assert("box equality excludes orientation", boxParams.operatorEquals(boxCopy));
+		const box = new llc.SGeometryBuffers();
+		llc.geometryBuildBox(box, boxParams);
+		assertCounts("box", box, 24, 24, 24, 36);
+		assert("box first position", box.Positions[0].operatorEquals(new llc.n3(-.5, .5, -.5, llc.f2_t)));
+		assert("box source first index", box.PositionIndices[0] === 12);
+
+		const gridParams = new llc.SParamsGrid();
+		gridParams.Origin = new llc.n3(0, 0, 0, llc.f2_t);
+		gridParams.CellCount = new llc.n2(1, 1, llc.u1_t);
+		const grid = new llc.SGeometryBuffers();
+		llc.geometryBuildGrid(grid, gridParams);
+		assertCounts("grid", grid, 4, 4, 4, 6);
+		assert("grid source indices", grid.PositionIndices.join(",") === "0,2,3,0,3,1");
+
+		const sphereParams = new llc.SParamsSphere();
+		sphereParams.CellCount = new llc.n2(4, 2, llc.u1_t);
+		const sphere = new llc.SGeometryBuffers();
+		llc.geometryBuildSphere(sphere, sphereParams);
+		assertCounts("sphere", sphere, 15, 15, 15, 48);
+		assert("sphere first pole", sphere.Positions[0].operatorEquals(new llc.n3(0, -.5, 0, llc.f2_t)));
+
+		const circleParams = new llc.SParamsCircle();
+		circleParams.Slices = 4;
+		const circle = new llc.SGeometryBuffers();
+		llc.geometryBuildCircleSide(circle, circleParams);
+		assertCounts("circle", circle, 6, 6, 6, 15);
+
+		const wallParams = new llc.SParamsCylinderWall();
+		wallParams.CellCount = new llc.n2(4, 1, llc.u1_t);
+		const wall = new llc.SGeometryBuffers();
+		llc.geometryBuildCylinderWall(wall, wallParams);
+		assertCounts("cylinder wall", wall, 10, 10, 10, 24);
+
+		const ringSideParams = new llc.SParamsRingSide();
+		ringSideParams.Slices = 4;
+		const ringSide = new llc.SGeometryBuffers();
+		llc.geometryBuildRingSide(ringSide, ringSideParams);
+		assertCounts("ring side", ringSide, 10, 10, 10, 24);
+		const ringFlat = new llc.SGeometryBuffers();
+		llc.geometryBuildRingFlat(ringFlat, ringSideParams);
+		assertCounts("ring flat", ringFlat, 20, 20, 20, 48);
+
+		const discParams = new llc.SParamsDisc();
+		discParams.Slices = 4;
+		const disc = new llc.SGeometryBuffers();
+		llc.geometryBuildDisc(disc, discParams);
+		assertCounts("disc", disc, 12, 12, 12, 30);
+
+		const tubeParams = new llc.SParamsTube();
+		tubeParams.CellCount = new llc.n2(4, 1, llc.u1_t);
+		const tube = new llc.SGeometryBuffers();
+		llc.geometryBuildRing(tube, tubeParams);
+		assertCounts("tube", tube, 40, 40, 40, 96);
+		const torusParams = new llc.SParamsTorus();
+		torusParams.CellCount = new llc.n2(32, 12, llc.u1_t);
+		const torus = new llc.SGeometryBuffers();
+		llc.geometryBuildTorus(torus, torusParams);
+		assertCounts("torus", torus, 429, 429, 429, 2304);
+		assert("torus round cross-section", torus.Positions.every(point => Math.abs(Math.hypot(Math.hypot(point.x, point.z) - torusParams.Radius, point.y) - torusParams.TubeRadius) < 1e-7));
+		assert("torus normals normalized", torus.Normals.every(normal => Math.abs(normal.Length() - 1) < 1e-6));
+		assert("torus first and last sections meet", torus.Positions.slice(0, 13).every((point, index) => point.operatorSubtract(torus.Positions[32 * 13 + index]).Length() < 1e-7));
+		assert("torus seam normals meet", torus.Normals.slice(0, 13).every((normal, index) => normal.operatorSubtract(torus.Normals[32 * 13 + index]).Length() < 1e-7));
+		const beforeAppend = torus.Positions[0], indexCount = torus.PositionIndices.length;
+		llc.geometryBuildTorus(torus, torusParams);
+		assert("torus append preserves earlier geometry", torus.Positions[0] === beforeAppend && torus.Positions.length === 858 && torus.PositionIndices.slice(indexCount).every(index => index >= 429));
+
+		const helixParams = new llc.SParamsHelix();
+		helixParams.CellCount = new llc.n2(2, 2, llc.u1_t);
+		const figure = new llc.SGeometryBuffers();
+		llc.geometryBuildFigure0(figure, helixParams);
+		assertCounts("figure0", figure, 9, 8, 9, 24);
+		const helixHalf = new llc.SGeometryBuffers();
+		llc.geometryBuildHelixHalf(helixHalf, helixParams);
+		assertCounts("helix half", helixHalf, 9, 8, 9, 24);
+		const helix = new llc.SGeometryBuffers();
+		llc.geometryBuildHelix(helix, helixParams);
+		assertCounts("helix", helix, 18, 16, 18, 48);
+
+		const cylinder = new llc.SGeometryBuffers();
+		llc.geometryBuildCylinder(cylinder, new llc.SParamsCylinderWall());
+		assertCounts("cylinder", cylinder, 87, 87, 87, 294);
+
+		const result = "PASS " + assertions.length + " assertions";
+		document.body.dataset.pass = "true";
+		document.getElementById("result").textContent = result;
+		document.title = result;
+	} catch (error) {
+		const result = "FAIL " + error.message + "\n" + error.stack;
+		document.body.dataset.pass = "false";
+		document.getElementById("result").textContent = result;
+		document.title = "FAIL";
+	}
+})();
+</script>
+</body>
+</html>

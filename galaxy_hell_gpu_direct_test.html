@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>RUNNING Galaxy Hell direct GPU test</title>
+<style>html,body{margin:0;background:#000;color:#ddd;font:12px monospace}canvas{display:block;width:640px;height:360px}#gpu{display:none}pre{white-space:pre-wrap}</style>
+<canvas id="gpu" width="640" height="360"></canvas>
+<canvas id="frame" width="640" height="360"></canvas>
+<pre id="result">pending</pre>
+<script src="galaxy_hell_state.js"></script>
+<script src="galaxy_hell_physics.js"></script>
+<script src="llc_binary_direct.js"></script>
+<script src="llc_engine_direct.js"></script>
+<script>globalThis.gpk = {};</script>
+<script src="gpk_font.js"></script>
+<script src="gpk_gui_text.js"></script>
+<script src="galaxy_hell_deco.js"></script>
+<script src="galaxy_hell_geometry_lh.js"></script>
+<script src="galaxy_hell_raster_lh.js"></script>
+<script src="galaxy_hell_setup.js"></script>
+<script src="galaxy_hell_update.js"></script>
+<script src="galaxy_hell_draw_direct.js"></script>
+<script src="galaxy_hell_webgl_direct.js"></script>
+<script src="llc_engine_webgl_direct.js"></script>
+<script src="galaxy_hell_gpu_direct.js"></script>
+<script>
+"use strict";
+(async () => {
+  const result = document.getElementById("result");
+  try {
+    const canvas = document.getElementById("gpu");
+    const gl = canvas.getContext("webgl2", {alpha: false, antialias: false, depth: true});
+    if(!gl)
+      throw new Error("WebGL2 is unavailable");
+    const roundTripColor = new galaxyHellRasterLH.gridBGRA(2, 2);
+    const roundTripDepth = new galaxyHellRasterLH.gridU32(2, 2);
+    roundTripColor.Texels.set([1,2,3,4, 5,6,7,8, 9,10,11,12, 13,14,15,16]);
+    const expectedRoundTrip = roundTripColor.Texels.slice();
+    const roundTripTarget = new llcEngineWebGLDirect.SWebGLRenderTarget(gl);
+    if(roundTripTarget.Begin(roundTripColor) < 0 || roundTripTarget.Read(roundTripColor, roundTripDepth) < 0)
+      throw new Error("Galaxy Hell WebGL target round trip failed.");
+    for(let i = 0; i < expectedRoundTrip.length; ++i)
+      if(roundTripColor.Texels[i] !== expectedRoundTrip[i])
+        throw new Error(`Galaxy Hell WebGL BGRA row round trip mismatch at byte ${i}.`);
+    const game = new galaxyHellSetup.SGalaxyHell();
+    game.DrawCache = new galaxyHellDrawDirect.SGalaxyHellDrawCache();
+    game.DrawCache.RenderTargetMetrics = {x: canvas.width, y: canvas.height};
+    game.DrawCache.RenderTarget = {
+      Color: new galaxyHellRasterLH.gridBGRA(canvas.width, canvas.height),
+      DepthStencil: new galaxyHellRasterLH.gridU32(canvas.width, canvas.height),
+    };
+    galaxyHellSetup.solarSystemSetup(game, game.DrawCache.RenderTargetMetrics);
+    galaxyHellUpdate.solarSystemUpdate(game, .016, game.DrawCache.RenderTargetMetrics);
+    const matrixVP = new galaxyHellPhysics.m4f32();
+    const camera = game.ShipState.Scene.Global.Camera[game.ShipState.Scene.Global.CameraMode];
+    matrixVP.LookAt(camera.Position, camera.Target, new galaxyHellState.n3f32(0, 1, 0));
+    matrixVP.MultiplyInPlace(game.ShipState.Scene.Global.MatrixProjection);
+    galaxyHellDrawDirect.getLightArrays(game.ShipState, game.DecoState, game.DrawCache.LightPointsWorld, game.DrawCache.LightColorsWorld, galaxyHellDrawDirect.DEBRIS_COLORS);
+    game.DrawCache.RenderTarget.Color.Clear();
+    game.DrawCache.RenderTarget.DepthStencil.Clear();
+    galaxyHellDrawDirect.drawStars(game.DecoState.Stars, game.DrawCache.RenderTarget.Color);
+    const renderer = new llcEngineWebGLDirect.SEngineWebGLRenderer(gl, galaxyHellWebGLDirect);
+    const shipTarget = new llcEngineWebGLDirect.SWebGLRenderTarget(gl);
+    const shipLabel = new galaxyHellGPUDirect.SWebGLShipLabel(gl);
+    if(galaxyHellGPUDirect.drawShipsGPU(renderer, shipTarget, shipLabel, game, game.DrawCache, matrixVP) < 0)
+      throw new Error("Galaxy Hell direct GPU draw failed.");
+    const pixels = game.DrawCache.RenderTarget.Color.Texels;
+    let nonzeroPixels = 0;
+    for(let i = 0; i < pixels.length; i += 4)
+      if(pixels[i] || pixels[i + 1] || pixels[i + 2])
+        ++nonzeroPixels;
+    if(!nonzeroPixels)
+      throw new Error("Galaxy Hell engine nodes produced no color pixels.");
+    let depthPixels = 0;
+    for(const value of game.DrawCache.RenderTarget.DepthStencil.Texels)
+      if(value !== 0xFFFFFFFF)
+        ++depthPixels;
+    if(!depthPixels)
+      throw new Error("Galaxy Hell engine nodes produced no depth pixels.");
+    const image = new ImageData(canvas.width, canvas.height);
+    for(let i = 0; i < pixels.length; i += 4) {
+      image.data[i] = pixels[i + 2];
+      image.data[i + 1] = pixels[i + 1];
+      image.data[i + 2] = pixels[i];
+      image.data[i + 3] = pixels[i + 3];
+    }
+    document.getElementById("frame").getContext("2d").putImageData(image, 0, 0);
+    const hashBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", pixels));
+    const pixelSHA256 = Array.from(hashBytes, value => value.toString(16).padStart(2, "0")).join("");
+    result.textContent = JSON.stringify({ok: true, shipCount: game.ShipState.SpaceshipManager.ShipCores.length, nonzeroPixels, depthPixels, pixelSHA256, renderer: gl.getParameter(gl.RENDERER), depthClamp: !!renderer.DepthClamp, dimensions: [canvas.width, canvas.height]});
+    document.title = "PASS Galaxy Hell direct GPU test";
+  }
+  catch(error) {
+    result.textContent = JSON.stringify({ok: false, message: error.message, stack: error.stack});
+    document.title = "FAIL Galaxy Hell direct GPU test";
+    throw error;
+  }
+})();
+</script>
+</html>

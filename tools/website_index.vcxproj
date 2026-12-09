@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations"><ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration></ItemGroup>
+  <PropertyGroup Label="Globals"><ProjectGuid>{C5FAFDC9-F450-4B8B-A0A4-2DD4DBE3B417}</ProjectGuid><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion></PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration"><ConfigurationType>Application</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries><PlatformToolset>v145</PlatformToolset><CharacterSet>MultiByte</CharacterSet></PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup><OutDir>$(ProjectDir)build\$(Platform)\$(Configuration)\</OutDir><IntDir>$(OutDir)obj\</IntDir><TargetName>website-index</TargetName></PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile><AdditionalIncludeDirectories>$(LLCSourceDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><LanguageStandard>stdcpp20</LanguageStandard><Optimization>MaxSpeed</Optimization><FunctionLevelLinking>true</FunctionLevelLinking><RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary><WarningLevel>Level3</WarningLevel><AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <Link><SubSystem>Console</SubSystem><OptimizeReferences>true</OptimizeReferences></Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="website_index.cpp" />
+    <ClCompile Include="$(LLCSourceDir)\llc_index.cpp" />
+    <ClCompile Include="$(LLCSourceDir)\llc_index_path.cpp" />
+    <ClCompile Include="$(LLCSourceDir)\llc_base64.cpp" />
+    <ClCompile Include="$(LLCSourceDir)\llc_file.cpp" />
+    <ClCompile Include="$(LLCSourceDir)\llc_path.cpp" />
+    <ClCompile Include="$(LLCSourceDir)\llc_parse.cpp" />
+    <ClCompile Include="$(LLCSourceDir)\llc_string.cpp" />
+    <ClCompile Include="$(LLCSourceDir)\llc_stdstring.cpp" />
+    <ClCompile Include="$(LLCSourceDir)\llc_log.cpp" />
+    <ClCompile Include="$(LLCSourceDir)\llc_debug.cpp" />
+    <ClCompile Include="$(LLCSourceDir)\llc_chrono.cpp" />
+    <ClCompile Include="$(LLCSourceDir)\llc_expression.cpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="RequireLLC" BeforeTargets="PrepareForBuild"><Error Condition="!Exists('$(LLCSourceDir)\llc_index.h')" Text="Set LLCSourceDir to the existing LLC source directory." /></Target>
+</Project>

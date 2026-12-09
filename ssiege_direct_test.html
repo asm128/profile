@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SsiegE direct ship test</title>
+  <script src="./galaxy_hell_state.js"></script>
+  <script src="./galaxy_hell_physics.js"></script>
+  <script src="./llc_binary_direct.js"></script>
+  <script src="./llc_engine_direct.js"></script>
+  <script src="./ssiege_direct.js"></script>
+</head>
+<body>
+<pre id="result"></pre>
+<script>
+"use strict";
+
+const lines = [];
+const assert = (condition, message) => {
+  if(!condition) throw new Error(message);
+  lines.push("PASS " + message);
+};
+const near = (actual, expected, epsilon = 1e-7) => Math.abs(actual - expected) <= epsilon;
+const vectorNear = (actual, expected, message) => assert(near(actual.x, expected.x) && near(actual.y, expected.y) && near(actual.z, expected.z), message);
+const colorNear = (actual, expected, message) => assert(near(actual.r, expected.r) && near(actual.g, expected.g) && near(actual.b, expected.b) && near(actual.a, expected.a), message);
+const matrixNear = (actual, expected, message) => assert(actual.m.every((value, index) => near(value, expected.m[index])), message);
+
+try {
+  const {SEngine, SEngineGraphics} = llcEngineDirect;
+  const {n3f32, f32, math_pi_2} = galaxyHellState;
+  const {quatf32, m4f32} = galaxyHellPhysics;
+  const engine = new SEngine();
+  engine.Scene.Graphics = new SEngineGraphics();
+  const world = {Engine: engine, Camera: {Position: new n3f32(1, 2, 3)}, ShipCore: -1, ShipRing: -1};
+  const createResult = ssiegeDirect.shipCreate(world);
+
+  assert(createResult === 0, "shipCreate preserves the source success result");
+  assert(engine.Entities.Entities.length === 111, "source hierarchy creates 111 entities");
+  assert(world.ShipCore === 0 && world.ShipRing === 1, "core and ring keep source creation order");
+  assert(engine.GetParentIndex(world.ShipRing) === world.ShipCore, "ship ring is parented to the core after the six cranes");
+
+  const armRoots = [3, 21, 39, 57, 75, 93];
+  const coreChildren = engine.GetChildren(world.ShipCore);
+  assert(coreChildren.length === 7 && armRoots.every((id, index) => coreChildren[index] === id) && coreChildren[6] === world.ShipRing,
+    "core child order is six crane roots followed by the ship ring");
+  assert(armRoots.every(id => engine.GetParentIndex(id) === world.ShipCore), "all six crane roots are parented to the core");
+
+  const middleRadius = f32((ssiegeDirect.SHIP_RING_RADIUS.Min + ssiegeDirect.SHIP_RING_RADIUS.Max) * f32(.5));
+  armRoots.forEach((id, index) => {
+    const angle = f32(f32(f32(galaxyHellState.math_2pi) * f32(f32(1) / ssiegeDirect.DEFAULT_ARM_COUNT)) * index);
+    const expectedPosition = new n3f32(middleRadius, 0, 0).RotateY(angle);
+    vectorNear(engine.GetPosition(id), expectedPosition, "crane root " + index + " keeps the source hexagon position");
+    const expectedOrientation = new quatf32().MakeFromEuler(0, -angle, 0).Normalize();
+    const actualOrientation = engine.GetOrientation(id);
+    assert(near(actualOrientation.x, expectedOrientation.x) && near(actualOrientation.y, expectedOrientation.y)
+      && near(actualOrientation.z, expectedOrientation.z) && near(actualOrientation.w, expectedOrientation.w),
+      "crane root " + index + " keeps the source hexagon orientation");
+  });
+
+  vectorNear(engine.GetPosition(world.ShipCore), new n3f32(f32(.945), f32(1.9), f32(2.85)), "core keeps the source camera-relative position");
+  vectorNear(engine.GetRotation(world.ShipCore), new n3f32(0, 0, f32(math_pi_2 * .15)), "core keeps the source angular rotation");
+  const expectedCoreOrientation = new quatf32().MakeFromEuler(f32(math_pi_2 * .5), f32(.25), f32(math_pi_2));
+  const coreOrientation = engine.GetOrientation(world.ShipCore);
+  assert(near(coreOrientation.x, expectedCoreOrientation.x) && near(coreOrientation.y, expectedCoreOrientation.y)
+    && near(coreOrientation.z, expectedCoreOrientation.z) && near(coreOrientation.w, expectedCoreOrientation.w),
+    "core keeps the source final orientation");
+
+  const ringChildren = engine.GetChildren(world.ShipRing);
+  assert(ringChildren.length === 1 && engine.GetParentIndex(ringChildren[0]) === world.ShipRing, "ship ring owns its energy disc");
+  const ringSkin = engine.Scene.Graphics.Skins.Elements[engine.Scene.RenderNodes.RenderNodes[engine.GetRenderNode(ringChildren[0])].Skin];
+  colorNear(ringSkin.Material.Color.Diffuse, {r: f32(.2), g: f32(.5), b: f32(1), a: f32(.25)}, "ring energy disc keeps the source color");
+
+  armRoots.forEach((iCrane, index) => {
+    const craneChildren = engine.GetChildren(iCrane);
+    assert(craneChildren.length === 2, "crane " + index + " owns its box and source-enabled wheel");
+    const box = craneChildren[0], wheel = craneChildren[1];
+    assert(engine.GetChildren(box).length === 12, "crane " + index + " box owns twelve iron borders");
+    const wheelChildren = engine.GetChildren(wheel);
+    assert(wheelChildren.length === 1, "crane " + index + " wheel owns one bar");
+    const bar = wheelChildren[0], barChildren = engine.GetChildren(bar);
+    assert(barChildren.length === 1, "crane " + index + " bar owns one grip");
+    const grip = barChildren[0], gripChildren = engine.GetChildren(grip);
+    assert(gripChildren.length === 1, "crane " + index + " grip owns one energy disc");
+    vectorNear(engine.GetPosition(grip), new n3f32(ssiegeDirect.SHIP_GRIP_RADIUS_MAX, ssiegeDirect.SHIP_ARM_LENGTH,
+      f32(ssiegeDirect.SHIP_CRANE_BOX_HALF + ssiegeDirect.SHIP_CRANE_IRON_HALF)), "crane " + index + " grip keeps the source position");
+  });
+
+  assert(engine.ParamsCylinder.size() === 2, "source crane geometry has exactly the wheel and bar cylinder parameter sets");
+  const wheelParams = engine.ParamsCylinder.Keys.find(params => near(params.Height, ssiegeDirect.SHIP_CRANE_WHEEL_HEIGHT));
+  const barParams = engine.ParamsCylinder.Keys.find(params => near(params.Height, ssiegeDirect.SHIP_ARM_LENGTH));
+  assert(wheelParams && near(wheelParams.Radius.Min, ssiegeDirect.SHIP_CRANE_WHEEL_RADIUS)
+    && near(wheelParams.Radius.Max, ssiegeDirect.SHIP_CRANE_WHEEL_RADIUS), "wheel cylinders keep the source radius and height");
+  assert(barParams && near(barParams.Radius.Min, ssiegeDirect.SHIP_ARM_RADIUS)
+    && near(barParams.Radius.Max, ssiegeDirect.SHIP_ARM_RADIUS), "bar cylinders keep the source radius and length");
+  assert(engine.ParamsTube.size() === 2, "source ship geometry has exactly the ring and grip tube parameter sets");
+  const shipRingParams = engine.ParamsTube.Keys.find(params => near(params.Height, ssiegeDirect.SHIP_RING_HEIGHT));
+  const gripParams = engine.ParamsTube.Keys.find(params => near(params.Height, ssiegeDirect.SHIP_GRIP_HEIGHT));
+  assert(shipRingParams && near(shipRingParams.RadiusYMin.Min, ssiegeDirect.SHIP_RING_RADIUS.Min)
+    && near(shipRingParams.RadiusYMin.Max, ssiegeDirect.SHIP_RING_RADIUS.Max), "ship ring tube keeps the source radii and height");
+  assert(gripParams && near(gripParams.RadiusYMin.Min, ssiegeDirect.SHIP_GRIP_RADIUS.Min)
+    && near(gripParams.RadiusYMin.Max, ssiegeDirect.SHIP_GRIP_RADIUS.Max), "grip tubes keep the source radii and height");
+  const firstCraneChildren = engine.GetChildren(armRoots[0]);
+  const firstWheel = firstCraneChildren[1], firstBar = engine.GetChildren(firstWheel)[0], firstGrip = engine.GetChildren(firstBar)[0];
+  const sourceMeshes = [firstWheel, firstBar, firstGrip].map(entity => engine.Scene.RenderNodes.RenderNodes[engine.GetRenderNode(entity)].Mesh);
+  armRoots.forEach((iCrane, index) => {
+    const wheel = engine.GetChildren(iCrane)[1], bar = engine.GetChildren(wheel)[0], grip = engine.GetChildren(bar)[0];
+    const meshes = [wheel, bar, grip].map(entity => engine.Scene.RenderNodes.RenderNodes[engine.GetRenderNode(entity)].Mesh);
+    assert(meshes.every((mesh, component) => mesh === sourceMeshes[component]), "crane " + index + " reuses the source wheel, bar, and grip geometry");
+  });
+
+  assert(near(ssiegeDirect.SHIP_CORE_RADIUS, .0005) && near(ssiegeDirect.SHIP_RING_RADIUS_MAX, .005),
+    "core unit and ten-core ring radius keep the paper-scale source values");
+  assert(near(ssiegeDirect.SHIP_ARM_LENGTH, ssiegeDirect.SHIP_RING_RADIUS_MAX)
+    && ssiegeDirect.DEFAULT_ARM_COUNT === 6, "arm length and six-root count keep the source values");
+
+  engine.Update(0);
+  const firstCraneModel = engine.Scene.RenderNodes.Transforms[engine.GetRenderNode(armRoots[0])].Model;
+  const wheelLocal = new m4f32();
+  engine.Integrator.GetTransform(engine.GetRigidBody(firstWheel), wheelLocal);
+  const firstWheelModel = engine.Scene.RenderNodes.Transforms[engine.GetRenderNode(firstWheel)].Model;
+  matrixNear(firstWheelModel, wheelLocal.Multiplied(firstCraneModel), "wheel joint composes from its crane parent transform");
+  const barLocal = new m4f32();
+  engine.Integrator.GetTransform(engine.GetRigidBody(firstBar), barLocal);
+  const firstBarModel = engine.Scene.RenderNodes.Transforms[engine.GetRenderNode(firstBar)].Model;
+  matrixNear(firstBarModel, barLocal.Multiplied(firstWheelModel), "cylinder bar joint composes from its wheel parent transform");
+  const gripLocal = new m4f32();
+  engine.Integrator.GetTransform(engine.GetRigidBody(firstGrip), gripLocal);
+  const firstGripModel = engine.Scene.RenderNodes.Transforms[engine.GetRenderNode(firstGrip)].Model;
+  matrixNear(firstGripModel, gripLocal.Multiplied(firstBarModel), "tube grip joint composes from its cylinder bar parent transform");
+  assert(engine.Scene.RenderNodes.size() === engine.Entities.Entities.length, "every translated SsiegE entity owns a render node");
+  result.textContent = lines.join("\n") + "\n\n" + lines.length + " checks passed.";
+  document.title = "PASS SsiegE direct ship test";
+}
+catch(error) {
+  result.textContent = lines.join("\n") + "\nFAIL " + error.stack;
+  document.title = "FAIL SsiegE direct ship test";
+  throw error;
+}
+</script>
+</body>
+</html>

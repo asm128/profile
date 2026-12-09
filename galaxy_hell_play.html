@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Galaxy Hell</title>
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #000; }
+    body { display: grid; place-items: center; }
+    canvas { width: min(100%, 640px); height: auto; aspect-ratio: 16 / 9; object-fit: contain; }
+    button { position: fixed; left: .75rem; bottom: .75rem; width: 1.5rem; height: 1.5rem; padding: 0; z-index: 1; }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="640" height="360" tabindex="0"></canvas>
+  <button id="site-mode" type="button" aria-label="Website mode" title="Website mode"></button>
+  <script src="galaxy_hell_state.js"></script>
+  <script src="galaxy_hell_physics.js"></script>
+  <script>globalThis.gpk = {};</script>
+  <script src="gpk_font.js"></script>
+  <script src="gpk_gui_text.js"></script>
+  <script src="galaxy_hell_deco.js"></script>
+  <script src="galaxy_hell_geometry_lh.js"></script>
+  <script src="galaxy_hell_raster_lh.js"></script>
+  <script src="galaxy_hell_setup.js"></script>
+  <script src="galaxy_hell_serialize.js"></script>
+  <script src="galaxy_hell_update.js"></script>
+  <script src="galaxy_hell_draw_direct.js"></script>
+  <script>
+  "use strict";
+  (() => {
+    const canvas = document.getElementById("game");
+    const context = canvas.getContext("2d", {alpha: false});
+    const game = new galaxyHellSetup.SGalaxyHell();
+    const drawCache = new galaxyHellDrawDirect.SGalaxyHellDrawCache();
+    drawCache.RenderTargetMetrics = {x: canvas.width, y: canvas.height};
+    game.DrawCache = drawCache;
+    galaxyHellSetup.solarSystemSetup(game, drawCache.RenderTargetMetrics);
+    game.PlayState.GlobalState.Stage = 27;
+    galaxyHellSetup.stageSetup(game);
+
+    const keyState = {};
+    const input = {KeyboardCurrent: {KeyState: keyState}};
+    const gameKeys = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD", "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "KeyC", "Home", "End", "KeyE", "KeyQ", "KeyR"]);
+    const setKey = (event, value) => {
+      if(!gameKeys.has(event.code))
+        return;
+      if(event.code === "ArrowUp" || event.code === "KeyW") keyState.W = keyState.ArrowUp = value;
+      else if(event.code === "ArrowDown" || event.code === "KeyS") keyState.S = keyState.ArrowDown = value;
+      else if(event.code === "ArrowLeft" || event.code === "KeyA") keyState.A = keyState.ArrowLeft = value;
+      else if(event.code === "ArrowRight" || event.code === "KeyD") keyState.D = keyState.ArrowRight = value;
+      else if(event.code === "ShiftLeft" || event.code === "ShiftRight") keyState.Shift = value;
+      else if(event.code === "ControlLeft" || event.code === "ControlRight") keyState.Control = value;
+      else if(event.code === "KeyC") keyState.C = value;
+      else if(event.code === "Home") keyState.Home = value;
+      else if(event.code === "End") keyState.End = value;
+      else if(event.code === "KeyE") keyState.E = value;
+      else if(event.code === "KeyQ") keyState.Q = value;
+      else if(event.code === "KeyR") keyState.R = value;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", event => {
+      if(event.code === "Escape") {
+        window.location.assign("./index.html");
+        return;
+      }
+      setKey(event, true);
+    });
+    window.addEventListener("keyup", event => setKey(event, false));
+    window.addEventListener("blur", () => {
+      for(const key of Object.keys(keyState))
+        keyState[key] = false;
+    });
+    document.getElementById("site-mode").addEventListener("click", () => window.location.assign("./index.html"));
+
+    const rgba = new Uint8ClampedArray(canvas.width * canvas.height * 4);
+    const frame = new ImageData(rgba, canvas.width, canvas.height);
+    const once = location.search === "?once";
+    let previous = performance.now() - (1000 / 60);
+    const render = now => {
+      const started = performance.now();
+      const seconds = (now - previous) / 1000;
+      previous = now;
+      const controller = game.ShipControllers[0];
+      controller.Forward = !!(keyState.ArrowUp || keyState.W);
+      controller.Back = !!(keyState.ArrowDown || keyState.S);
+      controller.Left = !!(keyState.ArrowLeft || keyState.A);
+      controller.Right = !!(keyState.ArrowRight || keyState.D);
+      controller.Turbo = !!(keyState.Control || keyState.Shift);
+      galaxyHellUpdate.solarSystemUpdate(game, seconds, input);
+      galaxyHellDrawDirect.solarSystemDraw(game, drawCache);
+      const bgra = drawCache.RenderTarget.Color.Texels;
+      for(let iPixel = 0; iPixel < bgra.length; iPixel += 4) {
+        rgba[iPixel] = bgra[iPixel + 2];
+        rgba[iPixel + 1] = bgra[iPixel + 1];
+        rgba[iPixel + 2] = bgra[iPixel];
+        rgba[iPixel + 3] = 0xFF;
+      }
+      context.putImageData(frame, 0, 0);
+      if(once) {
+        document.body.dataset.frameMilliseconds = String(performance.now() - started);
+        document.body.dataset.frameReady = "true";
+      }
+      else
+        requestAnimationFrame(render);
+    };
+    canvas.focus();
+    if(once)
+      render(performance.now());
+    else
+      requestAnimationFrame(render);
+  })();
+  </script>
+</body>
+</html>

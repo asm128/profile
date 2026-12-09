@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Galaxy Hell direct translation test</title>
+<style>html,body{margin:0;background:#000;color:#ddd;font:12px monospace}canvas{display:block;width:640px;height:360px;image-rendering:pixelated}pre{white-space:pre-wrap}</style>
+<canvas id="frame" width="640" height="360"></canvas>
+<pre id="result">pending</pre>
+<script>
+window.addEventListener("error", event => {
+  document.getElementById("result").textContent = JSON.stringify({ok: false, message: event.message, source: event.filename, line: event.lineno, column: event.colno, stack: event.error && event.error.stack});
+});
+window.addEventListener("unhandledrejection", event => {
+  document.getElementById("result").textContent = JSON.stringify({ok: false, rejection: String(event.reason), stack: event.reason && event.reason.stack});
+});
+</script>
+<script src="galaxy_hell_state.js"></script>
+<script src="galaxy_hell_physics.js"></script>
+<script src="llc_binary_direct.js"></script>
+<script src="llc_engine_direct.js"></script>
+<script>globalThis.gpk = {};</script>
+<script src="gpk_font.js"></script>
+<script src="gpk_gui_text.js"></script>
+<script src="galaxy_hell_deco.js"></script>
+<script src="galaxy_hell_geometry_lh.js"></script>
+<script src="galaxy_hell_raster_lh.js"></script>
+<script src="galaxy_hell_setup.js"></script>
+<script src="galaxy_hell_serialize.js"></script>
+<script src="galaxy_hell_update.js"></script>
+<script src="galaxy_hell_draw_direct.js"></script>
+<script>
+"use strict";
+(async () => {
+  const game = new galaxyHellSetup.SGalaxyHell();
+  game.DrawCache.RenderTargetMetrics = {x: 640, y: 360};
+  galaxyHellSetup.solarSystemSetup(game, game.DrawCache.RenderTargetMetrics);
+  for(const reference of galaxyHellSerialize.PACKED_U32_REFERENCE) {
+    const bytes = [];
+    galaxyHellSerialize.savePacked(bytes, reference.Value);
+    if(bytes.length !== reference.Bytes.length || bytes.some((value, index) => value !== reference.Bytes[index]))
+      throw new Error(`packedu32 bytes for ${reference.Value}: ${bytes.join(",")} != ${reference.Bytes.join(",")}`);
+    const input = {Data: Uint8Array.from(bytes), Offset: 0};
+    const decoded = galaxyHellSerialize.loadPacked(input);
+    if(decoded !== reference.Value || input.Offset !== bytes.length)
+      throw new Error(`packedu32 round trip for ${reference.Value}: ${decoded}`);
+  }
+  const playStateBytes = [];
+  galaxyHellSerialize.savePlayState(playStateBytes, game.PlayState);
+  if(playStateBytes.length !== galaxyHellSerialize.SIZE_SPLAYSTATE)
+    throw new Error(`SPlayState bytes: ${playStateBytes.length}`);
+  const loadedPlayState = new galaxyHellSetup.SPlayState();
+  const playStateInput = {Data: Uint8Array.from(playStateBytes), Offset: 0};
+  galaxyHellSerialize.loadPlayState(playStateInput, loadedPlayState);
+  const playStateRoundTrip = [];
+  galaxyHellSerialize.savePlayState(playStateRoundTrip, loadedPlayState);
+  if(playStateRoundTrip.length !== playStateBytes.length || playStateRoundTrip.some((value, index) => value !== playStateBytes[index]))
+    throw new Error("SPlayState save/load bytes changed");
+  const controllerBytes = [];
+  galaxyHellSerialize.saveShipControllers(controllerBytes, game.ShipControllers);
+  const controllerInput = {Data: Uint8Array.from(controllerBytes), Offset: 0};
+  const loadedControllers = galaxyHellSerialize.loadShipControllers(controllerInput);
+  const controllerRoundTrip = [];
+  galaxyHellSerialize.saveShipControllers(controllerRoundTrip, loadedControllers);
+  if(controllerRoundTrip.length !== controllerBytes.length || controllerRoundTrip.some((value, index) => value !== controllerBytes[index]))
+    throw new Error("SShipController save/load bytes changed");
+  const rawLabel = String.fromCharCode(0x41, 0x80, 0xFF);
+  const rawLabelBytes = [];
+  galaxyHellSerialize.saveLabel(rawLabelBytes, rawLabel);
+  const loadedRawLabel = galaxyHellSerialize.loadLabel({Data: Uint8Array.from(rawLabelBytes), Offset: 0});
+  if(loadedRawLabel.length !== rawLabel.length || Array.from(loadedRawLabel, character => character.charCodeAt(0)).some((value, index) => value !== rawLabel.charCodeAt(index)))
+    throw new Error("sc_t label bytes changed");
+  const podRoundTrips = [
+    ["SSpaceshipOrbiter", new galaxyHellState.SSpaceshipOrbiter(), new galaxyHellState.SSpaceshipOrbiter(), galaxyHellSerialize.saveSpaceshipOrbiter, galaxyHellSerialize.loadSpaceshipOrbiter, galaxyHellSerialize.SIZE_SSPACESHIP_ORBITER],
+    ["SSpaceshipScore", new galaxyHellState.SSpaceshipScore(), new galaxyHellState.SSpaceshipScore(), galaxyHellSerialize.saveSpaceshipScore, galaxyHellSerialize.loadSpaceshipScore, galaxyHellSerialize.SIZE_SSPACESHIP_SCORE],
+    ["SSpaceshipCore", new galaxyHellState.SSpaceshipCore(), new galaxyHellState.SSpaceshipCore(), galaxyHellSerialize.saveSpaceshipCore, galaxyHellSerialize.loadSpaceshipCore, galaxyHellSerialize.SIZE_SSPACESHIP_CORE],
+    ["SWeapon", new galaxyHellState.SWeapon(), new galaxyHellState.SWeapon(), galaxyHellSerialize.saveWeapon, galaxyHellSerialize.loadWeapon, galaxyHellSerialize.SIZE_SWEAPON],
+  ];
+  const podBytes = {};
+  for(const [name, source, destination, save, load, byteCount] of podRoundTrips) {
+    const bytes = [];
+    save(bytes, source);
+    if(bytes.length !== byteCount)
+      throw new Error(`${name} bytes: ${bytes.length} != ${byteCount}`);
+    const input = {Data: Uint8Array.from(bytes), Offset: 0};
+    load(input, destination);
+    const roundTrip = [];
+    save(roundTrip, destination);
+    if(roundTrip.length !== bytes.length || roundTrip.some((value, index) => value !== bytes[index]))
+      throw new Error(`${name} save/load bytes changed`);
+    podBytes[name] = byteCount;
+  }
+  const shipSceneGlobalBytes = [];
+  galaxyHellSerialize.saveShipSceneGlobal(shipSceneGlobalBytes, game.ShipState.Scene.Global);
+  const loadedShipSceneGlobal = new galaxyHellSetup.SShipSceneGlobal();
+  galaxyHellSerialize.loadShipSceneGlobal({Data: Uint8Array.from(shipSceneGlobalBytes), Offset: 0}, loadedShipSceneGlobal);
+  const shipSceneGlobalRoundTrip = [];
+  galaxyHellSerialize.saveShipSceneGlobal(shipSceneGlobalRoundTrip, loadedShipSceneGlobal);
+  if(shipSceneGlobalRoundTrip.length !== shipSceneGlobalBytes.length || shipSceneGlobalRoundTrip.some((value, index) => value !== shipSceneGlobalBytes[index]))
+    throw new Error("SShipSceneGlobal save/load bytes changed");
+  const geometryExpected = new Map([
+    [galaxyHellSetup.SHIP_GEOMETRY.Cube, [12, 36, 12]],
+    [galaxyHellSetup.SHIP_GEOMETRY.Sphere, [512, 1536, 512]],
+    [galaxyHellSetup.SHIP_GEOMETRY.Cylinder, [64, 192, 64]],
+    [galaxyHellSetup.SHIP_GEOMETRY.Engine, [288, 864, 288]],
+    [galaxyHellSetup.SHIP_GEOMETRY.Gun, [464, 1392, 464]],
+    [galaxyHellSetup.SHIP_GEOMETRY.Wafer, [304, 912, 304]],
+    [galaxyHellSetup.SHIP_GEOMETRY.Cannon, [624, 1872, 624]],
+    [galaxyHellSetup.SHIP_GEOMETRY.Shotgun, [528, 1584, 528]],
+    [galaxyHellSetup.SHIP_GEOMETRY.WaferShotgun, [340, 1020, 340]],
+    [galaxyHellSetup.SHIP_GEOMETRY.Cannonball, [48, 144, 48]],
+    [galaxyHellSetup.SHIP_GEOMETRY.Rocket, [64, 192, 64]],
+    [galaxyHellSetup.SHIP_GEOMETRY.Missile, [64, 192, 64]],
+    [galaxyHellSetup.SHIP_GEOMETRY.Bullet, [64, 192, 64]],
+    [galaxyHellSetup.SHIP_GEOMETRY.Shred, [64, 192, 64]],
+  ]);
+  const geometryCounts = [];
+  for(const [index, expected] of geometryExpected) {
+    const mesh = game.ShipState.GetModelMesh(index);
+    if(mesh === llcEngineDirect.INDEX_INVALID)
+      throw new Error(`Missing model mesh ${index}`);
+    const geometry = game.ShipState.GetGeometry(mesh);
+    const actual = [geometry.Triangles.length, geometry.Normals.length, geometry.TextureCoords.length];
+    if(actual[0] !== expected[0] || actual[1] !== expected[1] || actual[2] !== expected[2])
+      throw new Error(`Geometry ${index}: ${actual.join(",")} != ${expected.join(",")}`);
+    for(const triangle of geometry.Triangles)
+      for(const point of [triangle.A, triangle.B, triangle.C])
+        if(!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z))
+          throw new Error(`Non-finite geometry ${index}`);
+    for(const normal of geometry.Normals)
+      if(!Number.isFinite(normal.x) || !Number.isFinite(normal.y) || !Number.isFinite(normal.z))
+        throw new Error(`Non-finite normal ${index}`);
+    for(const triangle of geometry.TextureCoords)
+      for(const point of [triangle.A, triangle.B, triangle.C])
+        if(!Number.isFinite(point.x) || !Number.isFinite(point.y))
+          throw new Error(`Non-finite texture coordinate ${index}`);
+    geometryCounts.push([index, ...actual]);
+  }
+  const graphics = game.ShipState.Engine.Scene.Graphics;
+  if(graphics.Shaders.Elements[0] !== galaxyHellDrawDirect.psGalaxyHell || graphics.Shaders.Elements[1] !== galaxyHellDrawDirect.psGalaxyHellFragment)
+    throw new Error("SShipScene shader manager is not bound to the Galaxy Hell shaders");
+  if(graphics.Surfaces.size() !== 256 || graphics.Surfaces.Elements.some((surface, index) => game.ShipState.GetImage(index).Texels.length !== 160))
+    throw new Error("Image dimensions do not match modelsSetup()");
+  if(game.DecoState.FontManager.Fonts.length !== 13)
+    throw new Error(`Default font count: ${game.DecoState.FontManager.Fonts.length}`);
+  const randomSeedAfterModels = galaxyHellState.random.Seed;
+  game.PlayState.GlobalState.Stage = 27;
+  galaxyHellSetup.stageSetup(game);
+  const manager = game.ShipState.SpaceshipManager;
+  const weapons = game.ShipState.WeaponManager.Weapons;
+  const playerRenderNodes = [];
+  galaxyHellDrawDirect.getShipRenderNodes(game, 0, playerRenderNodes);
+  const expectedPlayerRenderNodes = manager.ShipParts[0].map(part => game.ShipState.Engine.GetRenderNode(game.ShipState.GetShipPartEntity(part)));
+  if(playerRenderNodes.length !== expectedPlayerRenderNodes.length || playerRenderNodes.some((node, index) => node !== expectedPlayerRenderNodes[index]))
+    throw new Error("getShipRenderNodes changed the source live-module node order");
+  const firstPlayerPart = manager.ShipParts[0][0];
+  const firstPlayerNode = expectedPlayerRenderNodes[0];
+  const firstPlayerHealth = manager.Orbiters[firstPlayerPart].Health.Value;
+  manager.Orbiters[firstPlayerPart].Health.Value = 0;
+  galaxyHellDrawDirect.getShipRenderNodes(game, 0, playerRenderNodes);
+  if(playerRenderNodes.length !== expectedPlayerRenderNodes.length - 1 || playerRenderNodes.includes(firstPlayerNode))
+    throw new Error("getShipRenderNodes did not exclude the destroyed source module");
+  manager.Orbiters[firstPlayerPart].Health.Value = firstPlayerHealth;
+  game.ShipState.Engine.Scene.RenderNodes.Flags[firstPlayerNode].NoDraw = true;
+  galaxyHellDrawDirect.getShipRenderNodes(game, 0, playerRenderNodes);
+  if(playerRenderNodes.length !== expectedPlayerRenderNodes.length - 1 || playerRenderNodes.includes(firstPlayerNode))
+    throw new Error("getShipRenderNodes did not exclude the hidden source node");
+  game.ShipState.Engine.Scene.RenderNodes.Flags[firstPlayerNode].NoDraw = false;
+  const shaderTexture = new galaxyHellRasterLH.gridBGRA(1, 1);
+  shaderTexture.Set(0, 0, new galaxyHellRasterLH.SColorBGRA(25, 51, 102, 255));
+  const shaderInput = new llcEngineDirect.SPSIn(new llcEngineDirect.SRenderNodeConstants());
+  shaderInput.Surfaces.push(shaderTexture);
+  shaderInput.WeightedNormal = new galaxyHellState.n3f32(0, 0, 1);
+  const shaderLight = new llcEngineDirect.SRenderLight();
+  shaderLight.Position = new galaxyHellState.n3f32(0, 0, 1);
+  shaderLight.Range = 2;
+  shaderLight.Color.Diffuse = {r: 1, g: 1, b: 1, a: 1};
+  shaderInput.Lights.push(shaderLight);
+  const shaderConstants = new llcEngineDirect.SEngineSceneConstants();
+  const fragmentOutput = new galaxyHellRasterLH.SColorBGRA();
+  galaxyHellDrawDirect.psGalaxyHellFragment(shaderConstants, shaderInput, fragmentOutput);
+  if(fragmentOutput.b !== 26 || fragmentOutput.g !== 53 || fragmentOutput.r !== 107 || fragmentOutput.a !== 255)
+    throw new Error(`psGalaxyHellFragment output changed: ${fragmentOutput.b},${fragmentOutput.g},${fragmentOutput.r},${fragmentOutput.a}`);
+  shaderInput.Material.Emission = new galaxyHellState.n3f32(.1, 0, 0);
+  const emissiveOutput = new galaxyHellRasterLH.SColorBGRA();
+  galaxyHellDrawDirect.psGalaxyHell(shaderConstants, shaderInput, emissiveOutput);
+  if(emissiveOutput.b !== 26 || emissiveOutput.g !== 53 || emissiveOutput.r !== 132 || emissiveOutput.a !== 255)
+    throw new Error(`psGalaxyHell output changed: ${emissiveOutput.b},${emissiveOutput.g},${emissiveOutput.r},${emissiveOutput.a}`);
+  const spaceshipManagerBytes = [];
+  galaxyHellSerialize.saveSpaceshipManager(spaceshipManagerBytes, manager);
+  const loadedSpaceshipManager = new galaxyHellState.SSpaceshipManager();
+  galaxyHellSerialize.loadSpaceshipManager({Data: Uint8Array.from(spaceshipManagerBytes), Offset: 0}, loadedSpaceshipManager);
+  const spaceshipManagerRoundTrip = [];
+  galaxyHellSerialize.saveSpaceshipManager(spaceshipManagerRoundTrip, loadedSpaceshipManager);
+  if(spaceshipManagerRoundTrip.length !== spaceshipManagerBytes.length || spaceshipManagerRoundTrip.some((value, index) => value !== spaceshipManagerBytes[index]))
+    throw new Error("SSpaceshipManager save/load bytes changed");
+  const weaponManagerBytes = [];
+  galaxyHellSerialize.saveWeaponManager(weaponManagerBytes, game.ShipState.WeaponManager);
+  const loadedWeaponManager = new galaxyHellState.SWeaponManager();
+  galaxyHellSerialize.loadWeaponManager({Data: Uint8Array.from(weaponManagerBytes), Offset: 0}, loadedWeaponManager);
+  const weaponManagerRoundTrip = [];
+  galaxyHellSerialize.saveWeaponManager(weaponManagerRoundTrip, loadedWeaponManager);
+  if(weaponManagerRoundTrip.length !== weaponManagerBytes.length || weaponManagerRoundTrip.some((value, index) => value !== weaponManagerBytes[index]))
+    throw new Error("SWeaponManager save/load bytes changed");
+  const before = {
+    stage: game.PlayState.GlobalState.Stage,
+    ships: manager.ShipCores.length,
+    playerParts: manager.ShipParts[0].length,
+    enemyParts: manager.ShipParts[1].length,
+    weapons: weapons.length,
+    geometryCounts,
+    images: graphics.Surfaces.size(),
+    texelsPerImage: game.ShipState.GetImage(0).Texels.length,
+    randomSeedAfterModels,
+    playerLoadout: manager.ShipParts[0].map(index => {
+      const part = manager.Orbiters[index];
+      const weapon = weapons[part.Weapon];
+      return [part.Type, weapon.Type, weapon.Shot.Type, weapon.Shot.Damage, weapon.Shot.ParticleCount, weapon.Trigger.Delay.Limit];
+    }),
+  };
+  galaxyHellUpdate.solarSystemUpdate(game, .016);
+  galaxyHellUpdate.solarSystemUpdate(game, .016);
+  const targetPixels = new galaxyHellRasterLH.gridBGRA(640, 360);
+  const depthBuffer = new galaxyHellRasterLH.gridU32(640, 360);
+  targetPixels.Clear();
+  depthBuffer.Clear();
+  const matrixView = new galaxyHellPhysics.m4f32();
+  const camera = game.ShipState.Scene.Global.Camera[game.ShipState.Scene.Global.CameraMode];
+  matrixView.LookAt(camera.Position, camera.Target, new galaxyHellState.n3f32(0, 1, 0));
+  matrixView.MultiplyInPlace(game.ShipState.Scene.Global.MatrixProjection);
+  const drawCache = {PixelCoords: [], PixelVertexWeights: [], LightPointsWorld: [], LightColorsWorld: [], LightPointsModel: [], LightColorsModel: []};
+  const debrisColors = [
+    new galaxyHellRasterLH.SColorBGRA(0x80, 0xAF, 0xFF),
+    new galaxyHellRasterLH.SColorBGRA(0x40, 0x80, 0xFF),
+    new galaxyHellRasterLH.SColorBGRA(0x20, 0x80, 0xFF),
+    new galaxyHellRasterLH.SColorBGRA(0x00, 0x00, 0xFF),
+  ];
+  galaxyHellDrawDirect.getLightArrays(game.ShipState, game.DecoState, drawCache.LightPointsWorld, drawCache.LightColorsWorld, debrisColors);
+  let pixelsDrawn = galaxyHellDrawDirect.drawShip(game, 0, matrixView, targetPixels, depthBuffer, drawCache, game.DecoState.FontManager.Fonts[10]);
+  const explosionFixture = new galaxyHellDeco.SExplosion();
+  explosionFixture.IndexMesh = game.ShipState.GetModelMesh(galaxyHellSetup.SHIP_GEOMETRY.Cube);
+  explosionFixture.IndexImage = 0;
+  explosionFixture.Slices.push({Offset: 0, Count: game.ShipState.GetGeometry(explosionFixture.IndexMesh).Triangles.length});
+  explosionFixture.Particles.Create(game.ShipState.GetShipPosition(0), new galaxyHellState.n3f32(1, 0, 0), 1);
+  galaxyHellDrawDirect.drawExplosion(game, explosionFixture, matrixView, targetPixels, depthBuffer, drawCache);
+  game.DecoState.ScoreParticles.Create(game.ShipState.GetShipPosition(0).Add(new galaxyHellState.n3f32(0, 4, 0)), new galaxyHellState.n3f32(0, 1, 0), 1, new galaxyHellDeco.SScoreParticle(125, 1, 0));
+  galaxyHellDrawDirect.drawScoreParticles(targetPixels, game.DecoState.ScoreParticles, matrixView, depthBuffer, game.DecoState.FontManager.Fonts[8]);
+  const shotPixelCoords = [];
+  for(let iShip = 0; iShip < manager.ShipCores.length; ++iShip) {
+    const shipCore = manager.ShipCores[iShip];
+    for(const iPart of manager.ShipParts[iShip]) {
+      const orbiter = manager.Orbiters[iPart];
+      const weapon = game.ShipState.WeaponManager.Weapons[orbiter.Weapon];
+      galaxyHellDrawDirect.drawShots(targetPixels, game.ShipState, game.ShipState.WeaponManager.Shots[orbiter.Weapon], matrixView, game.DecoState.AnimationTime, shipCore, weapon, depthBuffer, shotPixelCoords, drawCache);
+    }
+  }
+  const rgba = new Uint8ClampedArray(targetPixels.Texels.length);
+  let nonzeroPixels = 0;
+  for(let iPixel = 0; iPixel < targetPixels.Texels.length; iPixel += 4) {
+    rgba[iPixel] = targetPixels.Texels[iPixel + 2];
+    rgba[iPixel + 1] = targetPixels.Texels[iPixel + 1];
+    rgba[iPixel + 2] = targetPixels.Texels[iPixel];
+    rgba[iPixel + 3] = targetPixels.Texels[iPixel + 3];
+    if(targetPixels.Texels[iPixel + 3])
+      ++nonzeroPixels;
+  }
+  document.getElementById("frame").getContext("2d").putImageData(new ImageData(rgba, 640, 360), 0, 0);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", targetPixels.Texels));
+  const pixelSHA256 = Array.from(digest, value => value.toString(16).padStart(2, "0")).join("");
+  const after = {
+    time: game.PlayState.TimeStage,
+    randomSeed: galaxyHellState.random.Seed,
+    debris: game.DecoState.Debris.Particles.Position.length,
+    shots: game.ShipState.WeaponManager.Shots.reduce((total, value) => total + value.Particles.Position.length, 0),
+    scores: manager.ShipScores.map(score => [score.Shots, score.Bullets]),
+  };
+  document.getElementById("result").textContent = JSON.stringify({ok: true, serialization: {packedU32Vectors: galaxyHellSerialize.PACKED_U32_REFERENCE.length, playStateBytes: playStateBytes.length, controllerBytes: controllerBytes.length, podBytes, shipSceneGlobalBytes: shipSceneGlobalBytes.length, spaceshipManagerBytes: spaceshipManagerBytes.length, weaponManagerBytes: weaponManagerBytes.length}, before, after, render: {pixelsDrawn, nonzeroPixels, pixelSHA256}}, (_, value) => typeof value === "bigint" ? value.toString() : value);
+})();
+</script>
+</html>

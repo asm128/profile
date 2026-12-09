@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>LLC file source translation test</title>
+</head>
+<body>
+<!-- LLC local file bytes: begin -->
+<script type="application/octet-stream" data-llc-file="llc_samples_data/llc_solar_system/black.png">iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=</script>
+<!-- LLC local file bytes: end -->
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+	<pre id="result">running</pre>
+	<script>addEventListener("error",function(event){document.body.dataset.pass="false";document.getElementById("result").textContent=JSON.stringify({pass:false,error:event.message,file:event.filename,line:event.lineno},null,2);});</script>
+	<script src="llc_eval.js"></script>
+	<script src="llc_typeint.js"></script>
+	<script src="llc_view.js"></script>
+	<script src="llc_view_bit.js"></script>
+	<script src="llc_base64.js"></script>
+	<script src="llc_file.js"></script>
+	<script>
+		(function () {
+			"use strict";
+			const checks = [];
+			const check = function check(name, condition, actual) { checks.push({name: name, pass: Boolean(condition), actual: actual}); };
+			const fileName = "llc_samples_data/llc_solar_system/black.png";
+			const source = [], partial = [], empty = [];
+			check("file-read", llc.fileToMemory(fileName, source) === 0, source.length);
+			check("file-signature", source.slice(0, 8).join(",") === "137,80,78,71,13,10,26,10", source.slice(0, 8));
+			const nativeDecoded = []; llc.base64Decode(document.querySelector("script[data-llc-file]").textContent,nativeDecoded);
+			check("file-adapter-source-decoder-bytes",source.join(",") === nativeDecoded.join(","),source.length);
+			check("file-offset-max", llc.fileToMemory(fileName, partial, 4, 8) === 0 && partial.join(",") === source.slice(8, 12).join(","), partial);
+			check("file-zero-read", llc.fileToMemory(fileName, empty, 0, 0) === 0 && empty.length === 0, empty.length);
+			check("file-offset-reject", llc.fileToMemory(fileName, [], 1, source.length) < 0, source.length);
+			check("file-missing-reject", llc.fileToMemory(fileName + ".missing", []) < 0, fileName);
+			const failures = checks.filter(function (entry) { return !entry.pass; });
+			const result = {pass: failures.length === 0, count: checks.length, failures: failures};
+			document.body.dataset.pass = result.pass ? "true" : "false";
+			document.getElementById("result").textContent = JSON.stringify(result, null, 2);
+		})();
+	</script>
+</body>
+</html>

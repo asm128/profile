@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Galaxy Hell direct GUI gauge test</title>
+<style>html,body{margin:0;background:#000;color:#ddd;font:12px monospace}canvas{display:block;width:480px;height:192px;image-rendering:pixelated}pre{white-space:pre-wrap}</style>
+<canvas id="frame" width="480" height="192"></canvas>
+<pre id="result">pending</pre>
+<script>
+window.addEventListener("error", event => {
+  document.getElementById("result").textContent = JSON.stringify({ok:false,message:event.message,source:event.filename,line:event.lineno,column:event.colno,stack:event.error&&event.error.stack});
+});
+</script>
+<script src="galaxy_hell_state.js"></script>
+<script src="galaxy_hell_physics.js"></script>
+<script>globalThis.gpk = {};</script>
+<script src="gpk_font.js"></script>
+<script src="gpk_gui_text.js"></script>
+<script src="galaxy_hell_raster_lh.js"></script>
+<script src="galaxy_hell_gui_direct.js"></script>
+<script>
+"use strict";
+(() => {
+  const gui = galaxyHellGUIDirect;
+  const viewport = new gui.SUIPlayShipPartViewport();
+  const fail = message => { throw new Error(message); };
+  if(viewport.RenderTargetOrbiter.Color.Metrics.x !== 48 || viewport.RenderTargetOrbiter.Color.Metrics.y !== 48)
+    fail("orbiter target dimensions");
+  if(viewport.RenderTargetWeaponLoad.Color.Metrics.x !== 96 || viewport.RenderTargetWeaponLoad.Color.Metrics.y !== 16)
+    fail("weapon load target dimensions");
+  if(viewport.ImageOrbiter !== viewport.RenderTargetOrbiter.Color || viewport.ImageWeaponType !== viewport.RenderTargetWeaponLoad.Color || viewport.ImageWeaponLoad !== viewport.RenderTargetWeaponType.Color)
+    fail("source weapon target assignment");
+  if(viewport.GaugeLife.Vertices.length !== 64 || viewport.GaugeLife.Indices.length !== 124 || viewport.GaugeLife.MaxValue !== 32)
+    fail("life gauge geometry");
+  if(viewport.GaugeCooldown.Vertices.length || viewport.GaugeDelay.Vertices.length)
+    fail("undeclared radial rendering appeared");
+
+  const orbiter = {Health: {Value: 64, Limit: 128}};
+  const weapon = {Trigger: {Delay: {Value: .25, Limit: .5}, Overheat: {Value: .75, Limit: 1}}};
+  gui.uiPlayerUpdatePlayGauges(viewport, orbiter, weapon);
+  const filledEnd = (target, row) => {
+    let end = -1;
+    for(let x = 0; x < target.Metrics.x; ++x)
+      if(target.Texels[(row * target.Metrics.x + x) * 4 + 3]) end = x;
+    return end;
+  };
+  const delayFirst = filledEnd(viewport.RenderTargetWeaponLoad.Color, 8);
+  const overheatFirst = filledEnd(viewport.RenderTargetWeaponType.Color, 8);
+  if(delayFirst !== 47 || overheatFirst !== 71 || viewport.GaugeLife.CurrentValue !== 16)
+    fail(`first dynamic values ${delayFirst},${overheatFirst},${viewport.GaugeLife.CurrentValue}`);
+
+  weapon.Trigger.Delay.Value = .125;
+  weapon.Trigger.Overheat.Value = .25;
+  gui.uiPlayerUpdatePlayGauges(viewport, orbiter, weapon);
+  const delaySecond = filledEnd(viewport.RenderTargetWeaponLoad.Color, 8);
+  const overheatSecond = filledEnd(viewport.RenderTargetWeaponType.Color, 8);
+  if(delaySecond !== 23 || overheatSecond !== 23)
+    fail(`second dynamic values ${delaySecond},${overheatSecond}`);
+
+  const deadViewport = new gui.SUIPlayShipPartViewport();
+  gui.uiPlayerUpdatePlayGauges(deadViewport, {Health:{Value:0,Limit:128}}, weapon);
+  if(deadViewport.GaugeLife.CurrentValue !== 0 || filledEnd(deadViewport.RenderTargetWeaponLoad.Color, 8) !== -1 || filledEnd(deadViewport.RenderTargetWeaponType.Color, 8) !== -1)
+    fail("dead module gauge gating");
+
+  const score = gui.sprintfScore({Score: 1200n, Shots: 30n, KilledShips: 4, KilledOrbiters: 9}, .5);
+  const time = gui.sprintfTime("Stage: ", 3661.5);
+  if(time !== "Stage: 1:01:01.05" || !score.endsWith(`${String.fromCharCode(24)} 0.50`))
+    fail("source text formats");
+  const font = gpk.rasterFontDefaults()[6];
+  const textPixels = gpk.textLineRaster({x:480,y:192}, font, {Offset:{x:8,y:72}}, score);
+  if(!textPixels.length)
+    fail("copied GPK raster font path");
+
+  const canvas = document.getElementById("frame"), context = canvas.getContext("2d");
+  const putGrid = (grid, x, y) => context.putImageData(new ImageData(new Uint8ClampedArray(grid.Texels), grid.Metrics.x, grid.Metrics.y), x, y);
+  putGrid(viewport.RenderTargetOrbiter.Color, 8, 8);
+  putGrid(viewport.RenderTargetWeaponLoad.Color, 72, 8);
+  putGrid(viewport.RenderTargetWeaponType.Color, 72, 32);
+  context.fillStyle = "#5f9";
+  textPixels.forEach(pixel => context.fillRect(pixel.x, pixel.y, 1, 1));
+  context.fillText(time, 8, 112);
+  document.getElementById("result").textContent = JSON.stringify({
+    ok:true,
+    life:{vertices:viewport.GaugeLife.Vertices.length,triangles:viewport.GaugeLife.Indices.length,current:viewport.GaugeLife.CurrentValue},
+    radialUndrawn:{cooldown:viewport.GaugeCooldown.Vertices.length,delay:viewport.GaugeDelay.Vertices.length},
+    first:{delayEnd:delayFirst,overheatEnd:overheatFirst},
+    second:{delayEnd:delaySecond,overheatEnd:overheatSecond},
+    dead:{life:deadViewport.GaugeLife.CurrentValue,delayEnd:filledEnd(deadViewport.RenderTargetWeaponLoad.Color,8),overheatEnd:filledEnd(deadViewport.RenderTargetWeaponType.Color,8)},
+    targetAssignment:{weaponTypeUses:"RenderTargetWeaponLoad",weaponLoadUses:"RenderTargetWeaponType"},
+    text:{time,scorePixels:textPixels.length}
+  });
+})();
+</script>
+</html>

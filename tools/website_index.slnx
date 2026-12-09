@@ -1,0 +1,4 @@
+<Solution>
+  <Configurations><BuildType Name="Release" /><Platform Name="x64" /></Configurations>
+  <Project Path="website_index.vcxproj" />
+</Solution>

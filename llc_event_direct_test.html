@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>LLC direct event binary contract test</title>
+  <style>
+    :root { color-scheme: dark; font-family: Consolas, monospace; }
+    body { margin: 24px; background: #050907; color: #d9fbe9; }
+    .pass { color: #65e6a3; }
+    .fail { color: #ff6b78; }
+    pre { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>LLC direct event binary contract</h1>
+  <pre id="results">Running...</pre>
+  <script src="llc_binary_direct.js"></script>
+  <script src="llc_event_direct.js"></script>
+  <script>
+    "use strict";
+    (() => {
+      const lines = [];
+      let failures = 0;
+      const pass = name => lines.push(`PASS ${name}`);
+      const fail = (name, error) => { ++failures; lines.push(`FAIL ${name}: ${error.message}`); };
+      const check = (name, test) => {
+        try { test(); pass(name); }
+        catch(error) { fail(name, error); }
+      };
+      const equal = (actual, expected, label = "value") => {
+        if(actual !== expected) throw new Error(`${label}: expected ${expected}, got ${actual}`);
+      };
+      const equalBytes = (actual, expected, label = "bytes") => {
+        const left = Array.from(actual);
+        const right = Array.from(expected);
+        if(left.length !== right.length || left.some((value, index) => value !== right[index]))
+          throw new Error(`${label}: expected [${right}], got [${left}]`);
+      };
+      const expectRangeError = (action, label) => {
+        let error = null;
+        try { action(); } catch(caught) { error = caught; }
+        if(!(error instanceof RangeError)) throw new Error(`${label}: expected RangeError`);
+      };
+      const save = event => {
+        const output = B.createOutput();
+        event.Save(output);
+        return new Uint8Array(B.outputView(output));
+      };
+
+      const E = llcEventDirect;
+      const B = llcBinaryDirect;
+
+      check("authoritative enum numeric values", () => {
+        equal(E.EVENT_SYSTEM.Keyboard, 2, "EVENT_SYSTEM_Keyboard");
+        equal(E.EVENT_SYSTEM.Command, 15, "EVENT_SYSTEM_Command");
+        equal(E.EVENT_SCREEN.Resize, 6, "EVENT_SCREEN_Resize");
+        equal(E.EVENT_SCREEN.SaveFramebuffer, 11, "EVENT_SCREEN_SaveFramebuffer");
+        equal(E.EVENT_TEXT.Cursor, 2, "EVENT_TEXT_Cursor");
+        equal(E.EVENT_KEYBOARD.SysDown, 3, "EVENT_KEYBOARD_SysDown");
+        equal(E.EVENT_MOUSE.Wheel, 4, "EVENT_MOUSE_Wheel");
+        equal(E.EVENT_TOUCH.Ownership, 3, "EVENT_TOUCH_Ownership");
+        equal(E.EVENT_JOYPAD.ZMove, 3, "EVENT_JOYPAD_ZMove");
+        equal(E.EVENT_RASTER.PaletteColor, 15, "EVENT_RASTER_PaletteColor");
+        equal(E.EVENT_STORAGE.Reload, 6, "EVENT_STORAGE_Reload");
+        equal(E.RESULT.Busy, -1, "RESULT_Busy source oddity");
+        equal(E.RESULT.Not_found, -1, "RESULT_Not_found source oddity");
+        equal(E.COMMAND.Write, 21, "COMMAND_Write");
+      });
+
+      check("keyboard Down nested source-derived bytes", () => {
+        const queue = [];
+        equal(E.eventEnqueueKeyboardDown(queue, 0x57), 0, "queue index");
+        equalBytes(save(queue[0]), [2, 12, 1, 4, 0x57]);
+      });
+
+      check("screen Resize nested source-derived bytes", () => {
+        const queue = [];
+        E.eventEnqueueScreenResize(queue, {x: 1920, y: 1080});
+        equalBytes(save(queue[0]), [1, 24, 6, 16, 0x80, 0x07, 0x38, 0x04]);
+      });
+
+      check("screen Close preserves empty child payload", () => {
+        const queue = [];
+        E.eventEnqueueScreenClose(queue);
+        equalBytes(save(queue[0]), [1, 8, 2, 0]);
+      });
+
+      check("text Char uses current u2_t raw POD bytes", () => {
+        const queue = [];
+        E.eventEnqueueTextChar(queue, 0x0001F642);
+        equalBytes(save(queue[0]), [6, 24, 0, 16, 0x42, 0xF6, 0x01, 0x00]);
+      });
+
+      check("device packed POD structs retain current bytes", () => {
+        const result = new E.SDeviceResult();
+        const command = new E.SDeviceCommand(E.COMMAND.Write);
+        equalBytes(result, [12, 4, 255], "SDeviceResult");
+        equal(result.SystemEvent, 12, "device system type");
+        equal(result.TailWidth, 0, "device tail width");
+        equal(result.Multiplier, 1, "device multiplier");
+        equal(result.DeviceEvent, -1, "device signed result");
+        equalBytes(command, [12, 4, 21], "SDeviceCommand");
+      });
+
+      check("device child event extraction retains signed RESULT type", () => {
+        const queue = [];
+        E.eventEnqueueChild(queue, E.EVENT_SYSTEM.Device, E.RESULT.Error, new Uint8Array([7]));
+        equalBytes(save(queue[0]), [12, 12, 255, 4, 7]);
+        equal(E.eventExtractAndHandle(queue[0], child => {
+          equal(child.Type, -1, "signed RESULT child type");
+          equalBytes(child.Data, [7], "device child data");
+          return -7;
+        }), -7, "handler result");
+      });
+
+      check("nested save-load-save byte identity", () => {
+        const queue = [];
+        E.eventEnqueueKeyboardDown(queue, 0x20);
+        E.eventEnqueueScreenResize(queue, {x: 1920, y: 1080});
+        E.eventEnqueueTextChar(queue, 0x41);
+        E.eventEnqueueMouseWheel(queue, -120);
+        E.eventEnqueueJoyPadMove(queue, {x: -32768, y: 32767});
+        E.eventEnqueueRasterPaletteColor(queue, 9);
+        queue.forEach((source, index) => {
+          const bytes = save(source);
+          const input = B.createInput(bytes);
+          const loaded = new E.SEvent();
+          loaded.Load(input);
+          equal(input.Offset, bytes.length, `event ${index} consumed bytes`);
+          equalBytes(save(loaded), bytes, `event ${index} identity`);
+        });
+      });
+
+      check("nested packed byte counts cross the current one-byte head boundary", () => {
+        const parent = new E.SEvent(E.EVENT_SYSTEM.Wire);
+        E.eventWrapChild(parent, 5, new Uint8Array(64));
+        const bytes = save(parent);
+        equal(bytes.length, 70, "nested event byte count");
+        equalBytes(bytes.subarray(0, 6), [13, 1, 67, 5, 1, 64], "packed headers");
+        const loaded = new E.SEvent();
+        loaded.Load(B.createInput(bytes));
+        equalBytes(save(loaded), bytes, "packed nested identity");
+      });
+
+      check("representative Galaxy Hell app input extraction", () => {
+        const queue = [];
+        E.eventEnqueueKeyboardDown(queue, 0x25);
+        E.eventEnqueueKeyboardUp(queue, 0x25);
+        E.eventEnqueueScreenResize(queue, {x: 1920, y: 1080});
+        E.eventEnqueueTextChar(queue, 0x0D);
+        const expectedParents = [E.EVENT_SYSTEM.Keyboard, E.EVENT_SYSTEM.Keyboard, E.EVENT_SYSTEM.Screen, E.EVENT_SYSTEM.Text];
+        const expectedChildren = [E.EVENT_KEYBOARD.Down, E.EVENT_KEYBOARD.Up, E.EVENT_SCREEN.Resize, E.EVENT_TEXT.Char];
+        queue.forEach((parent, index) => {
+          equal(parent.Type, expectedParents[index], `parent ${index}`);
+          E.eventExtractAndHandle(parent, child => {
+            equal(child.Type, expectedChildren[index], `child ${index}`);
+            return 0;
+          });
+        });
+      });
+
+      check("eventWrapChild appends and ExtractChild reads first frame", () => {
+        const parent = new E.SEvent(E.EVENT_SYSTEM.Keyboard);
+        E.eventWrapChild(parent, E.EVENT_KEYBOARD.Down, new Uint8Array([0x41]));
+        E.eventWrapChild(parent, E.EVENT_KEYBOARD.Up, new Uint8Array([0x41]));
+        equalBytes(parent.Data, [1, 4, 0x41, 0, 4, 0x41]);
+        const child = new E.SEventView();
+        parent.ExtractChild(child);
+        equal(child.Type, E.EVENT_KEYBOARD.Down, "first child type");
+        equalBytes(child.Data, [0x41], "first child data");
+      });
+
+      check("SEventView aliases input while SEvent owns its data", () => {
+        const bytes = new Uint8Array([1, 4, 0x51]);
+        const view = new E.SEventView();
+        view.Load(B.createInput(bytes));
+        const owned = new E.SEvent();
+        owned.Load(B.createInput(bytes));
+        bytes[2] = 0x52;
+        equal(view.Data[0], 0x52, "view alias");
+        equal(owned.Data[0], 0x51, "owned copy");
+      });
+
+      check("RESULT and COMMAND signed event aliases round-trip", () => {
+        const result = new E.SEventResult(E.RESULT.Error, new Uint8Array([7]));
+        const resultBytes = save(result);
+        const loadedResult = new E.SEventResult();
+        loadedResult.Load(B.createInput(resultBytes));
+        equal(loadedResult.Type, -1, "signed result type");
+        equalBytes(save(loadedResult), resultBytes, "result identity");
+        const command = new E.SEventCommand(E.COMMAND.Write, new Uint8Array([8]));
+        const commandBytes = save(command);
+        const loadedCommand = new E.SEventCommand();
+        loadedCommand.Load(B.createInput(commandBytes));
+        equal(loadedCommand.Type, 21, "signed command type");
+        equalBytes(save(loadedCommand), commandBytes, "command identity");
+      });
+
+      check("empty and truncated event inputs fail at source-equivalent stages", () => {
+        const emptyInput = B.createInput(new Uint8Array());
+        expectRangeError(() => new E.SEvent().Load(emptyInput), "empty input");
+        equal(emptyInput.Offset, 0, "empty input offset");
+        const truncatedInput = B.createInput(new Uint8Array([2, 4]));
+        expectRangeError(() => new E.SEvent().Load(truncatedInput), "truncated payload");
+        equal(truncatedInput.Offset, 1, "type consumed before view failure");
+        expectRangeError(() => new E.SEvent().ExtractChild(new E.SEventView()), "empty child");
+      });
+
+      check("Save appends without clearing existing output", () => {
+        const output = B.createOutput();
+        B.saveU0(output, 0xAA);
+        new E.SEvent(E.EVENT_SYSTEM.Text, new Uint8Array()).Save(output);
+        equalBytes(B.outputView(output), [0xAA, 6, 0]);
+      });
+
+      lines.push("");
+      lines.push("Coverage: llc_event.h; llc_system_event.h; llc_event_screen.h; llc_event_input.h; llc_event_raster.h; llc_event_storage.h.");
+      lines.push("Limit: JavaScript source-derived byte vectors and save-load-save identity only; no bytes emitted by a native PC executable were supplied as golden fixtures.");
+      lines.push("Limit: Windows SEventArgsScreenCreate CREATESTRUCT bytes remain caller-owned raw POD because the browser has no native CREATESTRUCT ABI.");
+      lines.push("");
+      lines.push(failures ? `${failures} TEST(S) FAILED` : "ALL TESTS PASSED");
+      const results = document.getElementById("results");
+      results.textContent = lines.join("\n");
+      results.className = failures ? "fail" : "pass";
+      document.title = failures ? `FAIL (${failures}) LLC event direct` : "PASS LLC event direct";
+    })();
+  </script>
+</body>
+</html>

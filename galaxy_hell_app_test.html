@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Galaxy Hell app direct translation test</title>
+<pre id="result">pending</pre>
+<script src="galaxy_hell_state.js"></script>
+<script src="galaxy_hell_physics.js"></script>
+<script src="llc_binary_direct.js"></script>
+<script src="llc_engine_direct.js"></script>
+<script src="galaxy_hell_deco.js"></script>
+<script src="galaxy_hell_geometry_lh.js"></script>
+<script src="galaxy_hell_raster_lh.js"></script>
+<script src="galaxy_hell_setup.js"></script>
+<script src="galaxy_hell_serialize.js"></script>
+<script src="galaxy_hell_update.js"></script>
+<script>
+"use strict";
+const testState = {metricUpdates: 0, renderTargetResizes: 0, solarUpdates: [], files: new Map()};
+globalThis.gpk = {
+  guiUpdateMetrics() { ++testState.metricUpdates; return 0; },
+};
+globalThis.galaxyHellGUI = {
+  guiSetup(app, input) {
+    app.DialogDesktop.Input = input;
+    app.TunerPlayerCount = {ValueCurrent: 0, SetValue(value) { this.ValueCurrent = value & 0xFF; return this.ValueCurrent; }};
+    return 0;
+  },
+  guiUpdate(app) { return app.ActiveState; },
+};
+globalThis.galaxyHellFile = {
+  pathList() { return []; },
+  arrayDeflate(bytes) { return bytes; },
+  arrayInflate(bytes) { return bytes; },
+  fileFromMemory(name, bytes) { testState.files.set(name, Uint8Array.from(bytes)); return 0; },
+  fileToMemory(name) { return testState.files.get(name); },
+};
+galaxyHellSetup.solarSystemSetup = game => { game.PilotsReset(); return 0; };
+galaxyHellUpdate.solarSystemUpdate = (game, seconds) => { testState.solarUpdates.push(seconds); return 0; };
+</script>
+<script src="galaxy_hell_app_direct.js"></script>
+<script>
+"use strict";
+(async () => {
+  const assert = (condition, message) => { if(!condition) throw new Error(message); };
+  const bytesEqual = (left, right) => left.length === right.length && left.every((value, index) => value === right[index]);
+  const input = {KeyboardCurrent: {KeyState: {}}};
+
+  const player = new galaxyHellAppDirect.SPlayer(" Player 1 ");
+  player.State.Type = galaxyHellAppDirect.PLAYER_TYPE.Network;
+  player.State.Color = 0xFF00FF00;
+  player.State.ShipSelected = -7;
+  player.State.Score.TimePlayed = 11n;
+  player.State.Score.TimeDead = 12n;
+  player.State.Score.KeyPresses = 13n;
+  const weapon = new galaxyHellState.SWeapon();
+  weapon.Shot.Type = galaxyHellState.WEAPON_LOAD.Missile;
+  weapon.Shot.Damage = 112;
+  player.Weapons.push(weapon);
+  const orbiter = new galaxyHellState.SSpaceshipOrbiter();
+  orbiter.Health = {Limit: 128, Value: 96};
+  player.Orbiters.push(orbiter);
+  const playerShip = new galaxyHellAppDirect.SPlayerShip();
+  playerShip.Core.Team = 3;
+  playerShip.Score.Score = 99n;
+  playerShip.Parts = [1, 2, 3];
+  playerShip.Weapons = [4, 5];
+  player.Ships.push(playerShip);
+  const playerBytes = [];
+  player.Save(playerBytes);
+  const loadedPlayer = new galaxyHellAppDirect.SPlayer();
+  loadedPlayer.Load({Data: Uint8Array.from(playerBytes), Offset: 0});
+  const playerRoundTrip = [];
+  loadedPlayer.Save(playerRoundTrip);
+  assert(bytesEqual(playerBytes, playerRoundTrip), "SPlayer save/load bytes changed");
+  assert(loadedPlayer.Name === " Player 1 ", "SPlayer raw label changed");
+  assert(loadedPlayer.State.Type === galaxyHellAppDirect.PLAYER_TYPE.Network && loadedPlayer.State.ShipSelected === -7, "SPlayerState changed");
+  assert(loadedPlayer.Weapons[0].Shot.Type === galaxyHellState.WEAPON_LOAD.Missile && loadedPlayer.Orbiters[0].Health.Value === 96, "SPlayer arrays changed");
+  assert(loadedPlayer.Ships[0].Parts.join(",") === "1,2,3" && loadedPlayer.Ships[0].Weapons.join(",") === "4,5", "SPlayerShip arrays changed");
+  player.Save("player.ghp");
+  const loadedFilePlayer = new galaxyHellAppDirect.SPlayer();
+  loadedFilePlayer.Load("player.ghp");
+  assert(loadedFilePlayer.State.Score.TimePlayed === 11n, "SPlayer file overload changed bytes");
+
+  const app = new galaxyHellAppDirect.SGalaxyHellApp();
+  app.DialogDesktop.Input = input;
+  galaxyHellAppDirect.galaxyHellUpdateDirect(app, .25, input, []);
+  assert(app.ActiveState === galaxyHellAppDirect.APP_STATE.Welcome, "Init did not transition to Welcome");
+  assert(app.Players.length === 1 && app.Players[0].Name === "Player 1", "Init did not align player with pilot");
+  assert(app.TunerPlayerCount.ValueCurrent === 1, "Init did not set player tuner");
+  assert(testState.solarUpdates.at(-1) === 0, "Init advanced simulation time");
+  galaxyHellAppDirect.galaxyHellUpdateDirect(app, .25, input, []);
+  assert(app.ActiveState === galaxyHellAppDirect.APP_STATE.Home, "Welcome did not transition to Home");
+  assert(testState.solarUpdates.at(-1) === 0, "Home advanced simulation time");
+
+  app.ActiveState = galaxyHellAppDirect.APP_STATE.Play;
+  input.KeyboardCurrent.KeyState = {[0x57]: true, [0x41]: true, [galaxyHellAppDirect.VK.LShift]: true};
+  galaxyHellAppDirect.galaxyHellUpdateDirect(app, .25, input, []);
+  assert(app.Game.ShipControllers[0].Forward && app.Game.ShipControllers[0].Left && app.Game.ShipControllers[0].Turbo, "single-player controller mapping changed");
+  assert(!app.Game.ShipControllers[0].Back && !app.Game.ShipControllers[0].Right, "single-player controller false bits changed");
+  assert(testState.solarUpdates.at(-1) === .25, "Play did not advance simulation time");
+
+  app.Game.PlayState.Constants.Players = 2;
+  app.Game.PilotsReset();
+  input.KeyboardCurrent.KeyState = {[0x44]: true, [galaxyHellAppDirect.VK.Up]: true, [galaxyHellAppDirect.VK.RControl]: true};
+  galaxyHellAppDirect.galaxyHellUpdateDirect(app, .125, input, []);
+  assert(app.Game.ShipControllers[0].Right && !app.Game.ShipControllers[0].Turbo, "player zero multiplayer mapping changed");
+  assert(app.Game.ShipControllers[1].Forward && app.Game.ShipControllers[1].Turbo, "player one multiplayer mapping changed");
+
+  app.Game.PlayState.Constants.Players = 1;
+  app.Game.ShipState.SpaceshipManager.ShipOrbiterActionQueue = [[galaxyHellState.SHIP_ACTION.Spawn]];
+  galaxyHellAppDirect.galaxyHellUpdateDirect(app, .1, input, []);
+  assert(app.Game.ShipState.SpaceshipManager.ShipOrbiterActionQueue[0][0] === 0xFF, "spawn action was not consumed as source enum -1");
+
+  galaxyHellAppDirect.processKeyboardEvent(app, {Type: galaxyHellAppDirect.EVENT_KEYBOARD.Down, Data: [galaxyHellAppDirect.VK.Escape]});
+  assert(app.ActiveState === galaxyHellAppDirect.APP_STATE.Home, "Escape did not open Home");
+  galaxyHellAppDirect.processKeyboardEvent(app, {Type: galaxyHellAppDirect.EVENT_KEYBOARD.Down, Data: [galaxyHellAppDirect.VK.Escape]});
+  assert(app.ActiveState === galaxyHellAppDirect.APP_STATE.Play && !app.Game.PlayState.GlobalState.Paused, "Escape did not resume Play");
+  app.ActiveState = galaxyHellAppDirect.APP_STATE.Home;
+  app.UIPlay.PlayerUI = [{InputBox: {Editing: true}, DialogHome: {GUI: null}, DialogPlay: {GUI: null}}];
+  app.TunerPlayerCount.SetValue(1);
+  galaxyHellAppDirect.processKeyboardEvent(app, {Type: galaxyHellAppDirect.EVENT_KEYBOARD.Down, Data: [galaxyHellAppDirect.VK.Escape]});
+  assert(app.ActiveState === galaxyHellAppDirect.APP_STATE.Home, "editing input did not retain Home");
+
+  app.ActiveState = galaxyHellAppDirect.APP_STATE.Welcome;
+  galaxyHellAppDirect.processTextEvent(app, {Type: galaxyHellAppDirect.EVENT_TEXT.Char, Data: [0x7F]});
+  assert(app.InputboxText.at(-1) === 0x7F, "source-inclusive text range changed");
+
+  app.DialogDesktop.GUI = {};
+  app.DialogPerState[0].GUI = {};
+  app.UIPlay.PlayerUI = [{InputBox: {Editing: false}, DialogHome: {GUI: {}}, DialogPlay: {GUI: {}}}];
+  app.RenderTargetPool = Array.from({length: 16}, () => ({resize(metrics) { ++testState.renderTargetResizes; this.Metrics = {...metrics}; }}));
+  galaxyHellAppDirect.processSystemEvent(app, {Type: galaxyHellAppDirect.EVENT_SYSTEM.Screen, View: {Type: galaxyHellAppDirect.EVENT_SCREEN.Resize, Data: {x: 1920, y: 1000}}});
+  assert(testState.metricUpdates === 4, "GUI metric update count changed");
+  assert(testState.renderTargetResizes === 16, "render-target resize count changed");
+  assert(app.Game.DrawCache.RenderTargetMetrics.x === 1777 && app.Game.DrawCache.RenderTargetMetrics.y === 1000, "16:9 game target crop changed");
+
+  const saves = [];
+  globalThis.galaxyHellFile.pathList = (_, extension) => extension === app.ExtensionSave ? ["a.auto.ghz", "b.user.ghz", "c.stage.ghz", "d.quick.ghz"] : ["one.ghp", "two.ghp"];
+  galaxyHellAppDirect.listFilesSavegame(app, ".", saves);
+  assert(saves.join(",") === "a.auto.ghz,b.user.ghz,c.stage.ghz", "savegame listing order changed");
+  const profiles = [];
+  galaxyHellAppDirect.listFilesProfile(app, ".", profiles);
+  assert(profiles.join(",") === "one.ghp,two.ghp", "profile listing changed");
+
+  document.getElementById("result").textContent = JSON.stringify({
+    ok: true,
+    playerBytes: playerBytes.length,
+    metricUpdates: testState.metricUpdates,
+    renderTargetResizes: testState.renderTargetResizes,
+    solarUpdates: testState.solarUpdates,
+  });
+})()
+.catch(error => {
+  document.getElementById("result").textContent = JSON.stringify({ok: false, message: error.message, stack: error.stack});
+});
+</script>
+</html>
